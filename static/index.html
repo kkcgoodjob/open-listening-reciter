@@ -1,0 +1,3216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Listening Reciter</title>
+  <!-- 前端依赖已本地化到 static/vendor，断网也能正常渲染 -->
+  <script src="/static/vendor/tailwind-3.4.17.js"></script>
+  <script src="/static/vendor/lucide-0.460.0.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #F8F7F4;
+      color: #1E293B;
+    }
+    .cloze-blank {
+      display: inline-block;
+      min-width: 2.2rem;
+      padding: 0 0.35rem;
+      margin: 0 0.1rem;
+      border-bottom: 2px solid #6366F1;
+      background-color: #EEF2FF;
+      color: #4338CA;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-weight: 500;
+      user-select: none;
+    }
+    .cloze-blank:hover { background-color: #E0E7FF; }
+    .cloze-blank.revealed {
+      background-color: #ECFDF5;
+      border-bottom-color: #10B981;
+      color: #065F46;
+    }
+    .blur-word {
+      display: inline-block;
+      padding: 0 2px;
+      margin: 0 1px;
+      border-radius: 4px;
+      filter: blur(5.5px);
+      cursor: pointer;
+      transition: filter 0.16s ease, background-color 0.16s ease;
+      user-select: none;
+    }
+    .blur-word:hover, .blur-word.revealed {
+      filter: blur(0);
+      background-color: #ECFDF5;
+      color: #065F46;
+    }
+    .diff-ok { color: #059669; font-weight: 500; }
+    .diff-miss { color: #DC2626; background-color: #FEE2E2; padding: 0 4px; border-radius: 4px; font-weight: 600; }
+    .diff-extra { color: #94A3B8; text-decoration: line-through; }
+    .tab-active {
+      background-color: #4F46E5;
+      color: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
+    }
+    .karaoke-word { transition: color 0.12s ease, background-color 0.12s ease; border-radius: 3px; padding: 0 2px; }
+    .karaoke-active { background-color: #FEF08A; color: #1E293B; font-weight: 600; }
+    .karaoke-done { color: #6366F1; }
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #334155;
+      box-shadow: 0 1px 0 #CBD5E1;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+  </style>
+  <link rel="stylesheet" href="/static/theme.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navbar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="headphones" class="w-4 h-4"></i>
+        </div>
+        <div class="truncate">
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Open Listening Reciter</h1>
+        </div>
+        <span id="backendStatusPill" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">本地预览</span>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btnOpenHardSentences" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 hover:bg-violet-100 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="star" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">难句本/Anki</span>
+          <span id="hardCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-violet-600 text-white font-bold">0</span>
+        </button>
+        <button id="btnOpenReview" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">艾宾浩斯复习</span>
+          <span id="dueReviewBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-amber-600 text-white font-bold">0</span>
+        </button>
+        <button id="btnOpenRss" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="radio" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">官方音频源</span>
+        </button>
+        <button id="btnOpenImport" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">导入</span>
+        </button>
+        <button id="btnOpenSettings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition" title="快捷键 / 外观 / 缓存位置">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">设置</span>
+        </button>
+        <button id="btnToggleLibraryMobile" class="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span>篇目</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- Left Sidebar: Curated & Imported Passages -->
+    <aside id="librarySidebar" class="hidden lg:block lg:col-span-4 space-y-3">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+            趣味背诵素材库
+          </h2>
+          <div class="text-xs text-slate-500">
+            已背熟 <strong id="statMastered" class="text-indigo-600">0</strong> 句
+          </div>
+        </div>
+
+        <!-- Category Filter Chips -->
+        <div id="categoryFilters" class="flex flex-wrap gap-1.5 mb-3">
+          <button data-cat="all" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-600 text-white">全部</button>
+          <button data-cat="电影美剧" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">电影美剧</button>
+          <button data-cat="名人访谈 / TED" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">名人访谈/TED</button>
+          <button data-cat="科技心理科普" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">科技心理科普</button>
+          <button data-cat="有趣的雅思口语" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">雅思口语</button>
+          <button data-cat="官方实时音频" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">官方/自选</button>
+        </div>
+
+        <!-- Passage List -->
+        <div id="passageList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- Focus Stats & Desktop Keyboard Cheat Sheet -->
+      <div class="bg-indigo-50/70 rounded-2xl border border-indigo-100 p-4 text-xs text-indigo-900 space-y-2">
+        <div class="font-semibold flex items-center justify-between">
+          <span class="flex items-center gap-1.5"><i data-lucide="keyboard" class="w-4 h-4 text-indigo-600"></i>电脑端高频快捷键</span>
+          <span class="text-indigo-600">今日专注 <strong id="statMinutes">0</strong> 分 · <span id="libraryCount">8 篇</span></span>
+        </div>
+        <div id="hotkeyHints" class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600"></div>
+        <button id="btnOpenSettingsMini" class="text-[11px] text-indigo-600 hover:underline">改快捷键 / 调外观 →</button>
+      </div>
+    </aside>
+
+    <!-- Right Main Panel -->
+    <section class="lg:col-span-8 space-y-4 min-w-0">
+
+      <!-- 空库引导 -->
+      <div id="emptyState" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm text-center space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="library" class="w-6 h-6"></i>
+          </div>
+          <h2 class="text-base font-bold text-slate-900">素材库是空的</h2>
+          <p class="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto leading-relaxed">
+            内置语料已清空。下面 4 个分类都是实测可直连的官方播客源，挑一期点「缓存音频并导入」，
+            系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。
+          </p>
+          <button id="btnEmptyGoSources" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition">
+            <i data-lucide="radio" class="w-4 h-4"></i>
+            <span>打开素材源</span>
+          </button>
+        </div>
+        <div id="emptyCategoryGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div id="workArea" class="space-y-4">
+
+      <!-- Passage Header & Dual-Mode Audio Controls -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="activeCategory" class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">电影美剧</span>
+              <span id="activeDifficulty" class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-xs font-medium">雅思 6.5 语料</span>
+              <span id="activeWordCount" class="text-xs text-slate-400">115 词</span>
+            </div>
+            <h2 id="activeTitle" class="text-lg sm:text-xl font-bold text-slate-900">未选择篇目</h2>
+            <p id="activeSubtitle" class="text-xs text-slate-500">适配口语 Part 2：一部发人深省的电影</p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="text-right">
+              <div class="text-xs text-slate-400">本篇背熟进度</div>
+              <div id="passageProgressText" class="text-sm font-bold text-emerald-600">0 / 6 句</div>
+            </div>
+            <button id="btnAddEbbinghaus" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="加入艾宾浩斯复习计划">
+              加入复习
+            </button>
+            <button id="btnDeleteCustom" class="hidden p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="删除自定义篇目">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+          <div id="passageProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Native-Only Audio Controls + AI Transcribe -->
+        <div class="pt-2 border-t border-slate-100 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btnPlaySentence" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium transition">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                <span>播放当前句（原声）</span>
+              </button>
+              <button id="btnPlayAll" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
+                <i data-lucide="volume-2" class="w-4 h-4"></i>
+                <span>播放全文（原声）</span>
+              </button>
+              <button id="btnStopAudio" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
+                <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                <span>停止</span>
+              </button>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold cursor-pointer transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>挂载原声MP3</span>
+                <input id="localAudioFileInput" type="file" accept="audio/*" class="hidden" />
+              </label>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400">原声倍速</span>
+              <select id="speedSelect" class="text-xs bg-slate-100 border-0 rounded-lg px-2 py-1.5 font-medium text-slate-700 focus:ring-2 focus:ring-indigo-500">
+                <option value="0.7">0.7x 慢速</option>
+                <option value="0.85">0.85x 稍慢</option>
+                <option value="1" selected>1.0x 原速</option>
+                <option value="1.15">1.15x 较快</option>
+                <option value="1.25">1.25x 挑战</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- No Native Audio Hint -->
+          <div id="noNativeAudioBanner" class="hidden rounded-xl bg-amber-50/70 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+            <span>已关闭机器朗读（仅保留原生音频）。请点击顶部<strong>「官方音频源」</strong>拉取最新播客，或点击上方<strong>「挂载原声MP3」</strong>后一键 AI 转文本。</span>
+          </div>
+
+          <!-- Native Official/Local Audio Player + AI Audio-to-Text -->
+          <div id="nativeAudioBox" class="hidden rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-semibold text-emerald-700 flex items-center gap-1.5">
+                <i data-lucide="disc-3" class="w-4 h-4"></i>
+                原生音频已就绪
+              </span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="whisperModelSelect" class="text-xs bg-white border border-slate-200 rounded-md px-2 py-1 font-medium text-slate-700">
+                  <option value="tiny.en">tiny.en（最快）</option>
+                  <option value="base.en" selected>base.en（均衡推荐）</option>
+                  <option value="small.en">small.en（高精度）</option>
+                </select>
+                <button id="btnTranscribeAudio" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white font-semibold transition">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                  <span>原生音频转文本（生成默写库）</span>
+                </button>
+              </div>
+            </div>
+            <audio id="nativeAudioPlayer" controls class="w-full h-9"></audio>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div id="abStatusText" class="text-slate-500">点击“原生音频转文本”自动生成每句精确时间轴，或手动设 A/B 点循环</div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnRewind3s" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium">-3秒</button>
+                <button id="btnSetA" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设 A 点</button>
+                <button id="btnSetB" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设 B 点</button>
+                <button id="btnClearAB" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-rose-50 text-slate-500">清除区间</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Step Mode Tabs -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-1.5 shadow-sm grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        <button data-step="1" class="step-tab tab-active flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition">
+          <span>1. 精听听写</span>
+        </button>
+        <button data-step="2" class="step-tab flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+          <span>2. 精读与时间轴</span>
+        </button>
+        <button data-step="3" class="step-tab flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+          <span>3. 挖空与模糊背诵</span>
+        </button>
+        <button data-step="4" class="step-tab flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+          <span>4. 原速与录音</span>
+        </button>
+      </div>
+
+      <!-- Sentence Navigator -->
+      <div id="sentenceNavBar" class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="btnPrevSentence" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-40" title="上一句 (Alt+←)">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <span id="sentenceCounter" class="text-sm font-bold text-slate-800">第 1 / 6 句</span>
+          <button id="btnNextSentence" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-40" title="下一句 (Alt+→)">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnToggleHardSentence" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-violet-50 hover:text-violet-700 transition">
+            <i data-lucide="star" class="w-3.5 h-3.5"></i>
+            <span>收藏难句</span>
+          </button>
+          <button id="btnToggleLoop" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition">
+            <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+            <span>单句循环：关</span>
+          </button>
+          <button id="btnToggleMastered" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 transition">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span>标记本句已背熟</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Word Lookup Bar (Appears on double-click of any English word) -->
+      <div id="wordLookupBar" class="hidden bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-md">
+        <div class="flex items-center gap-2">
+          <span class="text-slate-400">快速查词：</span>
+          <strong id="lookupWordText" class="text-amber-300 text-sm"></strong>
+        </div>
+        <div class="flex items-center gap-2">
+          <a id="linkCambridge" href="https://dictionary.cambridge.org/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">剑桥词典</a>
+          <a id="linkYoudao" href="https://dict.youdao.com/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">有道词典</a>
+          <button id="btnCloseLookup" class="p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+        </div>
+      </div>
+
+      <!-- STEP 1: Dictation Panel -->
+      <div id="panelStep1" class="step-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-800">盲听听写区</h3>
+          <span class="text-xs text-slate-400">按 <kbd>Ctrl</kbd>+<kbd>Space</kbd> 听句，写完按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 红笔批改</span>
+        </div>
+
+        <textarea id="dictationInput" rows="3" placeholder="点击上方“播放当前句（原声）”或按 Ctrl+Space，逐字输入你听到的英文..." class="w-full rounded-xl border border-slate-200 p-3.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="btnCheckDictation" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition">
+              <i data-lucide="pen-tool" class="w-4 h-4"></i>
+              <span>红笔批改</span>
+            </button>
+            <button id="btnRevealSentence" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+              <span>查看原文</span>
+            </button>
+            <button id="btnClearDictation" class="px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs sm:text-sm transition">清空</button>
+          </div>
+          <div id="dictationScoreBadge" class="hidden px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700"></div>
+        </div>
+
+        <div id="dictationResultBox" class="hidden rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+          <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写/拼错，灰线=多写）</div>
+          <div id="dictationDiffOutput" class="text-sm sm:text-base leading-relaxed"></div>
+          <div id="dictationCnHint" class="text-xs text-slate-500 pt-2 border-t border-slate-200"></div>
+        </div>
+      </div>
+
+      <!-- STEP 2: Deep Study & Timestamp Marker Panel -->
+      <div id="panelStep2" class="step-panel hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">逐句精读、词伙与原声时间轴打点</h3>
+            <p class="text-xs text-slate-400 mt-0.5">双击任意英文单词可快速查词；挂载原声 MP3 后可为每句打点实现精准单句复读</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs">
+              <button id="btnModeSentence" class="px-2.5 py-1.5 bg-indigo-600 text-white font-medium">按句</button>
+              <button id="btnModePara" class="px-2.5 py-1.5 bg-white text-slate-600 hover:bg-slate-50 font-medium">按段</button>
+            </div>
+            <button id="btnTranslateAll" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition">
+              <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+              <span>一键翻译本篇</span>
+            </button>
+            <button id="btnToggleTranslation" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition">
+              <i data-lucide="languages" class="w-3.5 h-3.5"></i>
+              <span>隐藏中文翻译</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="deepStudySentences" class="space-y-3"></div>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2.5">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-600">核心加分词伙与亮点表达</h4>
+          <div id="keyExpressionsList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="passageNotes" class="text-xs font-bold text-slate-700">我的生词与连读笔记（自动保存）</label>
+            <span id="noteSavedStatus" class="text-xs text-emerald-600 opacity-0 transition">已保存</span>
+          </div>
+          <textarea id="passageNotes" rows="3" placeholder="记录这篇里容易听错的连读、生词或你想套用的口语细节..." class="w-full rounded-xl border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+      </div>
+
+      <!-- STEP 3: Progressive Cloze & Blur Recitation Panel -->
+      <div id="panelStep3" class="step-panel hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-800">阶梯挖空 & Blur 模糊背诵（点击空格/悬停模糊词可偷看）</h3>
+          <div class="flex items-center gap-1.5">
+            <button data-scope="sentence" class="scope-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white">单句模式</button>
+            <button data-scope="full" class="scope-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">全文模式</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <button data-cloze="1" class="cloze-lvl-btn px-2.5 py-2 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-semibold text-center transition">Lv.1 挖空 25%</button>
+          <button data-cloze="2" class="cloze-lvl-btn px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold text-center transition">Lv.2 挖空 50%</button>
+          <button data-cloze="3" class="cloze-lvl-btn px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold text-center transition">Lv.3 首字母</button>
+          <button data-cloze="5" class="cloze-lvl-btn px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold text-center transition">Blur 模糊跟读</button>
+          <button data-cloze="4" class="cloze-lvl-btn px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold text-center transition">Lv.4 全盲脱稿</button>
+        </div>
+
+        <div id="clozeDisplay" class="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 text-base sm:text-lg leading-loose text-slate-800"></div>
+        <div id="clozeCnCue" class="text-xs sm:text-sm text-slate-500 bg-amber-50/70 border border-amber-100 rounded-xl px-3.5 py-2.5"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="btnPeekAll" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+              <span>展开/隐藏答案</span>
+            </button>
+            <button id="btnReshuffleCloze" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
+              <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+              <span>重新随机挖空</span>
+            </button>
+          </div>
+          <span class="text-xs text-slate-400">背熟后点上方“标记本句已背熟”</span>
+        </div>
+      </div>
+
+      <!-- STEP 4: Original-Speed Sync Challenge Panel -->
+      <div id="panelStep4" class="step-panel hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">原速同步背诵挑战（提词节奏器）</h3>
+            <p class="text-xs text-slate-500 mt-0.5">按母语者语速（默认 140 词/分钟）推进，检验是否形成脱口而出的肌肉记忆</p>
+          </div>
+          <div class="flex items-center gap-2 bg-indigo-50 px-3 py-1.5 rounded-xl">
+            <span class="text-xs text-indigo-700 font-medium">目标语速</span>
+            <input id="wpmSlider" type="range" min="100" max="180" step="10" value="140" class="w-20 accent-indigo-600" />
+            <span id="wpmLabel" class="text-xs font-bold text-indigo-700 w-16 text-right">140 WPM</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 rounded-xl p-3.5 border border-slate-200">
+          <div class="flex flex-wrap items-center gap-3">
+            <button id="btnStartSync" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+              <span>开始原速挑战</span>
+            </button>
+            <button id="btnResetSync" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-medium transition">重置</button>
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input id="chkBlindSync" type="checkbox" class="rounded accent-indigo-600" />
+              <span>脱稿隐藏文字（仅听节奏）</span>
+            </label>
+          </div>
+          <div class="flex items-center gap-3 text-sm font-mono font-bold text-slate-800">
+            <span id="syncTimerDisplay">00:00</span>
+            <span class="text-xs font-sans font-normal text-slate-400" id="syncTargetDuration">/ 目标 00:48</span>
+          </div>
+        </div>
+
+        <div id="karaokeBox" class="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 text-base sm:text-lg leading-relaxed text-slate-700 min-h-[120px]"></div>
+
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <button id="btnRecordToggle" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition">
+              <i data-lucide="mic" class="w-4 h-4"></i>
+              <span>开始录音自检</span>
+            </button>
+            <span id="recordStatus" class="text-xs text-slate-500">录下自己的背诵，对比原音频检查连读与卡顿</span>
+          </div>
+          <audio id="recordedAudioPlayer" controls class="hidden h-9 max-w-full"></audio>
+        </div>
+      </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Library Drawer Modal -->
+  <div id="mobileLibraryModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl max-h-[82vh] flex flex-col overflow-hidden shadow-xl">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-800">选择趣味背诵篇目</h3>
+        <button id="btnCloseMobileLib" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="mobilePassageList" class="p-4 space-y-2 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- Hard Sentences & Anki Export Modal -->
+  <div id="hardSentencesModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="star" class="w-4 h-4 text-violet-600"></i>
+            难句收藏本 & Anki 一键导出
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">收藏听错、连读复杂或口语高分句，可导出为 Anki 直接导入的 Tab 分隔卡片</p>
+        </div>
+        <button id="btnCloseHardModal" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="hardSentencesList" class="space-y-2.5"></div>
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-slate-400">Anki 导入方式：文件 → 导入 → 选择导出的 .txt（Tab 分隔）</span>
+          <button id="btnExportAnki" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>导出 Anki 卡片 (.txt)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Official Live RSS Audio Hub Modal -->
+  <div id="rssModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="radio" class="w-4 h-4 text-emerald-600"></i>
+            官方音频实时拉取中心（RSS）
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">实时抓取 BBC / TED / Hidden Brain 等官方播客最新一期 MP3 并缓存到本地</p>
+        </div>
+        <button id="btnCloseRss" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="rssPreviewNotice" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 leading-relaxed">
+          <strong>当前为在线预览模式：</strong>在线预览无法直接连接本地抓取后端。下载并运行配套的本地全栈包（<code>start.sh</code> / <code>start.bat</code>）后，即可一键实时拉取下方官方 RSS 音频并自动缓存到本地。
+        </div>
+
+        <div id="rssCategoryChips" class="flex flex-wrap gap-1.5"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="officialSourcesGrid"></div>
+
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+          <input id="customRssInput" type="url" placeholder="或输入任意播客 RSS 链接（如 https://...rss）" class="flex-1 min-w-[200px] rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <button id="btnFetchCustomRss" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition">拉取最新节目</button>
+        </div>
+
+        <div id="whisperOptionRow" class="hidden flex items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+          <input id="chkUseWhisper" type="checkbox" checked class="rounded accent-indigo-600" />
+          <label for="chkUseWhisper" class="cursor-pointer">检测到本地已安装 Whisper：导入时自动语音转文字并生成精准逐句时间戳</label>
+        </div>
+
+        <div id="rssEpisodesContainer" class="space-y-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ebbinghaus Review Center Modal -->
+  <div id="reviewModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="calendar-clock" class="w-4 h-4 text-amber-600"></i>
+            艾宾浩斯遗忘曲线复习中心
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">复习节点：第 1 天 → 第 2 天 → 第 4 天 → 第 7 天 → 第 15 天</p>
+        </div>
+        <button id="btnCloseReview" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="reviewListContainer" class="space-y-2.5"></div>
+
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-slate-400">支持导出 JSON 备份，换设备不丢记录</span>
+          <div class="flex items-center gap-2">
+            <button id="btnExportBackup" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">导出备份</button>
+            <label class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-medium cursor-pointer">
+              导入备份
+              <input id="importBackupInput" type="file" accept="application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Custom Passage Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">自由导入英文素材与原声音频</h3>
+        <button id="btnCloseImport" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3.5">
+        <div>
+          <label for="importTitle" class="block text-xs font-semibold text-slate-700 mb-1">篇目标题</label>
+          <input id="importTitle" type="text" placeholder="例如：Friends S01E01 / BBC 6 Minute English" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="importText" class="block text-xs font-semibold text-slate-700 mb-1">英文原文（系统自动按句号/问号/感叹号拆句）</label>
+          <textarea id="importText" rows="5" placeholder="粘贴电影台词、TED 文稿或雅思口语范文..." class="w-full rounded-xl border border-slate-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+        <div>
+          <label for="importCn" class="block text-xs font-semibold text-slate-700 mb-1">中文参考翻译（选填，按行对应）</label>
+          <textarea id="importCn" rows="2" placeholder="可选：粘贴中文大意或逐句翻译" class="w-full rounded-xl border border-slate-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+        <div>
+          <label for="importAudioFile" class="block text-xs font-semibold text-slate-700 mb-1">配套原声音频（选填，MP3 / WAV / M4A）</label>
+          <input id="importAudioFile" type="file" accept="audio/*" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-semibold hover:file:bg-indigo-100" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="btnCancelImport" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">取消</button>
+          <button id="btnSaveImport" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">导入并开始背诵</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal: 快捷键 / 外观 / 存储 -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl max-h-[88vh] overflow-y-auto">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 sticky top-0 bg-white z-10">
+        <div class="flex items-center gap-2">
+          <i data-lucide="settings" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-base font-bold text-slate-900">设置</h3>
+        </div>
+        <button id="btnCloseSettings" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-6">
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-slate-900">快捷键</h4>
+            <button id="btnResetHotkeys" class="text-[11px] text-indigo-600 hover:underline">恢复默认</button>
+          </div>
+          <p class="text-[11px] text-slate-500">点右边的键位框，直接按下想用的组合即可（Esc 取消）。和输入法冲突时，换成带 Alt 或 Shift 的组合更稳。</p>
+          <div id="hotkeyRows" class="space-y-1.5"></div>
+        </section>
+
+        <section class="space-y-3">
+          <h4 class="text-sm font-bold text-slate-900">外观</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">主题</span>
+              <select id="appTheme" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                <option value="paper">纸质（浅色）</option>
+                <option value="night">夜间</option>
+              </select>
+            </label>
+            <div class="space-y-1">
+              <span class="text-[11px] text-slate-500">强调色</span>
+              <div class="flex items-center gap-2">
+                <input id="appAccent" type="color" class="w-10 h-9 rounded-lg border border-slate-200 bg-white p-0.5" />
+                <div id="accentPresets" class="flex gap-1.5"></div>
+              </div>
+            </div>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">英文字号 <b id="appFontSizeLabel">16</b> px</span>
+              <input id="appFontSize" type="range" min="14" max="22" step="1" class="w-full" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">行高 <b id="appLineHeightLabel">2.0</b></span>
+              <input id="appLineHeight" type="range" min="1.5" max="2.6" step="0.1" class="w-full" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">卡片圆角 <b id="appRadiusLabel">14</b> px</span>
+              <input id="appRadius" type="range" min="0" max="24" step="1" class="w-full" />
+            </label>
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <h4 class="text-sm font-bold text-slate-900">缓存与数据目录</h4>
+          <p class="text-[11px] text-slate-500">音频、Whisper 模型和进度库都放在这里。默认是程序目录下的 <code>data</code>；换到别的盘后<strong>重启服务生效</strong>，旧进度和音频会自动复制过去。</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="dataDirInput" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="例如 D:\ielts-data" />
+            <button id="btnSaveDataDir" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+          </div>
+          <div id="dataDirNote" class="text-[11px] text-slate-500"></div>
+        </section>
+
+        <section class="space-y-2" id="whisperSection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">AI 转文本组件（Whisper）</h4>
+            <span id="whisperBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">检测中…</span>
+          </div>
+          <p class="text-[11px] text-slate-500">装好之后「原生音频转文本」才能自动切出逐句时间轴（不装就只能用网页稿）。组件装在程序目录下的 <code>libs</code> 文件夹（跟缓存目录分开，换盘不受影响），整个文件夹删掉＝卸载。</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnInstallWhisper" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50">一键安装</button>
+            <button id="btnOpenLibs" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">打开组件目录</button>
+            <span id="whisperSize" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div id="whisperMsg" class="text-[11px] text-slate-500"></div>
+          <p class="text-[11px] text-slate-400">想给没网/网络差的同学用：把 <code>make_wheels.bat</code> 生成的 <code>wheels</code> 文件夹放到 exe 旁边，按钮会自动变成「离线安装」，全程不联网。</p>
+          <pre id="whisperLog" class="hidden text-[10px] leading-relaxed bg-slate-900 text-slate-100 rounded-lg p-2 max-h-32 overflow-auto whitespace-pre-wrap"></pre>
+        </section>
+
+        <section class="space-y-3" id="translateSection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">翻译接口（句子 / 段落中文）</h4>
+            <span id="translateBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">检测中…</span>
+          </div>
+          <p class="text-[11px] text-slate-500">三档任选：<b>免费接口</b>（默认，零配置）、<b>厂商 API</b>（更准更快，填 Key 即可）、<b>本地模型</b>（离线免费，吃显卡）。翻过的句子都写进本地缓存，同一句永不重复翻。</p>
+
+          <div id="engineCards" class="grid grid-cols-3 gap-2">
+            <button type="button" data-engine="free" class="eng-card text-left p-2.5 rounded-xl border transition">
+              <div class="text-xs font-bold text-slate-900">免费接口</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">MyMemory · 零配置</div>
+            </button>
+            <button type="button" data-engine="vendor" class="eng-card text-left p-2.5 rounded-xl border transition">
+              <div class="text-xs font-bold text-slate-900">厂商 API</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">硅基流动 / DeepSeek…</div>
+            </button>
+            <button type="button" data-engine="local" class="eng-card text-left p-2.5 rounded-xl border transition">
+              <div class="text-xs font-bold text-slate-900">本地模型</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">Ollama · 离线</div>
+            </button>
+          </div>
+
+          <div id="paneFree" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1 text-[11px] text-slate-600">
+            <p>直接调 <code>api.mymemory.translated.net</code>，不用填任何东西，国内可直连。</p>
+            <p class="text-slate-400">限制：匿名额度约 5000 字符/天，长句容易漏译；整篇翻时个别句子会失败，再点一次「一键翻译本篇」会补上。</p>
+          </div>
+
+          <div id="paneVendor" class="hidden space-y-2">
+            <label class="space-y-1 block">
+              <span class="text-[11px] text-slate-500">厂商</span>
+              <select id="vendorSelect" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"></select>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <span class="text-[11px] text-slate-500">接口地址</span>
+                <input id="aiBaseUrl" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="https://api.siliconflow.cn/v1" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-[11px] text-slate-500">模型名</span>
+                <input id="aiModel" list="vendorModels" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="Qwen/Qwen2.5-7B-Instruct" />
+                <datalist id="vendorModels"></datalist>
+              </label>
+            </div>
+            <label class="space-y-1 block">
+              <span class="text-[11px] text-slate-500">API Key</span>
+              <input id="aiApiKey" type="password" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="sk-…" />
+            </label>
+            <p id="vendorNote" class="text-[11px] text-slate-400"></p>
+          </div>
+
+          <div id="paneLocal" class="hidden space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnDetectOllama" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">刷新本机模型</button>
+              <span id="ollamaHint" class="text-[11px] text-slate-500"></span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <span class="text-[11px] text-slate-500">本机模型</span>
+                <select id="localModelSelect" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono"></select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-[11px] text-slate-500">接口地址</span>
+                <input id="aiBaseUrlLocal" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="http://127.0.0.1:11434/v1" />
+              </label>
+            </div>
+            <p class="text-[11px] text-slate-400">没装 Ollama？装好后终端跑 <code>ollama pull qwen2.5:7b</code>。程序会自动关掉思考模式，8 句约 6 秒。</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnSaveTranslate" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+            <button id="btnTestTranslate" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">测一句</button>
+          </div>
+          <div id="translateMsg" class="text-[11px] text-slate-500"></div>
+        </section>
+
+        <section class="space-y-2" id="proxySection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">网络代理</h4>
+            <span id="proxyBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">检测中…</span>
+          </div>
+          <p class="text-[11px] text-slate-500">程序自己默认不走系统代理（Python 不读 Windows 的代理设置），所以就算你开了 Clash，拉 RSS / 下载音频照样超时。这里会自动识别本机代理端口，也可以手动指定。</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select id="proxyMode" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+              <option value="auto">自动识别（推荐）</option>
+              <option value="manual">手动填地址</option>
+              <option value="off">关闭（强制直连）</option>
+            </select>
+            <input id="proxyUrl" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="http://127.0.0.1:7897" />
+            <button id="btnSaveProxy" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+            <button id="btnTestProxy" class="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">测一下</button>
+          </div>
+          <div id="proxyNote" class="text-[11px] text-slate-500"></div>
+          <pre id="proxyTestLog" class="hidden text-[10px] leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-2 max-h-40 overflow-auto whitespace-pre-wrap"></pre>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg"></div>
+
+  <script>
+    const ENABLE_BACKEND_API = true;
+    const EBBINGHAUS_DAYS = [1, 2, 4, 7, 15];
+
+    // 素材源目录：启动时从后端 /api/sources 拉取（前后端只维护一份，避免漂移）
+    let SOURCE_CATALOG = [];
+    let SOURCE_CATEGORIES = [];
+    const CATEGORY_META = {
+      '电影美剧': { icon: 'clapperboard', hint: '电影/剧集解读，练叙事与影评表达' },
+      '名人访谈 / TED': { icon: 'mic', hint: '访谈与演讲，练观点与论述结构' },
+      '科技心理科普': { icon: 'brain', hint: '科技与心理学，雅思阅读/写作高频题材' },
+      '有趣的雅思口语': { icon: 'message-circle', hint: '地道口语与备考技巧，直接对口 Part 2/3' },
+      '官方实时音频': { icon: 'radio', hint: 'BBC / TED 官方源，国内直连需代理' }
+    };
+
+    // 内置语料已清空：素材全部来自下方分类源（导入后落进 customPassages）
+    const BUILTIN_PASSAGES = [];
+
+    // ---------- App State ----------
+    const STORAGE_KEY = 'swj_ielts_recite_v3_pro';
+    let state = {
+      customPassages: [],
+      activeId: null,
+      activeCategory: 'all',
+      activeStep: 1,
+      sentenceIdx: 0,
+      mastered: {},
+      hardSentences: [], // [{ key: "pid::idx", pid, idx, title, en, cn }]
+      timestamps: {},    // { "pid::idx": { start: num, end: num } }
+      notes: {},
+      reviews: {},
+      studySeconds: 0,
+      studyDay: new Date().toISOString().slice(0, 10),
+      savedAt: 0,
+      loopSentence: false,
+      showTranslation: true,
+      paraMode: 'sentence',   // 精读视图：sentence 按句 / para 按段（仅本次会话，不入库）
+      clozeLevel: 1,
+      clozeScope: 'sentence',
+      clozeSeed: 1,
+      wpm: 140,
+      // 快捷键：值为 "修饰键+KeyboardEvent.code"，界面里可重新录制
+      hotkeys: {
+        play: 'Ctrl+Space',
+        prev: 'Alt+ArrowLeft',
+        next: 'Alt+ArrowRight',
+        loop: 'Alt+KeyL',
+        check: 'Ctrl+Enter'
+      },
+      // 外观变量：写到 :root 的 CSS 变量上
+      appearance: { theme: 'paper', accent: '#9a3f2f', fontSize: 16, lineHeight: 2, radius: 14 }
+    };
+
+    let backendOnline = false;
+    let whisperAvailable = false;
+    let sessionAudioUrls = {};
+    let abPointA = null;
+    let abPointB = null;
+    let syncTimerId = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let currentLoopActive = false;
+
+    function persistPayload() {
+      return {
+        customPassages: state.customPassages,
+        activeId: state.activeId,
+        mastered: state.mastered,
+        hardSentences: state.hardSentences,
+        timestamps: state.timestamps,
+        notes: state.notes,
+        reviews: state.reviews,
+        studySeconds: state.studySeconds,
+        studyDay: state.studyDay,
+        savedAt: state.savedAt || 0
+      };
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) state = { ...state, ...JSON.parse(raw) };
+      } catch (e) {}
+    }
+
+    let saveDebounce = null;
+    function saveState() {
+      const payload = persistPayload();
+      payload.savedAt = Date.now();
+      state.savedAt = payload.savedAt;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (e) {
+        showToast('本地存储已满，本次改动可能没保存，请到"艾宾浩斯复习"里导出备份');
+      }
+      if (ENABLE_BACKEND_API && backendOnline) {
+        clearTimeout(saveDebounce);
+        saveDebounce = setTimeout(() => {
+          fetch('/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: payload })
+          }).catch(() => {});
+        }, 400);
+      }
+    }
+
+    async function initBackendIfAvailable() {
+      const pill = document.getElementById('backendStatusPill');
+      if (!ENABLE_BACKEND_API) {
+        pill.textContent = '在线预览版';
+        document.getElementById('rssPreviewNotice').classList.remove('hidden');
+        return;
+      }
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) throw new Error('offline');
+        const info = await res.json();
+        backendOnline = true;
+        whisperAvailable = Boolean(info.whisper_available);
+        pill.textContent = '本地后端已连接';
+        pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700';
+        if (whisperAvailable) document.getElementById('whisperOptionRow').classList.remove('hidden');
+        try {
+          const srcRes = await fetch('/api/sources');
+          if (srcRes.ok) {
+            const srcData = await srcRes.json();
+            SOURCE_CATALOG = srcData.sources || [];
+            SOURCE_CATEGORIES = srcData.categories || [];
+            renderAll();
+          }
+        } catch (e) {}
+
+        const stRes = await fetch('/api/state');
+        if (stRes.ok) {
+          const stData = await stRes.json();
+          const remote = stData.state;
+          if (remote) {
+            const localTs = Number(state.savedAt || 0);
+            const remoteTs = Number(remote.savedAt || 0);
+            if (remoteTs > localTs) {
+              state = { ...state, ...remote };
+              renderAll();
+              showToast('已载入本地数据库里的最新进度');
+            } else if (localTs > remoteTs) {
+              saveState();  // 本地更新，反向推给后端
+            }
+          } else {
+            saveState();
+          }
+        }
+      } catch (e) {
+        backendOnline = false;
+        pill.textContent = '离线模式';
+        document.getElementById('rssPreviewNotice').classList.remove('hidden');
+      }
+    }
+
+    function getAllPassages() {
+      const seen = new Set();
+      const out = [];
+      [...state.customPassages, ...BUILTIN_PASSAGES].forEach(p => {
+        if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
+      });
+      return out;
+    }
+
+    // 内置篇目一旦被改（挂音频、转写文本），必须先落成 customPassages 里的副本，
+    // 否则改动只活在内置对象的引用上，刷新就丢。
+    function ensureCustomCopy(p) {
+      const existing = state.customPassages.find(cp => cp.id === p.id);
+      if (existing) return existing;
+      const copy = JSON.parse(JSON.stringify(p));
+      state.customPassages.unshift(copy);
+      return copy;
+    }
+    function getActivePassage() {
+      const all = getAllPassages();
+      if (!all.length) return null;
+      return all.find(p => p.id === state.activeId) || all[0];
+    }
+    function tsKey(pid, idx) { return `${pid}::${idx}`; }
+
+    function getSentenceTimestamp(p, idx) {
+      const custom = state.timestamps[tsKey(p.id, idx)];
+      if (custom) return custom;
+      const s = p.sentences[idx];
+      if (s && (typeof s.start === 'number' || typeof s.end === 'number')) {
+        return { start: s.start ?? null, end: s.end ?? null };
+      }
+      return { start: null, end: null };
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // ---------- Hard Sentences & Anki Export ----------
+    function toggleHardSentence(pid, idx) {
+      const p = getAllPassages().find(item => item.id === pid);
+      if (!p || !p.sentences[idx]) return;
+      const key = tsKey(pid, idx);
+      const existsIdx = state.hardSentences.findIndex(item => item.key === key);
+      if (existsIdx === -1) {
+        state.hardSentences.unshift({
+          key, pid, idx, title: p.title, en: p.sentences[idx].en, cn: p.sentences[idx].cn || ''
+        });
+        showToast('已收藏到难句本（可一键导出 Anki）');
+      } else {
+        state.hardSentences.splice(existsIdx, 1);
+        showToast('已从难句本移除');
+      }
+      saveState();
+      renderStats();
+      renderSentenceNav();
+      if (state.activeStep === 2) renderStep2();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderHardSentencesModal() {
+      const container = document.getElementById('hardSentencesList');
+      if (!state.hardSentences.length) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无收藏的难句。在听写、精读或背诵时点击“收藏难句”即可加入，并可一键导出 Anki 卡片。</div>`;
+        return;
+      }
+      container.innerHTML = state.hardSentences.map(item => `
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="text-[11px] font-semibold text-violet-600">${escapeHtml(item.title)} · 第 ${item.idx + 1} 句</div>
+            <div class="text-sm font-medium text-slate-900">${window.Gloss ? Gloss.wrap(item.en, item.idx) : escapeHtml(item.en)}</div>
+            ${item.cn ? `<div class="text-xs text-slate-500">${escapeHtml(item.cn)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button data-jump-pid="${item.pid}" data-jump-idx="${item.idx}" class="btn-jump-hard px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">去练</button>
+            <button data-del-hard="${item.key}" class="btn-del-hard p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="移除"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </div>
+        </div>
+      `).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function exportAnkiTsv() {
+      if (!state.hardSentences.length) { showToast('难句本为空，请先收藏几句再导出'); return; }
+      const lines = state.hardSentences.map(item => {
+        const front = item.en.replace(/\t|\n/g, ' ');
+        const back = `${item.cn || '(无中文翻译)'} [${item.title}]`.replace(/\t|\n/g, ' ');
+        return `${front}\t${back}`;
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `ielts_anki_cards_${new Date().toISOString().slice(0, 10)}.txt`;
+      a.click();
+      showToast(`已导出 ${lines.length} 张 Anki 卡片 (.txt)`);
+    }
+
+    // ---------- Quick Word Lookup ----------
+    function showWordLookup(word) {
+      const clean = word.replace(/[^a-zA-Z'-]/g, '').trim();
+      if (!clean || clean.length < 2) return;
+      document.getElementById('lookupWordText').textContent = clean;
+      document.getElementById('linkCambridge').href = `https://dictionary.cambridge.org/dictionary/english/${encodeURIComponent(clean.toLowerCase())}`;
+      document.getElementById('linkYoudao').href = `https://dict.youdao.com/result?word=${encodeURIComponent(clean.toLowerCase())}&lang=en`;
+      document.getElementById('wordLookupBar').classList.remove('hidden');
+    }
+
+    // ---------- Ebbinghaus Review Logic ----------
+    function schedulePassageReview(passageId) {
+      const now = Date.now();
+      const rec = state.reviews[passageId];
+      // 没排过期，或上一轮已经走完 5 次 —— 都重新从第 1 天开始
+      if (!rec || rec.stage >= EBBINGHAUS_DAYS.length) {
+        state.reviews[passageId] = { stage: 0, lastReviewedTs: now, nextReviewTs: now + EBBINGHAUS_DAYS[0] * 86400000 };
+      }
+      saveState();
+      renderReviewBadge();
+    }
+
+    function completeReviewStep(passageId) {
+      const rec = state.reviews[passageId];
+      if (!rec) return;
+      const now = Date.now();
+      if (rec.nextReviewTs && rec.nextReviewTs > now) {
+        const hours = Math.ceil((rec.nextReviewTs - now) / 3600000);
+        showToast(`还没到复习时间（约 ${hours} 小时后），提前打卡会让遗忘曲线失效`);
+        return;
+      }
+      const nextStage = rec.stage + 1;
+      if (nextStage >= EBBINGHAUS_DAYS.length) {
+        state.reviews[passageId] = { stage: EBBINGHAUS_DAYS.length, lastReviewedTs: now, nextReviewTs: null };
+        showToast('恭喜！本篇已完成全部 5 轮艾宾浩斯复习');
+      } else {
+        state.reviews[passageId] = { stage: nextStage, lastReviewedTs: now, nextReviewTs: now + EBBINGHAUS_DAYS[nextStage] * 86400000 };
+        showToast(`打卡成功！下次复习安排在 ${EBBINGHAUS_DAYS[nextStage]} 天后`);
+      }
+      saveState();
+      renderReviewBadge();
+      renderReviewModal();
+    }
+
+    function getDueReviewIds() {
+      const now = Date.now();
+      return Object.entries(state.reviews).filter(([, r]) => r.nextReviewTs && r.nextReviewTs <= now).map(([id]) => id);
+    }
+
+    function renderReviewBadge() {
+      const due = getDueReviewIds().length;
+      const badge = document.getElementById('dueReviewBadge');
+      badge.textContent = due;
+      badge.className = due > 0
+        ? 'px-1.5 py-0.5 rounded-full text-[11px] bg-rose-600 text-white font-bold'
+        : 'px-1.5 py-0.5 rounded-full text-[11px] bg-amber-600 text-white font-bold';
+    }
+
+    function renderReviewModal() {
+      const container = document.getElementById('reviewListContainer');
+      const entries = Object.entries(state.reviews);
+      if (entries.length === 0) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无复习计划。背熟任意篇目或点击右上角“加入复习”，系统会自动按 1/2/4/7/15 天排期提醒。</div>`;
+        return;
+      }
+      const now = Date.now();
+      const all = getAllPassages();
+      entries.sort((a, b) => (a[1].nextReviewTs || Infinity) - (b[1].nextReviewTs || Infinity));
+      container.innerHTML = entries.map(([pid, r]) => {
+        const p = all.find(item => item.id === pid);
+        if (!p) return '';
+        const isDone = r.stage >= EBBINGHAUS_DAYS.length;
+        const isDue = !isDone && r.nextReviewTs <= now;
+        const daysLeft = isDone ? 0 : Math.max(0, Math.ceil((r.nextReviewTs - now) / 86400000));
+        const statusText = isDone ? '已完成全部 5 轮复习' : (isDue ? `第 ${r.stage + 1}/5 轮 · 今日到期需复习` : `第 ${r.stage + 1}/5 轮 · ${daysLeft} 天后复习`);
+        return `
+          <div class="p-3.5 rounded-xl border ${isDue ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
+              <div class="text-xs ${isDue ? 'text-rose-600 font-semibold' : 'text-slate-500'} mt-0.5">${statusText}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button data-goto-review="${pid}" class="btn-goto-review px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">去复习</button>
+              ${!isDone ? `<button data-checkin-review="${pid}" class="btn-checkin-review px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">复习打卡</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ---------- Pure Native Audio Engine (Zero Machine TTS) ----------
+    function stopSpeech() {
+      const player = document.getElementById('nativeAudioPlayer');
+      if (player && !player.paused) player.pause();
+    }
+
+    function playSentenceAt(idx) {
+      const p = getActivePassage();
+      if (!p) return;
+      const s = p.sentences[idx];
+      if (!s) return;
+      const audioSrc = sessionAudioUrls[p.id] || p.audioUrl;
+      const player = document.getElementById('nativeAudioPlayer');
+      if (!audioSrc) {
+        showToast('当前篇目尚未挂载原生音频，请先拉取官方音频源或挂载本地 MP3');
+        return;
+      }
+      const ts = getSentenceTimestamp(p, idx);
+      player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
+      if (ts.start !== null) {
+        abPointA = ts.start;
+        abPointB = ts.end;
+        player.currentTime = ts.start;
+        player.play().catch(() => {});
+        updateABText();
+      } else {
+        if (!player.paused) {
+          player.pause();
+        } else {
+          player.play().catch(() => {});
+          showToast('本句尚未绑定时间轴：点击“原生音频转文本”可自动生成每句精确时间轴');
+        }
+      }
+    }
+
+    function playCurrentSentence() { playSentenceAt(state.sentenceIdx); }
+
+    // 整段播放：从段首时间戳播到段尾时间戳（没打点的句子忽略）
+    function playRangeAt(from, to) {
+      const p = getActivePassage();
+      if (!p) return;
+      const audioSrc = sessionAudioUrls[p.id] || p.audioUrl;
+      const player = document.getElementById('nativeAudioPlayer');
+      if (!audioSrc) {
+        showToast('当前篇目尚未挂载原生音频');
+        return;
+      }
+      let start = null, end = null;
+      for (let i = from; i <= to; i++) {
+        const ts = getSentenceTimestamp(p, i);
+        if (start === null && ts.start !== null) start = ts.start;
+        if (ts.end !== null) end = ts.end;
+      }
+      if (start === null) {
+        showToast('这一段还没有时间轴，先点逐句精修里的「设为起点」或跑一次原生音频转文本');
+        return;
+      }
+      abPointA = start;
+      abPointB = end;
+      player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
+      player.currentTime = start;
+      player.play().catch(() => {});
+      updateABText();
+    }
+
+    function playFullPassage() {
+      const p = getActivePassage();
+      if (!p) return;
+      const audioSrc = sessionAudioUrls[p.id] || p.audioUrl;
+      const player = document.getElementById('nativeAudioPlayer');
+      if (!audioSrc) {
+        showToast('当前篇目尚未挂载原生音频，请先拉取官方音频源或挂载本地 MP3');
+        return;
+      }
+      abPointA = null; abPointB = null; updateABText();
+      player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
+      player.play().catch(() => {});
+    }
+
+    function updateABText() {
+      const el = document.getElementById('abStatusText');
+      if (abPointA !== null && abPointB !== null) {
+        el.textContent = `原声单句定位：${abPointA.toFixed(1)}s — ${abPointB.toFixed(1)}s ${state.loopSentence ? '（单句循环中）' : '（播完本句自动暂停）'}`;
+      } else if (abPointA !== null) {
+        el.textContent = `已标记 A 点 (${abPointA.toFixed(1)}s)，播放到句尾后点击“设 B 点”`;
+      } else {
+        el.textContent = '点击“原生音频转文本”自动生成每句精确时间轴，或手动设 A/B 点循环';
+      }
+    }
+
+    function syncNativeAudioUI() {
+      const p = getActivePassage();
+      if (!p) return;
+      const src = sessionAudioUrls[p.id] || p.audioUrl || '';
+      const box = document.getElementById('nativeAudioBox');
+      const banner = document.getElementById('noNativeAudioBanner');
+      const player = document.getElementById('nativeAudioPlayer');
+      abPointA = null; abPointB = null; updateABText();
+      if (src) {
+        box.classList.remove('hidden');
+        banner.classList.add('hidden');
+        if (player.getAttribute('data-loaded-src') !== src) {
+          player.src = src;
+          player.setAttribute('data-loaded-src', src);
+        }
+        player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
+      } else {
+        box.classList.add('hidden');
+        banner.classList.remove('hidden');
+        player.pause();
+        player.removeAttribute('src');
+        player.removeAttribute('data-loaded-src');
+      }
+    }
+
+    async function transcribeCurrentNativeAudio() {
+      const p = getActivePassage();
+      if (!p) return;
+      if (!ENABLE_BACKEND_API || !backendOnline) {
+        showToast('本地后端未连接：请在电脑本地运行 start.bat / start.sh 后使用 AI 原生音频转文本');
+        return;
+      }
+      if (!p.audioUrl) {
+        showToast('请先通过“官方音频源”拉取或“挂载原声MP3”上传本地音频');
+        return;
+      }
+      const btn = document.getElementById('btnTranscribeAudio');
+      const modelSize = document.getElementById('whisperModelSelect').value || 'base.en';
+      btn.disabled = true;
+      btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>AI 转写断句中（首次需下载模型）...</span>`;
+      if (window.lucide) lucide.createIcons();
+
+      try {
+        const res = await fetch('/api/audio/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audio_url: p.audioUrl, model_size: modelSize })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || '转写失败');
+
+        // 句子被整体替换：下标全部失效，按 id 存的旧数据要一起清掉
+        const target = ensureCustomCopy(p);
+        target.sentences = data.sentences;
+        target.subtitle = `原生音频 · AI 自动转写文本库（${data.count} 句精确时间轴，${data.model_size}）`;
+        Object.keys(state.timestamps).forEach(k => {
+          if (k.startsWith(p.id + '::')) delete state.timestamps[k];
+        });
+        delete state.mastered[target.id];
+        state.hardSentences = state.hardSentences.filter(item => item.pid !== target.id);
+        state.sentenceIdx = 0;
+        saveState();
+        renderAll();
+        showToast(`转写成功！已自动生成 ${data.count} 句带精确时间轴的默写文本库`);
+      } catch (err) {
+        showToast(err.message || '音频转文本失败');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>原生音频转文本（生成默写库）</span>`;
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    // ---------- Sentence Splitter (与后端 backend/main.py 保持一致) ----------
+    const PROTECTED_DOT = '\u0001';
+    const ABBREV_RE = /\b(?:mr|mrs|ms|mx|dr|prof|sr|jr|st|mt|vs|etc|inc|ltd|co|corp|dept|univ|fig|approx|est|al|vol|pp|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\./gi;
+    function splitSentences(text) {
+      const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!cleaned) return [];
+      let p = cleaned
+        .replace(/(\d)\.(?=\d)/g, `$1${PROTECTED_DOT}`)
+        .replace(/\b(?:[A-Za-z]\.){2,}/g, (token, offset, full) => {
+          const rest = full.slice(offset + token.length).replace(/^\s+/, '');
+          const next = rest.charAt(0);
+          const endsSentence = !!next && (/[A-Z]/.test(next) || '"\u201c\u2018('.indexOf(next) !== -1);
+          if (endsSentence && token.endsWith('.')) return token.slice(0, -1).split('.').join(PROTECTED_DOT) + '.';
+          return token.split('.').join(PROTECTED_DOT);
+        })
+        .replace(ABBREV_RE, m => m.slice(0, -1) + PROTECTED_DOT)
+        .replace(/\bNo\.(?=\s*\d)/g, 'No' + PROTECTED_DOT)
+        .replace(/\.{2,}/g, '\u2026');
+      const parts = p.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+      return parts
+        .map(s => s.trim().split(PROTECTED_DOT).join('.').trim())
+        .filter(s => s.length > 1);
+    }
+
+    // ---------- Word Diff & Cloze / Blur ----------
+    // 弯撇号（don’t）与直撇号（don't）必须等价，否则内置语料的句子永远判错
+    function normalizeWord(w) {
+      return String(w)
+        .toLowerCase()
+        .replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'")
+        .replace(/[^a-z0-9]/g, '');
+    }
+
+    function computeWordDiff(targetStr, userStr) {
+      const targetTokens = targetStr.trim().split(/\s+/).filter(Boolean);
+      const userTokens = userStr.trim().split(/\s+/).filter(Boolean);
+      const tNorm = targetTokens.map(normalizeWord);
+      const uNorm = userTokens.map(normalizeWord);
+      const m = tNorm.length, n = uNorm.length;
+      const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          dp[i][j] = (tNorm[i - 1] && tNorm[i - 1] === uNorm[j - 1])
+            ? dp[i - 1][j - 1] + 1
+            : Math.max(dp[i - 1][j], dp[i][j - 1]);
+        }
+      }
+      const result = [];
+      let i = m, j = n, correctCount = 0;
+      while (i > 0 || j > 0) {
+        if (i > 0 && j > 0 && tNorm[i - 1] && tNorm[i - 1] === uNorm[j - 1]) {
+          result.push({ type: 'ok', text: targetTokens[i - 1] }); correctCount++; i--; j--;
+        } else if (i > 0 && (j === 0 || dp[i - 1][j] >= dp[i][j - 1])) {
+          result.push({ type: 'miss', text: targetTokens[i - 1] }); i--;
+        } else {
+          result.push({ type: 'extra', text: userTokens[j - 1] }); j--;
+        }
+      }
+      result.reverse();
+      const scored = tNorm.filter(Boolean).length;  // 纯标点不计入分母
+      return { result, accuracy: scored > 0 ? Math.round((correctCount / scored) * 100) : 0 };
+    }
+
+    function seededRand(seed) {
+      let x = Math.sin(seed) * 10000;
+      return x - Math.floor(x);
+    }
+
+    function buildClozeHtml(text, level, seedOffset) {
+      const words = text.split(/(\s+)/);
+      if (level === 5) {
+        // Blur mode: hover or click any word to unblur
+        return words.map(token => {
+          if (/^\s+$/.test(token)) return token;
+          return `<span class="blur-word">${escapeHtml(token)}</span>`;
+        }).join('');
+      }
+      let idx = 0;
+      return words.map(token => {
+        if (/^\s+$/.test(token)) return token;
+        idx++;
+        const clean = token.replace(/[^a-zA-Z0-9'-]/g, '');
+        if (!clean) return escapeHtml(token);
+        const r = seededRand(state.clozeSeed * 131 + seedOffset * 37 + idx * 17);
+        let hide = false, displayHint = '____';
+        if (level === 1) { hide = clean.length >= 4 && r < 0.30; }
+        else if (level === 2) { hide = r < 0.55; }
+        else if (level === 3) { hide = clean.length >= 2; displayHint = escapeHtml(clean[0]) + '_'.repeat(Math.min(clean.length - 1, 5)); }
+        else if (level === 4) { hide = true; displayHint = '···'; }
+        if (!hide) return escapeHtml(token);
+        return `<span class="cloze-blank" data-word="${escapeHtml(token)}" data-hint="${displayHint}">${displayHint}</span>`;
+      }).join('');
+    }
+
+    // ---------- Render Functions ----------
+    function renderStats() {
+      let totalMastered = 0;
+      Object.values(state.mastered).forEach(arr => { if (Array.isArray(arr)) totalMastered += arr.length; });
+      document.getElementById('statMastered').textContent = totalMastered;
+      document.getElementById('statMinutes').textContent = Math.floor(state.studySeconds / 60);
+      document.getElementById('hardCountBadge').textContent = state.hardSentences.length;
+      renderReviewBadge();
+    }
+
+    function renderPassageList() {
+      const all = getAllPassages();
+      const filtered = state.activeCategory === 'all'
+        ? all
+        : all.filter(p => p.category === state.activeCategory || (state.activeCategory === '官方实时音频' && p.category === '自定义'));
+      document.getElementById('libraryCount').textContent = `${filtered.length} 篇`;
+      const html = filtered.length === 0
+        ? `<div class="text-xs text-slate-400 text-center py-6">该分类暂无篇目，可点击顶部“官方音频源”或“导入”添加</div>`
+        : filtered.map(p => {
+            const isActive = p.id === state.activeId;
+            const masteredArr = state.mastered[p.id] || [];
+            const pct = p.sentences.length ? Math.round((masteredArr.length / p.sentences.length) * 100) : 0;
+            const hasAudio = Boolean(sessionAudioUrls[p.id] || p.audioUrl);
+            return `
+              <button data-pid="${p.id}" class="passage-item w-full text-left p-3 rounded-xl border transition ${isActive ? 'border-indigo-500 bg-indigo-50/70 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(p.category)}</span>
+                    ${hasAudio ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">原声</span>' : ''}
+                  </div>
+                  <span class="text-[11px] font-semibold ${pct === 100 ? 'text-emerald-600' : 'text-slate-400'}">${masteredArr.length}/${p.sentences.length} 句</span>
+                </div>
+                <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
+                <div class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(p.subtitle)}</div>
+              </button>
+            `;
+          }).join('');
+      document.getElementById('passageList').innerHTML = html;
+      document.getElementById('mobilePassageList').innerHTML = html;
+    }
+
+    function renderHeader() {
+      const p = getActivePassage();
+      if (!p) return;
+      const totalWords = p.sentences.map(s => s.en).join(' ').split(/\s+/).filter(Boolean).length;
+      const masteredArr = state.mastered[p.id] || [];
+      const pct = p.sentences.length ? Math.round((masteredArr.length / p.sentences.length) * 100) : 0;
+
+      document.getElementById('activeCategory').textContent = p.category;
+      document.getElementById('activeDifficulty').textContent = p.difficulty;
+      document.getElementById('activeWordCount').textContent = `${totalWords} 词 · 约 ${Math.max(15, Math.round(totalWords / 2.3))} 秒`;
+      document.getElementById('activeTitle').textContent = p.title;
+      document.getElementById('activeSubtitle').textContent = p.subtitle;
+      document.getElementById('passageProgressText').textContent = `${masteredArr.length} / ${p.sentences.length} 句`;
+      document.getElementById('passageProgressBar').style.width = `${pct}%`;
+
+      const isCustom = state.customPassages.some(cp => cp.id === p.id);
+      document.getElementById('btnDeleteCustom').classList.toggle('hidden', !isCustom);
+      document.getElementById('btnAddEbbinghaus').textContent = state.reviews[p.id] ? '已在复习中' : '加入复习';
+      syncNativeAudioUI();
+    }
+
+    function renderSentenceNav() {
+      const p = getActivePassage();
+      if (!p) return;
+      const total = p.sentences.length;
+      if (state.sentenceIdx >= total) state.sentenceIdx = 0;
+
+      const showNav = state.activeStep === 1 || (state.activeStep === 3 && state.clozeScope === 'sentence');
+      document.getElementById('sentenceNavBar').classList.toggle('hidden', !showNav);
+
+      document.getElementById('sentenceCounter').textContent = `第 ${state.sentenceIdx + 1} / ${total} 句`;
+      document.getElementById('btnPrevSentence').disabled = state.sentenceIdx === 0;
+      document.getElementById('btnNextSentence').disabled = state.sentenceIdx >= total - 1;
+
+      const isHard = state.hardSentences.some(item => item.key === tsKey(p.id, state.sentenceIdx));
+      const hBtn = document.getElementById('btnToggleHardSentence');
+      hBtn.innerHTML = `<i data-lucide="star" class="w-3.5 h-3.5"></i><span>${isHard ? '已收藏难句' : '收藏难句'}</span>`;
+      hBtn.className = isHard
+        ? 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-violet-300 bg-violet-50 text-xs font-semibold text-violet-700 transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-violet-50 hover:text-violet-700 transition';
+
+      const loopBtn = document.getElementById('btnToggleLoop');
+      loopBtn.innerHTML = `<i data-lucide="repeat" class="w-3.5 h-3.5"></i><span>单句循环：${state.loopSentence ? '开' : '关'}</span>`;
+      loopBtn.className = state.loopSentence
+        ? 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-xs font-semibold text-indigo-700 transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition';
+
+      const masteredArr = state.mastered[p.id] || [];
+      const isMastered = masteredArr.includes(state.sentenceIdx);
+      const mBtn = document.getElementById('btnToggleMastered');
+      mBtn.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>${isMastered ? '本句已背熟' : '标记本句已背熟'}</span>`;
+      mBtn.className = isMastered
+        ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500 bg-emerald-50 text-xs font-semibold text-emerald-700 transition'
+        : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 transition';
+    }
+
+    let lastDictationKey = null;
+    function renderStep1(forceClear) {
+      const p = getActivePassage();
+      if (!p) return;
+      const key = tsKey(p.id, state.sentenceIdx);
+      if (forceClear || lastDictationKey !== key) {
+        document.getElementById('dictationInput').value = '';
+        document.getElementById('dictationResultBox').classList.add('hidden');
+        document.getElementById('dictationScoreBadge').classList.add('hidden');
+        lastDictationKey = key;
+      }
+    }
+
+    function sentenceCardHtml(p, idx, masteredArr, hasAudio) {
+      const s = p.sentences[idx];
+      if (!s) return '';
+      const done = masteredArr.includes(idx);
+      const isHard = state.hardSentences.some(item => item.key === tsKey(p.id, idx));
+      const ts = getSentenceTimestamp(p, idx);
+      const tsText = (ts.start !== null || ts.end !== null)
+        ? `${ts.start !== null ? ts.start.toFixed(1) + 's' : '--'} — ${ts.end !== null ? ts.end.toFixed(1) + 's' : '--'}`
+        : '未打点';
+
+      return `
+          <div class="p-3.5 rounded-xl border ${done ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/60'} space-y-2">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">#${idx + 1}</span>
+                  ${done ? '<span class="text-[11px] font-semibold text-emerald-600">已背熟</span>' : ''}
+                  ${hasAudio ? `<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">${tsText}</span>` : ''}
+                </div>
+                <p class="en-lookup-text text-sm sm:text-base font-medium text-slate-900 leading-relaxed">${window.Gloss ? Gloss.wrap(s.en, idx) : escapeHtml(s.en)}</p>
+                ${state.showTranslation ? `<p class="gs-cn${s.cn ? '' : ' loading'}" data-idx="${idx}" data-filled="${s.cn ? '1' : '0'}">${s.cn ? escapeHtml(s.cn) : ''}</p>` : ''}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button data-star-idx="${idx}" class="btn-star-row p-2 rounded-lg border ${isHard ? 'bg-violet-50 border-violet-300 text-violet-600' : 'bg-white border-slate-200 text-slate-400 hover:text-violet-600'} transition" title="收藏难句">
+                  <i data-lucide="star" class="w-3.5 h-3.5"></i>
+                </button>
+                <button data-speak-idx="${idx}" class="btn-speak-row p-2 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 transition" title="朗读/播放此句">
+                  <i data-lucide="volume-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+            ${hasAudio ? `
+              <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200/70 text-[11px]">
+                <span class="text-slate-400">原声时间轴打点：</span>
+                <button data-ts-action="start" data-ts-idx="${idx}" class="btn-ts-mark px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设为起点</button>
+                <button data-ts-action="end" data-ts-idx="${idx}" class="btn-ts-mark px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设为终点</button>
+                <button data-ts-action="minus" data-ts-idx="${idx}" class="btn-ts-mark px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">起点 -0.5s</button>
+                <button data-ts-action="plus" data-ts-idx="${idx}" class="btn-ts-mark px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">终点 +0.5s</button>
+                <button data-ts-action="clear" data-ts-idx="${idx}" class="btn-ts-mark px-1.5 py-0.5 rounded text-slate-400 hover:text-rose-600">清除</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+    }
+
+    // 段落划分：句间静音 ≥0.8s 或一段累计 ≥6 句就断开；没有时间戳就每 6 句一段
+    // 段落里的整段译文：由各句译文拼起来（缺哪句就空着，不硬凑）
+    function paraCnText(p, from, to) {
+      const parts = [];
+      let missing = 0;
+      for (let i = from; i <= to; i++) {
+        const s = p.sentences[i];
+        if (s && s.cn) parts.push(s.cn); else missing++;
+      }
+      return { text: parts.join(''), missing, count: to - from + 1 };
+    }
+
+    function paintParaCn() {
+      const p = getActivePassage();
+      if (!p) return;
+      document.querySelectorAll('.para-cn').forEach(box => {
+        const from = parseInt(box.dataset.pfrom, 10);
+        const to = parseInt(box.dataset.pto, 10);
+        const { text, missing, count } = paraCnText(p, from, to);
+        if (text) {
+          box.innerHTML = `${escapeHtml(text)}${missing ? `<span class="text-slate-400">（还有 ${missing} 句没译）</span>` : ''}`;
+          box.classList.remove('loading');
+        } else {
+          box.textContent = count > 1 ? '这一段还没有译文，点上面的「译此段」或工具栏「一键翻译本篇」' : '这一句还没有译文';
+        }
+      });
+    }
+    window.paintParaCn = paintParaCn;
+
+    // 按段落：一整段连续英文 + 段译文，逐句的精修工具折叠起来
+    function paragraphBlockHtml(p, pa, pi, masteredArr, hasAudio) {
+      const first = p.sentences[pa.from] || {};
+      const last = p.sentences[pa.to] || {};
+      const t0 = first.start != null ? formatTime(first.start) : '--:--';
+      const t1 = last.end != null ? formatTime(last.end) : '--:--';
+      const count = pa.to - pa.from + 1;
+      const flow = [];
+      for (let i = pa.from; i <= pa.to; i++) {
+        const s = p.sentences[i];
+        if (!s) continue;
+        flow.push(`<span class="gs-sent" data-sent="${i}">${window.Gloss ? Gloss.wrap(s.en, i) : escapeHtml(s.en)}</span>`);
+      }
+      const cards = [];
+      for (let i = pa.from; i <= pa.to; i++) cards.push(sentenceCardHtml(p, i, masteredArr, hasAudio));
+      const cn = paraCnText(p, pa.from, pa.to);
+      return `
+        <div class="para-block rounded-2xl border border-indigo-100 bg-white/70 p-4 space-y-2.5" data-pfrom="${pa.from}" data-pto="${pa.to}">
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">段落 ${pi + 1}</span>
+            <span class="text-slate-400">${count} 句 · #${pa.from + 1}–#${pa.to + 1}</span>
+            ${hasAudio ? `<span class="font-mono text-slate-500">${t0} — ${t1}</span>` : ''}
+            <span class="ml-auto flex items-center gap-1">
+              ${hasAudio ? `<button data-play-from="${pa.from}" data-play-to="${pa.to}" class="btn-play-para px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">▶ 播放整段</button>` : ''}
+              <button data-cn-from="${pa.from}" data-cn-to="${pa.to}" class="btn-cn-para px-2 py-0.5 rounded bg-white border border-slate-200 hover:bg-indigo-50 text-slate-600">译此段</button>
+            </span>
+          </div>
+          <p class="en-lookup-text para-en text-sm sm:text-base text-slate-900 leading-[2]">${flow.join(' ')}</p>
+          <div class="para-cn text-sm text-slate-600 leading-relaxed border-l-2 border-indigo-200 pl-3 ${state.showTranslation ? '' : 'hidden'}" data-pfrom="${pa.from}" data-pto="${pa.to}">${cn.text ? escapeHtml(cn.text) : ''}</div>
+          <details class="pt-0.5">
+            <summary class="text-[11px] text-slate-400 cursor-pointer select-none hover:text-indigo-600">逐句精修（发音 / 打点 / 收藏 / 单句译文）</summary>
+            <div class="mt-2 space-y-2">${cards.join('')}</div>
+          </details>
+        </div>
+      `;
+    }
+
+    function buildParagraphs(p) {
+      const sents = p.sentences || [];
+      const out = [];
+      let cur = null;
+      for (let i = 0; i < sents.length; i++) {
+        if (i === 0) {
+          cur = { from: 0, to: 0 };
+          out.push(cur);
+          continue;
+        }
+        const prev = sents[i - 1];
+        const hasTs = prev && prev.end != null && sents[i].start != null;
+        const gap = hasTs ? (sents[i].start - prev.end) : 0;
+        const tooLong = (i - cur.from) >= 6;
+        if ((hasTs && gap >= 0.8) || tooLong) {
+          cur = { from: i, to: i };
+          out.push(cur);
+        } else {
+          cur.to = i;
+        }
+      }
+      return out;
+    }
+
+    // 只翻这一段（段内还没有译文的句子）
+    async function translateParagraph(from, to, btn) {
+      const p = getActivePassage();
+      if (!p) return;
+      const idxs = [];
+      for (let i = from; i <= to; i++) if (p.sentences[i] && !p.sentences[i].cn) idxs.push(i);
+      if (!idxs.length) { showToast('这一段已经都有译文了'); return; }
+      const oldLabel = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '翻译中…'; }
+      try {
+        const res = await fetch('/api/passage/translate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid: p.id, idxs })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        Object.entries(data.sentences || {}).forEach(([k, v]) => {
+          const i = parseInt(k, 10);
+          if (p.sentences[i]) p.sentences[i].cn = v;
+        });
+        saveState();
+        paintParaCn();
+        if (window.Gloss && Gloss.refreshCn) Gloss.refreshCn();
+        const provs = Object.keys(data.providers || {}).join('/') || '未知';
+        showToast(`这一段翻好了（${provs}）`);
+      } catch (err) {
+        showToast('翻译失败：' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = oldLabel || '译此段'; }
+      }
+    }
+
+    function renderStep2() {
+      const p = getActivePassage();
+      if (!p) return;
+      const masteredArr = state.mastered[p.id] || [];
+      const hasAudio = Boolean(sessionAudioUrls[p.id] || p.audioUrl);
+      const box = document.getElementById('deepStudySentences');
+
+      if (state.paraMode === 'para') {
+        const paras = buildParagraphs(p);
+        box.innerHTML = paras.map((pa, pi) => paragraphBlockHtml(p, pa, pi, masteredArr, hasAudio)).join('');
+      } else {
+        box.innerHTML = p.sentences.map((s, idx) => sentenceCardHtml(p, idx, masteredArr, hasAudio)).join('');
+      }
+
+      const expContainer = document.getElementById('keyExpressionsList');
+      expContainer.innerHTML = (p.expressions && p.expressions.length)
+        ? p.expressions.map(ex => `
+            <div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100">
+              <div class="text-sm font-bold text-indigo-800">${escapeHtml(ex.phrase)}</div>
+              <div class="text-xs text-slate-600 mt-0.5">${escapeHtml(ex.meaning)}</div>
+            </div>
+          `).join('')
+        : `<div class="text-xs text-slate-400 col-span-2">导入篇目可在下方笔记区自行整理亮点词伙与连读标记。</div>`;
+
+      document.getElementById('passageNotes').value = state.notes[p.id] || '';
+      document.getElementById('btnToggleTranslation').innerHTML = `<i data-lucide="languages" class="w-3.5 h-3.5"></i><span>${state.showTranslation ? '隐藏中文翻译' : '显示中文翻译'}</span>`;
+      if (window.Gloss) Gloss.onRender(p);
+      if (state.paraMode === 'para') paintParaCn();
+    }
+
+    function renderStep3() {
+      const p = getActivePassage();
+      if (!p) return;
+      document.querySelectorAll('.cloze-lvl-btn').forEach(btn => {
+        const lvl = parseInt(btn.dataset.cloze, 10);
+        btn.className = (lvl === state.clozeLevel)
+          ? 'cloze-lvl-btn px-2.5 py-2 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-semibold text-center transition'
+          : 'cloze-lvl-btn px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold text-center transition';
+      });
+      document.querySelectorAll('.scope-btn').forEach(btn => {
+        btn.className = (btn.dataset.scope === state.clozeScope)
+          ? 'scope-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white'
+          : 'scope-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200';
+      });
+
+      const display = document.getElementById('clozeDisplay');
+      const cue = document.getElementById('clozeCnCue');
+      if (state.clozeScope === 'sentence') {
+        const s = p.sentences[state.sentenceIdx];
+        display.innerHTML = buildClozeHtml(s.en, state.clozeLevel, state.sentenceIdx + 1);
+        cue.textContent = s.cn ? `中文提示：${s.cn}` : '提示：点击空格或悬停模糊词可单独偷看';
+      } else {
+        display.innerHTML = p.sentences.map((s, idx) =>
+          `<p class="mb-2.5"><span class="text-xs font-bold text-indigo-400 mr-1.5">${idx + 1}.</span>${buildClozeHtml(s.en, state.clozeLevel, idx + 1)}</p>`
+        ).join('');
+        const allCn = p.sentences.map(s => s.cn).filter(Boolean).join(' ');
+        cue.textContent = allCn ? `全文大意：${allCn}` : '全文模式：点击任意空格或悬停模糊词偷看，点“展开/隐藏答案”核对';
+      }
+    }
+
+    function formatTime(sec) {
+      return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }
+
+    function stopSyncChallenge() {
+      if (syncTimerId) { clearInterval(syncTimerId); syncTimerId = null; }
+      const btn = document.getElementById('btnStartSync');
+      if (btn) btn.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>开始原速挑战</span>`;
+    }
+
+    function renderStep4() {
+      stopSyncChallenge();
+      const p = getActivePassage();
+      if (!p) return;
+      const words = p.sentences.map(s => s.en).join(' ').split(/\s+/).filter(Boolean);
+      const targetSec = Math.max(5, Math.round((words.length / state.wpm) * 60));
+      document.getElementById('syncTargetDuration').textContent = `/ 目标 ${formatTime(targetSec)}`;
+      document.getElementById('syncTimerDisplay').textContent = '00:00';
+      document.getElementById('wpmLabel').textContent = `${state.wpm} WPM`;
+      document.getElementById('wpmSlider').value = state.wpm;
+
+      const box = document.getElementById('karaokeBox');
+      if (document.getElementById('chkBlindSync').checked) {
+        box.innerHTML = `<div class="text-center py-6 text-slate-400 text-sm">脱稿模式已开启：点击“开始原速挑战”，在目标时间内凭记忆流利背出全文！</div>`;
+      } else {
+        box.innerHTML = words.map((w, i) => `<span class="karaoke-word" data-kidx="${i}">${escapeHtml(w)}</span>`).join(' ');
+      }
+    }
+
+    function openRssModal() {
+      renderOfficialSources();
+      document.getElementById('rssEpisodesContainer').innerHTML =
+        '<div class="text-center py-6 text-xs text-slate-400">选择上方任意一个源，点「拉取最新节目」获取 10 条最新单集</div>';
+      document.getElementById('rssModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    let rssActiveCategory = 'all';
+
+    function renderOfficialSources() {
+      const chipBox = document.getElementById('rssCategoryChips');
+      const chips = [{ name: 'all', label: '全部', count: SOURCE_CATALOG.length }].concat(
+        (SOURCE_CATEGORIES || []).map(c => ({
+          name: c.name,
+          label: c.name === '官方实时音频' ? '需代理' : c.name,
+          count: c.count
+        }))
+      );
+      chipBox.innerHTML = chips.map(c => {
+        const active = rssActiveCategory === c.name;
+        const cls = active
+          ? 'bg-indigo-600 text-white'
+          : 'bg-slate-100 text-slate-600 hover:bg-slate-200';
+        return `<button data-rss-cat="${escapeHtml(c.name)}" class="px-2.5 py-1 rounded-full text-xs font-medium ${cls}">${escapeHtml(c.label)}${c.count ? ' ' + c.count : ''}</button>`;
+      }).join('');
+
+      const list = SOURCE_CATALOG.filter(s => rssActiveCategory === 'all' || s.category === rssActiveCategory);
+      const grid = document.getElementById('officialSourcesGrid');
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-1 sm:col-span-2 text-center py-6 text-xs text-slate-400">这个分类下暂时没有可用源</div>`;
+        return;
+      }
+      const groups = {};
+      list.forEach(s => {
+        groups[s.category] = groups[s.category] || [];
+        groups[s.category].push(s);
+      });
+      grid.innerHTML = Object.keys(groups).map(cat => `
+        <div class="col-span-1 sm:col-span-2 text-[11px] font-bold text-slate-500 mt-1 flex items-center gap-1.5">
+          <i data-lucide="${(CATEGORY_META[cat] || {}).icon || 'circle'}" class="w-3.5 h-3.5"></i>${escapeHtml(cat)}
+        </div>
+        ${groups[cat].map(src => `
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-sm font-bold text-slate-900">${escapeHtml(src.name)}</span>
+                ${src.level ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${escapeHtml(src.level)}</span>` : ''}
+                ${src.requires_proxy ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">需代理</span>' : ''}
+              </div>
+              <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(src.description)}</div>
+              <div class="text-[11px] text-slate-400 mt-1">${src.avg_mb ? '单集约 ' + src.avg_mb + 'MB · ' : ''}${escapeHtml(src.accent || '')}</div>
+            </div>
+            <button data-rss-url="${escapeHtml(src.rss_url)}" data-rss-name="${escapeHtml(src.name)}" class="btn-pick-rss self-start px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              拉取最新节目
+            </button>
+          </div>
+        `).join('')}
+      `).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function fetchOfficialRss(rssUrl, feedLabel) {
+      const container = document.getElementById('rssEpisodesContainer');
+      container._source = SOURCE_CATALOG.find(s => s.rss_url === rssUrl) || null;
+      if (!ENABLE_BACKEND_API || !backendOnline) {
+        container.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">当前为在线预览模式，无法直接连接本地抓取服务。请下载配套的 <strong>ielts-recite-fullstack.zip</strong> 并在电脑本地运行 <code>start.sh</code> 或 <code>start.bat</code> 后，点击此处即可实时拉取 <strong>${escapeHtml(feedLabel || rssUrl)}</strong> 的最新官方音频。</div>`;
+        return;
+      }
+      container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">正在实时拉取官方 RSS 最新节目...</div>`;
+      try {
+        const res = await fetch('/api/rss/fetch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rss_url: rssUrl, limit: 10 })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || '拉取失败');
+        }
+        const data = await res.json();
+        if (!data.episodes || data.episodes.length === 0) {
+          container.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">未在该 RSS 中找到音频节目</div>`;
+          return;
+        }
+        container.innerHTML = data.episodes.map((ep, idx) => `
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <div class="text-sm font-bold text-slate-900">${escapeHtml(ep.title)}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(ep.published)} ${ep.duration ? '· ' + escapeHtml(ep.duration) : ''}</div>
+              <p class="text-xs text-slate-500 line-clamp-2">${escapeHtml(ep.summary)}</p>
+            </div>
+            <button data-ep-idx="${idx}" class="btn-import-ep shrink-0 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+              缓存音频并导入
+            </button>
+          </div>
+        `).join('');
+        container._episodes = data.episodes;
+      } catch (err) {
+        container.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs">拉取失败：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderActiveStep() {
+      document.querySelectorAll('.step-tab').forEach(tab => {
+        const s = parseInt(tab.dataset.step, 10);
+        tab.className = (s === state.activeStep)
+          ? 'step-tab tab-active flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition'
+          : 'step-tab flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition';
+      });
+      [1, 2, 3, 4].forEach(n => document.getElementById(`panelStep${n}`).classList.toggle('hidden', state.activeStep !== n));
+      renderSentenceNav();
+      if (state.activeStep === 1) renderStep1();
+      if (state.activeStep === 2) renderStep2();
+      if (state.activeStep === 3) renderStep3();
+      if (state.activeStep === 4) renderStep4();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderAll() {
+      renderStats();
+      renderPassageList();
+      const active = getActivePassage();
+      document.getElementById('emptyState').classList.toggle('hidden', !!active);
+      document.getElementById('workArea').classList.toggle('hidden', !active);
+      if (!active) {
+        renderEmptyCategories();
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+      renderHeader();
+      renderActiveStep();
+    }
+
+    function renderEmptyCategories() {
+      const grid = document.getElementById('emptyCategoryGrid');
+      if (!grid) return;
+      const cats = (SOURCE_CATEGORIES && SOURCE_CATEGORIES.length)
+        ? SOURCE_CATEGORIES.filter(c => c.name !== '官方实时音频')
+        : ['电影美剧', '名人访谈 / TED', '科技心理科普', '有趣的雅思口语'].map(n => ({ name: n, count: 0 }));
+      grid.innerHTML = cats.map(c => {
+        const meta = CATEGORY_META[c.name] || { icon: 'folder', hint: '' };
+        return `
+          <button data-empty-cat="${escapeHtml(c.name)}" class="text-left p-4 rounded-2xl bg-white border border-slate-200 hover:border-indigo-300 hover:shadow-sm transition">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+              </span>
+              <span class="text-sm font-bold text-slate-900">${escapeHtml(c.name)}</span>
+            </div>
+            <p class="text-xs text-slate-500">${escapeHtml(meta.hint)}</p>
+            <p class="text-[11px] text-indigo-600 font-semibold mt-2">${c.count || 0} 个可用源 →</p>
+          </button>`;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // ---------- 设置：快捷键 / 外观 / 存储 ----------
+    const DEFAULT_HOTKEYS = {
+      play: 'Ctrl+Space',
+      prev: 'Alt+ArrowLeft',
+      next: 'Alt+ArrowRight',
+      loop: 'Alt+KeyL',
+      check: 'Ctrl+Enter'
+    };
+    const HOTKEY_LABELS = {
+      play: '播放当前句',
+      prev: '上一句',
+      next: '下一句',
+      loop: '单句循环',
+      check: '红笔批改'
+    };
+    const DEFAULT_APPEARANCE = { theme: 'paper', accent: '#9a3f2f', fontSize: 16, lineHeight: 2, radius: 14 };
+    const ACCENT_PRESETS = ['#9a3f2f', '#2f5d50', '#33415c', '#6b4b8a', '#8a6a2f', '#1b1815'];
+    let capturingHotkey = null;
+
+    function getHotkeys() {
+      return Object.assign({}, DEFAULT_HOTKEYS, state.hotkeys || {});
+    }
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec((hex || '').trim());
+      if (!m) return { r: 154, g: 63, b: 47 };
+      return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+    }
+
+    function shadeHex(hex, amount) {
+      const { r, g, b } = hexToRgb(hex);
+      const f = v => Math.max(0, Math.min(255, Math.round(v + 255 * amount)));
+      return `rgb(${f(r)}, ${f(g)}, ${f(b)})`;
+    }
+
+    function applyAppearance() {
+      const a = Object.assign({}, DEFAULT_APPEARANCE, state.appearance || {});
+      state.appearance = a;
+      const root = document.documentElement;
+      const style = root.style;
+      root.dataset.theme = a.theme === 'night' ? 'night' : 'paper';
+      style.setProperty('--accent', a.accent);
+      style.setProperty('--accent-dark', shadeHex(a.accent, -0.12));
+      style.setProperty('--accent-soft', `rgba(${hexToRgb(a.accent).r}, ${hexToRgb(a.accent).g}, ${hexToRgb(a.accent).b}, ${a.theme === 'night' ? 0.22 : 0.11})`);
+      style.setProperty('--read-size', a.fontSize + 'px');
+      style.setProperty('--read-leading', String(a.lineHeight));
+      style.setProperty('--radius', a.radius + 'px');
+    }
+
+    // 把一次 keydown 归一化成 "Ctrl+Alt+Shift+Code"；纯修饰键不算
+    function comboFromEvent(e) {
+      const code = e.code || '';
+      if (!code) return null;
+      if (/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return null;
+      const mods = [];
+      if (e.ctrlKey) mods.push('Ctrl');
+      if (e.altKey) mods.push('Alt');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.metaKey) mods.push('Meta');
+      mods.push(code);
+      return mods.join('+');
+    }
+
+    function prettyKeyPart(p) {
+      const map = {
+        Space: '空格', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+        Enter: 'Enter', NumpadEnter: 'Enter', Escape: 'Esc', Backquote: '`', Minus: '-',
+        Equal: '=', Backslash: '\\', Slash: '/', Comma: ',', Period: '.', Semicolon: ';',
+        Quote: "'", BracketLeft: '[', BracketRight: ']', Tab: 'Tab', Backspace: '退格'
+      };
+      if (map[p]) return map[p];
+      if (/^Key[A-Z]$/.test(p)) return p.slice(3);
+      if (/^Digit\d$/.test(p)) return p.slice(5);
+      if (/^Numpad\d$/.test(p)) return '小键盘' + p.slice(6);
+      return p;
+    }
+
+    function prettyCombo(combo) {
+      if (!combo) return '未设置';
+      return combo.split('+').map(prettyKeyPart).join(' + ');
+    }
+
+    function comboHtml(combo) {
+      return combo.split('+').map(p => `<kbd>${escapeHtml(prettyKeyPart(p))}</kbd>`).join('+');
+    }
+
+    function findHotkeyAction(combo) {
+      const hk = getHotkeys();
+      return Object.keys(hk).find(k => hk[k] === combo) || null;
+    }
+
+    function runHotkeyAction(action) {
+      if (action === 'play') return playCurrentSentence();
+      if (action === 'prev') return document.getElementById('btnPrevSentence').click();
+      if (action === 'next') return document.getElementById('btnNextSentence').click();
+      if (action === 'loop') return document.getElementById('btnToggleLoop').click();
+      if (action === 'check') {
+        if (state.activeStep === 1) document.getElementById('btnCheckDictation').click();
+        return;
+      }
+    }
+
+    function assignHotkey(action, combo) {
+      const hk = getHotkeys();
+      const conflict = Object.keys(hk).find(k => k !== action && hk[k] === combo);
+      if (conflict) {
+        capturingHotkey = null;
+        renderHotkeyRows();
+        showToast(`「${prettyCombo(combo)}」已经用于「${HOTKEY_LABELS[conflict]}」，先改建那一个`);
+        return;
+      }
+      state.hotkeys = Object.assign(hk, { [action]: combo });
+      capturingHotkey = null;
+      saveState();
+      renderHotkeyRows();
+      renderHotkeyHints();
+      showToast(`已把「${HOTKEY_LABELS[action]}」设为 ${prettyCombo(combo)}`);
+    }
+
+    function renderHotkeyRows() {
+      const box = document.getElementById('hotkeyRows');
+      if (!box) return;
+      const hk = getHotkeys();
+      box.innerHTML = Object.keys(HOTKEY_LABELS).map(action => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+          <span class="text-xs text-slate-700">${escapeHtml(HOTKEY_LABELS[action])}</span>
+          <button data-hotkey-action="${action}" class="btn-capture-kbd px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-600 ${capturingHotkey === action ? 'kbd-capture' : ''}">
+            ${capturingHotkey === action ? '按下新组合…' : escapeHtml(prettyCombo(hk[action]))}
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function renderHotkeyHints() {
+      const box = document.getElementById('hotkeyHints');
+      if (!box) return;
+      const hk = getHotkeys();
+      box.innerHTML = Object.keys(HOTKEY_LABELS).map(action =>
+        `<div class="truncate">${comboHtml(hk[action])} ${escapeHtml(HOTKEY_LABELS[action])}</div>`
+      ).join('');
+    }
+
+    function renderAccentPresets() {
+      const box = document.getElementById('accentPresets');
+      if (!box) return;
+      const cur = (state.appearance || DEFAULT_APPEARANCE).accent.toLowerCase();
+      box.innerHTML = ACCENT_PRESETS.map(c => `
+        <button data-accent="${c}" class="w-6 h-6 rounded-full border ${c.toLowerCase() === cur ? 'ring-2 ring-offset-1 ring-slate-400' : 'border-white'}" style="background:${c}" title="${c}"></button>
+      `).join('');
+    }
+
+    // ---------- Whisper 组件安装 ----------
+    let whisperTimer = null;
+
+    function paintWhisper(d) {
+      const badge = document.getElementById('whisperBadge');
+      const btn = document.getElementById('btnInstallWhisper');
+      const msg = document.getElementById('whisperMsg');
+      const log = document.getElementById('whisperLog');
+      const size = document.getElementById('whisperSize');
+      if (!badge) return;
+      size.textContent = d.libs_mb ? `已占用 ${d.libs_mb} MB` : '';
+      if (d.running) {
+        badge.textContent = '安装中';
+        badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700';
+        btn.disabled = true;
+        btn.textContent = '安装中…';
+      } else if (d.installed) {
+        badge.textContent = '已就绪';
+        badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        btn.disabled = false;
+        btn.textContent = '重新安装 / 升级';
+      } else {
+        badge.textContent = '未安装';
+        badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+        btn.disabled = false;
+        if (d.offline_wheels > 0) {
+          btn.textContent = `离线安装（本地 ${d.offline_wheels} 个 wheel）`;
+        } else {
+          btn.textContent = d.packaged ? '一键安装（约 120 MB）' : '一键安装（pip）';
+        }
+      }
+      msg.textContent = d.message || '';
+      if (d.log_tail) {
+        log.classList.remove('hidden');
+        log.textContent = d.log_tail;
+        log.scrollTop = log.scrollHeight;
+      } else {
+        log.classList.add('hidden');
+      }
+    }
+
+    async function refreshWhisper() {
+      if (whisperTimer) { clearTimeout(whisperTimer); whisperTimer = null; }
+      try {
+        const res = await fetch('/api/whisper/status');
+        const d = await res.json();
+        paintWhisper(d);
+        if (d.running) whisperTimer = setTimeout(refreshWhisper, 1500);
+        return d;
+      } catch (e) {
+        const badge = document.getElementById('whisperBadge');
+        if (badge) badge.textContent = '后端未连接';
+        return null;
+      }
+    }
+
+    async function startWhisperInstall() {
+      const btn = document.getElementById('btnInstallWhisper');
+      btn.disabled = true;
+      btn.textContent = '准备中…';
+      document.getElementById('whisperMsg').textContent = '正在启动安装，注意看下面滚动日志…';
+      try {
+        const res = await fetch('/api/whisper/install', { method: 'POST' });
+        const d = await res.json();
+        if (!d.started) document.getElementById('whisperMsg').textContent = d.message || '';
+      } catch (e) {
+        document.getElementById('whisperMsg').textContent = '安装请求失败：' + e.message;
+      }
+      setTimeout(refreshWhisper, 1200);
+    }
+
+    async function openSettings() {
+      const a = Object.assign({}, DEFAULT_APPEARANCE, state.appearance || {});
+      document.getElementById('appTheme').value = a.theme;
+      document.getElementById('appAccent').value = a.accent;
+      document.getElementById('appFontSize').value = a.fontSize;
+      document.getElementById('appFontSizeLabel').textContent = a.fontSize;
+      document.getElementById('appLineHeight').value = a.lineHeight;
+      document.getElementById('appLineHeightLabel').textContent = Number(a.lineHeight).toFixed(1);
+      document.getElementById('appRadius').value = a.radius;
+      document.getElementById('appRadiusLabel').textContent = a.radius;
+      renderHotkeyRows();
+      renderAccentPresets();
+      refreshWhisper();
+      document.getElementById('settingsModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+      try {
+        const res = await fetch('/api/settings');
+        if (res.ok) {
+          const d = await res.json();
+          document.getElementById('dataDirInput').value = d.data_dir || '';
+          const modeSel = document.getElementById('proxyMode');
+          if (modeSel) modeSel.value = d.proxy_mode || 'auto';
+          const urlInput = document.getElementById('proxyUrl');
+          if (urlInput && !urlInput.value) urlInput.value = d.proxy_url || '';
+          const badge = document.getElementById('proxyBadge');
+          const note = document.getElementById('proxyNote');
+          if (badge) {
+            if (d.proxy_active) {
+              badge.textContent = '已启用';
+              badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+            } else {
+              badge.textContent = '直连';
+              badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700';
+            }
+          }
+          if (note) note.textContent = `当前：${d.proxy_active || '直连'}（${d.proxy_source || ''}）`;
+          document.getElementById('dataDirNote').textContent = d.env_override
+            ? `当前生效：${d.data_dir}（被环境变量 IELTS_DATA_DIR 接管，界面改不动）`
+            : `当前生效：${d.data_dir}`;
+
+          loadTranslatePresets();
+        }
+      } catch (e) {
+        document.getElementById('dataDirNote').textContent = '后端未连接，无法读取当前目录';
+      }
+    }
+
+    function closeSettings() {
+      capturingHotkey = null;
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    // ---------- 翻译接口设置 ----------
+    let translatePresets = [];
+    let curEngine = 'free';
+
+    function paintEngineCards(engine) {
+      curEngine = ['free', 'vendor', 'local'].includes(engine) ? engine : 'free';
+      document.querySelectorAll('#engineCards .eng-card').forEach(b => {
+        const on = b.dataset.engine === curEngine;
+        b.className = 'eng-card text-left p-2.5 rounded-xl border transition ' + (on
+          ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-200'
+          : 'border-slate-200 bg-white hover:bg-slate-50');
+      });
+      document.getElementById('paneFree').classList.toggle('hidden', curEngine !== 'free');
+      document.getElementById('paneVendor').classList.toggle('hidden', curEngine !== 'vendor');
+      document.getElementById('paneLocal').classList.toggle('hidden', curEngine !== 'local');
+    }
+
+    function paintTranslateBadge(configured, model, engine) {
+      const badge = document.getElementById('translateBadge');
+      if (!badge) return;
+      const set = (text, cls) => { badge.textContent = text; badge.className = 'text-[11px] px-2 py-0.5 rounded-full ' + cls; };
+      if (engine === 'local') {
+        configured ? set('本地 · ' + (model || '已配置'), 'bg-emerald-50 text-emerald-700')
+                   : set('本地未就绪', 'bg-amber-50 text-amber-700');
+        window.__engineLabel = '本地模型' + (model ? '（' + model + '）' : '');
+      } else if (engine === 'vendor') {
+        configured ? set('厂商 API', 'bg-emerald-50 text-emerald-700') : set('缺 Key', 'bg-amber-50 text-amber-700');
+        window.__engineLabel = '厂商 API' + (model ? '（' + model + '）' : '');
+      } else {
+        set('免费 MyMemory', 'bg-slate-100 text-slate-600');
+        window.__engineLabel = '免费接口 MyMemory';
+      }
+    }
+
+    function applyVendorPreset(overwrite) {
+      const id = document.getElementById('vendorSelect').value;
+      const preset = translatePresets.find(x => x.id === id);
+      if (!preset) return;
+      const baseEl = document.getElementById('aiBaseUrl');
+      const modelEl = document.getElementById('aiModel');
+      if (overwrite || !baseEl.value) baseEl.value = preset.base_url || '';
+      if (overwrite || !modelEl.value) modelEl.value = preset.default_model || '';
+      document.getElementById('vendorNote').textContent = preset.note || '';
+      const dl = document.getElementById('vendorModels');
+      if (dl) dl.innerHTML = (preset.models || []).map(m => `<option value="${m}"></option>`).join('');
+    }
+
+    async function loadTranslatePresets() {
+      const msg = document.getElementById('translateMsg');
+      try {
+        const d = await (await fetch('/api/translate/presets')).json();
+        translatePresets = d.presets || [];
+        const vs = document.getElementById('vendorSelect');
+        vs.innerHTML = translatePresets.map(pp => `<option value="${pp.id}">${pp.name}</option>`).join('');
+        if (d.vendor && translatePresets.some(pp => pp.id === d.vendor)) vs.value = d.vendor;
+        applyVendorPreset(true);
+
+        const local = d.local || { models: [], root: 'http://127.0.0.1:11434' };
+        const ms = document.getElementById('localModelSelect');
+        ms.innerHTML = (local.models || []).map(m => `<option value="${m}">${m}</option>`).join('')
+          || '<option value="">（没检测到模型）</option>';
+        if (d.current && d.current.model && (local.models || []).includes(d.current.model)) ms.value = d.current.model;
+        document.getElementById('aiBaseUrlLocal').value = (local.root || 'http://127.0.0.1:11434') + '/v1';
+        document.getElementById('ollamaHint').textContent = local.online
+          ? `Ollama 在线，${local.models.length} 个模型` : '没连上 127.0.0.1:11434（先去开 Ollama）';
+
+        if (d.current && d.current.base && d.engine === 'vendor') {
+          document.getElementById('aiBaseUrl').value = d.current.base;
+          if (d.current.model) document.getElementById('aiModel').value = d.current.model;
+        }
+        document.getElementById('aiApiKey').placeholder = (d.current && d.current.key_set)
+          ? '已保存（想换直接覆盖）' : 'sk-…';
+        paintEngineCards(d.engine || 'free');
+        paintTranslateBadge(d.engine !== 'free', d.current && d.current.model, d.engine || 'free');
+      } catch (e) {
+        msg.textContent = '读取翻译接口配置失败：' + e.message;
+      }
+    }
+
+    async function saveTranslateSettings() {
+      const msg = document.getElementById('translateMsg');
+      const body = { translate_engine: curEngine };
+      if (curEngine === 'vendor') {
+        body.ai_base_url = document.getElementById('aiBaseUrl').value.trim();
+        body.ai_model = document.getElementById('aiModel').value.trim();
+        body.ai_vendor = document.getElementById('vendorSelect').value;
+        const keyVal = document.getElementById('aiApiKey').value.trim();
+        if (keyVal) body.ai_api_key = keyVal;
+        if (!body.ai_base_url || !body.ai_model) { msg.textContent = '厂商 API 需要填接口地址和模型名'; return; }
+      } else if (curEngine === 'local') {
+        body.ai_base_url = document.getElementById('aiBaseUrlLocal').value.trim() || 'http://127.0.0.1:11434/v1';
+        body.ai_model = document.getElementById('localModelSelect').value || '';
+        if (!body.ai_model) { msg.textContent = '本机没检测到模型，先在终端 ollama pull qwen2.5:7b'; return; }
+      }
+      msg.textContent = '保存中…';
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.textContent = '保存失败：' + (d.detail || res.status); return; }
+        paintTranslateBadge(d.ai_configured, d.ai_model, curEngine);
+        msg.textContent = curEngine === 'free'
+          ? '已切到免费接口（MyMemory），不用填任何东西'
+          : `已保存：${d.ai_base_url || ''} · ${d.ai_model || ''}`;
+        showToast('翻译接口已保存');
+        if (document.getElementById('aiApiKey')) document.getElementById('aiApiKey').value = '';
+      } catch (e) {
+        msg.textContent = '保存失败：' + e.message;
+      }
+    }
+
+    async function testTranslate() {
+      const msg = document.getElementById('translateMsg');
+      msg.textContent = '正在试翻一句…';
+      try {
+        const res = await fetch('/api/translate/test', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+        });
+        const d = await res.json();
+        if (d.ai_ok) {
+          msg.textContent = `AI 正常：${d.ai_text}`;
+        } else if (d.fallback && d.fallback.zh) {
+          msg.textContent = `当前走 ${d.fallback.provider}：${d.fallback.zh}${d.ai_error ? '（AI 未通：' + d.ai_error + '）' : ''}`;
+        } else {
+          msg.textContent = `都失败了：${d.ai_error || ''} ${(d.fallback && d.fallback.error) || ''}`;
+        }
+      } catch (e) {
+        msg.textContent = '测试失败：' + e.message;
+      }
+    }
+
+    async function detectOllama() {
+      const msg = document.getElementById('translateMsg');
+      msg.textContent = '正在刷新本机模型…';
+      await loadTranslatePresets();
+      msg.textContent = '本机模型已刷新（点「保存」切到本地模型）';
+      paintEngineCards('local');
+    }
+
+    async function saveDataDir() {
+      const input = document.getElementById('dataDirInput');
+      const note = document.getElementById('dataDirNote');
+      const val = input.value.trim();
+      note.textContent = '正在校验目录…';
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data_dir: val })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          note.textContent = '保存失败：' + (data.detail || res.status);
+          return;
+        }
+        note.textContent = `已保存到 ${data.data_dir}。关掉服务窗口、重新运行 start.bat 生效（旧进度与音频会自动复制过去）。`;
+        showToast('缓存位置已保存，重启后生效');
+      } catch (e) {
+        note.textContent = '保存失败：' + e.message;
+      }
+    }
+
+    // ---------- Event Binding ----------
+    async function saveProxy() {
+      const mode = document.getElementById('proxyMode').value;
+      const url = document.getElementById('proxyUrl').value.trim();
+      const note = document.getElementById('proxyNote');
+      note.textContent = '正在保存并重新识别…';
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ proxy_mode: mode, proxy_url: url })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { note.textContent = '保存失败：' + (d.detail || res.status); return; }
+        note.textContent = `当前：${d.proxy_active || '直连'}（${d.proxy_source || ''}）`;
+        const badge = document.getElementById('proxyBadge');
+        badge.textContent = d.proxy_active ? '已启用' : '直连';
+        badge.className = d.proxy_active
+          ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700'
+          : 'text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700';
+        showToast('代理设置已保存');
+      } catch (e) {
+        note.textContent = '保存失败：' + e.message;
+      }
+    }
+
+    async function testProxy() {
+      const log = document.getElementById('proxyTestLog');
+      const note = document.getElementById('proxyNote');
+      log.classList.remove('hidden');
+      log.textContent = '正在测试（直连 vs 代理，各 6 秒超时）…';
+      try {
+        const res = await fetch('/api/net/status?probe=1');
+        const d = await res.json();
+        const lines = [];
+        lines.push('当前代理：' + (d.proxy_url || '无（直连）') + '  来源：' + d.proxy_source);
+        lines.push('');
+        (d.candidates || []).forEach(c => {
+          lines.push(`  候选 ${c.url}（${c.source}） ${c.alive ? '端口在监听' : '端口没开'}`);
+        });
+        lines.push('');
+        (d.targets || []).forEach(t => {
+          const dir = t.direct || {};
+          const prx = t.proxy || {};
+          lines.push(`${t.label}`);
+          lines.push(`  直连：${dir.ok ? '通 ' + dir.ms + 'ms' : '不通（' + (dir.error || dir.status || '超时') + '）'}`);
+          lines.push(`  代理：${prx.ok ? '通 ' + prx.ms + 'ms' : '不通（' + (prx.error || prx.status || '超时') + '）'}`);
+        });
+        log.textContent = lines.join('\n');
+        const anyProxyOk = (d.targets || []).some(t => t.proxy && t.proxy.ok);
+        note.textContent = d.proxy_url
+          ? (anyProxyOk ? '代理可用，拉 RSS / 下载音频会自动走它' : '代理端口在，但出国请求全超时：多半是节点挂了或订阅过期，去 Clash 里换节点/更新订阅')
+          : '没识别到代理端口：确认 Clash 已开「系统代理」，或在上面的框里手填端口';
+      } catch (e) {
+        log.textContent = '测试失败：' + e.message;
+      }
+    }
+
+    function bindEvents() {
+      // Desktop Keyboard Shortcuts
+      const isEditableTarget = t => {
+        if (!t || !t.tagName) return false;
+        if (t.isContentEditable) return true;
+        return ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
+      };
+      document.addEventListener('keydown', e => {
+        // 正在录制新快捷键：这一下按键归设置用
+        if (capturingHotkey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.code === 'Escape') {
+            capturingHotkey = null;
+            renderHotkeyRows();
+            return;
+          }
+          const combo = comboFromEvent(e);
+          if (!combo) return;
+          assignHotkey(capturingHotkey, combo);
+          return;
+        }
+
+        const combo = comboFromEvent(e);
+        if (!combo) return;
+        const action = findHotkeyAction(combo);
+        if (!action) return;
+        // 光标在输入框里时只放行"红笔批改"，其余组合键交还给输入法
+        if (isEditableTarget(e.target) && action !== 'check') return;
+        e.preventDefault();
+        runHotkeyAction(action);
+      });
+
+      // 设置面板
+      document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
+      document.getElementById('btnOpenSettingsMini').addEventListener('click', openSettings);
+      document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+      document.getElementById('settingsModal').addEventListener('click', e => {
+        if (e.target.id === 'settingsModal') closeSettings();
+      });
+      document.getElementById('btnResetHotkeys').addEventListener('click', () => {
+        state.hotkeys = Object.assign({}, DEFAULT_HOTKEYS);
+        capturingHotkey = null;
+        saveState();
+        renderHotkeyRows();
+        renderHotkeyHints();
+        showToast('快捷键已恢复默认');
+      });
+      document.getElementById('hotkeyRows').addEventListener('click', e => {
+        const btn = e.target.closest('[data-hotkey-action]');
+        if (!btn) return;
+        capturingHotkey = btn.dataset.hotkeyAction;
+        renderHotkeyRows();
+      });
+      document.getElementById('appTheme').addEventListener('change', e => {
+        state.appearance = Object.assign({}, DEFAULT_APPEARANCE, state.appearance, { theme: e.target.value });
+        applyAppearance();
+        saveState();
+      });
+      document.getElementById('appAccent').addEventListener('input', e => {
+        state.appearance = Object.assign({}, DEFAULT_APPEARANCE, state.appearance, { accent: e.target.value });
+        applyAppearance();
+        renderAccentPresets();
+        saveState();
+      });
+      document.getElementById('accentPresets').addEventListener('click', e => {
+        const b = e.target.closest('[data-accent]');
+        if (!b) return;
+        state.appearance = Object.assign({}, DEFAULT_APPEARANCE, state.appearance, { accent: b.dataset.accent });
+        document.getElementById('appAccent').value = b.dataset.accent;
+        applyAppearance();
+        renderAccentPresets();
+        saveState();
+      });
+      const bindSlider = (id, key, labelId, format) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', e => {
+          const val = Number(e.target.value);
+          state.appearance = Object.assign({}, DEFAULT_APPEARANCE, state.appearance, { [key]: val });
+          document.getElementById(labelId).textContent = format ? format(val) : val;
+          applyAppearance();
+          saveState();
+        });
+      };
+      bindSlider('appFontSize', 'fontSize', 'appFontSizeLabel');
+      bindSlider('appLineHeight', 'lineHeight', 'appLineHeightLabel', v => v.toFixed(1));
+      bindSlider('appRadius', 'radius', 'appRadiusLabel');
+      document.getElementById('btnSaveDataDir').addEventListener('click', saveDataDir);
+    document.querySelectorAll('#engineCards .eng-card').forEach(b => {
+      b.addEventListener('click', () => paintEngineCards(b.dataset.engine));
+    });
+    document.getElementById('vendorSelect').addEventListener('change', () => applyVendorPreset(true));
+    document.getElementById('btnSaveTranslate').addEventListener('click', saveTranslateSettings);
+    document.getElementById('btnTestTranslate').addEventListener('click', testTranslate);
+    document.getElementById('btnDetectOllama').addEventListener('click', detectOllama);
+      const _btnProxySave = document.getElementById('btnSaveProxy');
+      if (_btnProxySave) _btnProxySave.addEventListener('click', saveProxy);
+      const _btnProxyTest = document.getElementById('btnTestProxy');
+      if (_btnProxyTest) _btnProxyTest.addEventListener('click', testProxy);
+
+      // Double-click word lookup in Step 2
+      document.getElementById('deepStudySentences').addEventListener('dblclick', () => {
+        const sel = window.getSelection ? window.getSelection().toString() : '';
+        if (sel) showWordLookup(sel);
+      });
+      document.getElementById('btnTranscribeAudio').addEventListener('click', transcribeCurrentNativeAudio);
+      document.getElementById('btnCloseLookup').addEventListener('click', () => {
+        document.getElementById('wordLookupBar').classList.add('hidden');
+      });
+
+      // Category filter
+      document.getElementById('categoryFilters').addEventListener('click', e => {
+        const btn = e.target.closest('.cat-chip');
+        if (!btn) return;
+        state.activeCategory = btn.dataset.cat;
+        document.querySelectorAll('.cat-chip').forEach(c => {
+          c.className = (c.dataset.cat === state.activeCategory)
+            ? 'cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-600 text-white'
+            : 'cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200';
+        });
+        renderPassageList();
+      });
+
+      const handlePassagePick = e => {
+        const btn = e.target.closest('.passage-item');
+        if (!btn) return;
+        stopSpeech();
+        stopSyncChallenge();
+        state.activeId = btn.dataset.pid;
+        state.sentenceIdx = 0;
+        saveState();
+        document.getElementById('mobileLibraryModal').classList.add('hidden');
+        renderAll();
+      };
+      document.getElementById('passageList').addEventListener('click', handlePassagePick);
+      document.getElementById('mobilePassageList').addEventListener('click', handlePassagePick);
+
+      document.getElementById('btnToggleLibraryMobile').addEventListener('click', () => document.getElementById('mobileLibraryModal').classList.remove('hidden'));
+      document.getElementById('btnCloseMobileLib').addEventListener('click', () => document.getElementById('mobileLibraryModal').classList.add('hidden'));
+
+      document.querySelectorAll('.step-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          stopSpeech();
+          stopSyncChallenge();
+          state.activeStep = parseInt(tab.dataset.step, 10);
+          renderActiveStep();
+        });
+      });
+
+      document.getElementById('btnPlaySentence').addEventListener('click', playCurrentSentence);
+      document.getElementById('btnPlayAll').addEventListener('click', playFullPassage);
+      document.getElementById('btnStopAudio').addEventListener('click', stopSpeech);
+      document.getElementById('speedSelect').addEventListener('change', e => {
+        document.getElementById('nativeAudioPlayer').playbackRate = parseFloat(e.target.value) || 1.0;
+      });
+
+      // Attach local MP3
+      document.getElementById('localAudioFileInput').addEventListener('change', async e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const p = getActivePassage();
+        if (!p) return;
+        if (ENABLE_BACKEND_API && backendOnline) {
+          const fd = new FormData();
+          fd.append('file', file);
+          try {
+            const res = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+            if (res.ok) {
+              const data = await res.json();
+              const target = ensureCustomCopy(p);
+              target.audioUrl = data.audioUrl;
+              state.activeId = target.id;
+              saveState();
+              syncNativeAudioUI();
+              renderPassageList();
+              if (state.activeStep === 2) renderStep2();
+              showToast('原声音频已保存到本地，可在 Step 2 为每句打点');
+              return;
+            }
+          } catch (err) {}
+        }
+        sessionAudioUrls[p.id] = URL.createObjectURL(file);
+        syncNativeAudioUI();
+        renderPassageList();
+        if (state.activeStep === 2) renderStep2();
+        showToast('原声音频已挂载，可使用 A–B 复读或在 Step 2 逐句打点');
+      });
+
+      // Native Audio Player A-B Loop
+      const nativePlayer = document.getElementById('nativeAudioPlayer');
+      nativePlayer.addEventListener('timeupdate', () => {
+        if (abPointA !== null && abPointB !== null && abPointB > abPointA) {
+          if (nativePlayer.currentTime >= abPointB) {
+            if (state.loopSentence) {
+              nativePlayer.currentTime = abPointA;
+            } else {
+              nativePlayer.pause();
+            }
+          }
+        }
+      });
+      document.getElementById('btnRewind3s').addEventListener('click', () => {
+        nativePlayer.currentTime = Math.max(0, nativePlayer.currentTime - 3);
+      });
+      document.getElementById('btnSetA').addEventListener('click', () => {
+        abPointA = nativePlayer.currentTime;
+        if (abPointB !== null && abPointB <= abPointA) abPointB = null;
+        updateABText();
+      });
+      document.getElementById('btnSetB').addEventListener('click', () => {
+        if (abPointA === null) { showToast('请先标记 A 点（句首）'); return; }
+        if (nativePlayer.currentTime <= abPointA) { showToast('B 点必须晚于 A 点'); return; }
+        abPointB = nativePlayer.currentTime;
+        nativePlayer.currentTime = abPointA;
+        updateABText();
+      });
+      document.getElementById('btnClearAB').addEventListener('click', () => {
+        abPointA = null; abPointB = null; updateABText();
+      });
+
+      // Sentence navigation & hard sentence star
+      document.getElementById('btnPrevSentence').addEventListener('click', () => {
+        if (!getActivePassage()) return;
+        if (state.sentenceIdx > 0) { stopSpeech(); state.sentenceIdx--; renderActiveStep(); }
+      });
+      document.getElementById('btnNextSentence').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        if (state.sentenceIdx < p.sentences.length - 1) { stopSpeech(); state.sentenceIdx++; renderActiveStep(); }
+      });
+      document.getElementById('btnToggleHardSentence').addEventListener('click', () => {
+        if (!getActivePassage()) return;
+        toggleHardSentence(getActivePassage().id, state.sentenceIdx);
+      });
+      document.getElementById('btnToggleLoop').addEventListener('click', () => {
+        state.loopSentence = !state.loopSentence;
+        if (!state.loopSentence) currentLoopActive = false;
+        renderSentenceNav();
+        updateABText();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('btnToggleMastered').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        const arr = state.mastered[p.id] ? [...state.mastered[p.id]] : [];
+        const pos = arr.indexOf(state.sentenceIdx);
+        if (pos === -1) {
+          arr.push(state.sentenceIdx);
+          if (arr.length === p.sentences.length) {
+            schedulePassageReview(p.id);
+            showToast('整篇已背熟！已自动加入艾宾浩斯复习计划');
+          } else {
+            showToast('已标记本句背熟');
+          }
+        } else {
+          arr.splice(pos, 1);
+        }
+        state.mastered[p.id] = arr;
+        saveState();
+        renderStats();
+        renderPassageList();
+        renderHeader();
+        renderSentenceNav();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('btnAddEbbinghaus').addEventListener('click', () => {
+        if (!getActivePassage()) return;
+        const pid = getActivePassage().id;
+        const already = state.reviews[pid];
+        schedulePassageReview(pid);
+        renderHeader();
+        renderReviewModal();
+        showToast(already ? '已重新排入艾宾浩斯复习计划' : '已加入艾宾浩斯复习计划（1天后首次提醒）');
+      });
+
+      // Step 1 Dictation
+      document.getElementById('btnCheckDictation').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        const s = p.sentences[state.sentenceIdx];
+        const userText = document.getElementById('dictationInput').value.trim();
+        if (!userText) { showToast('请先输入你听到的英文内容'); return; }
+        const { result, accuracy } = computeWordDiff(s.en, userText);
+        document.getElementById('dictationDiffOutput').innerHTML = result.map(item =>
+          `<span class="diff-${item.type}">${escapeHtml(item.text)}</span>`
+        ).join(' ');
+        document.getElementById('dictationCnHint').textContent = s.cn ? `参考中文：${s.cn}` : '';
+        document.getElementById('dictationResultBox').classList.remove('hidden');
+        const badge = document.getElementById('dictationScoreBadge');
+        badge.textContent = `听写正确率 ${accuracy}%`;
+        badge.className = accuracy >= 85
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700'
+          : 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700';
+        badge.classList.remove('hidden');
+      });
+      document.getElementById('btnRevealSentence').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        const idx = state.sentenceIdx;
+        const s = p.sentences[idx];
+        document.getElementById('dictationDiffOutput').innerHTML =
+          `<span class="font-medium text-slate-900">${window.Gloss ? Gloss.wrap(s.en, idx) : escapeHtml(s.en)}</span>`
+          + `<p class="gs-cn" data-idx="${idx}" data-filled="${s.cn ? '1' : '0'}">${s.cn ? escapeHtml(s.cn) : ''}</p>`;
+        document.getElementById('dictationCnHint').textContent = '';
+        document.getElementById('dictationResultBox').classList.remove('hidden');
+        if (window.Gloss) Gloss.ensureSentenceCn(idx);
+      });
+      document.getElementById('btnClearDictation').addEventListener('click', () => renderStep1(true));
+
+      // Step 2 Deep Study & Timestamp Editor
+      document.getElementById('btnToggleTranslation').addEventListener('click', () => {
+        state.showTranslation = !state.showTranslation;
+        renderStep2();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      function paintParaMode() {
+        const a = document.getElementById('btnModeSentence');
+        const b = document.getElementById('btnModePara');
+        if (!a || !b) return;
+        const on = 'px-2.5 py-1.5 bg-indigo-600 text-white font-medium';
+        const off = 'px-2.5 py-1.5 bg-white text-slate-600 hover:bg-slate-50 font-medium';
+        a.className = state.paraMode === 'para' ? off : on;
+        b.className = state.paraMode === 'para' ? on : off;
+      }
+      const btnModeS = document.getElementById('btnModeSentence');
+      if (btnModeS) btnModeS.addEventListener('click', () => { state.paraMode = 'sentence'; renderStep2(); paintParaMode(); });
+      const btnModeP = document.getElementById('btnModePara');
+      if (btnModeP) btnModeP.addEventListener('click', () => { state.paraMode = 'para'; renderStep2(); paintParaMode(); });
+      paintParaMode();
+
+      const btnAll = document.getElementById('btnTranslateAll');
+      if (btnAll) btnAll.addEventListener('click', () => {
+        if (window.Gloss) Gloss.translateAll(btnAll);
+      });
+      document.getElementById('deepStudySentences').addEventListener('click', e => {
+        const playPara = e.target.closest('.btn-play-para');
+        if (playPara) {
+          playRangeAt(parseInt(playPara.dataset.playFrom, 10), parseInt(playPara.dataset.playTo, 10));
+          return;
+        }
+        const cnPara = e.target.closest('.btn-cn-para');
+        if (cnPara) {
+          translateParagraph(parseInt(cnPara.dataset.cnFrom, 10), parseInt(cnPara.dataset.cnTo, 10), cnPara);
+          return;
+        }
+        const speakBtn = e.target.closest('.btn-speak-row');
+        if (speakBtn) {
+          playSentenceAt(parseInt(speakBtn.dataset.speakIdx, 10));
+          return;
+        }
+        const starBtn = e.target.closest('.btn-star-row');
+        if (starBtn) {
+          toggleHardSentence(getActivePassage().id, parseInt(starBtn.dataset.starIdx, 10));
+          return;
+        }
+        const tsBtn = e.target.closest('.btn-ts-mark');
+        if (tsBtn) {
+          const p = getActivePassage();
+          if (!p) return;
+          const idx = parseInt(tsBtn.dataset.tsIdx, 10);
+          const action = tsBtn.dataset.tsAction;
+          const key = tsKey(p.id, idx);
+          const cur = { ...getSentenceTimestamp(p, idx) };
+          const nowT = Number(nativePlayer.currentTime.toFixed(2));
+          if (action === 'start') cur.start = nowT;
+          else if (action === 'end') cur.end = nowT;
+          else if (action === 'minus') cur.start = Math.max(0, Number(((cur.start || 0) - 0.5).toFixed(2)));
+          else if (action === 'plus') cur.end = Number(((cur.end || nowT) + 0.5).toFixed(2));
+          else if (action === 'clear') { delete state.timestamps[key]; saveState(); renderStep2(); if (window.lucide) lucide.createIcons(); return; }
+          state.timestamps[key] = cur;
+          saveState();
+          renderStep2();
+          if (window.lucide) lucide.createIcons();
+          showToast(`已更新第 ${idx + 1} 句时间轴`);
+        }
+      });
+
+      let noteTimer = null;
+      document.getElementById('passageNotes').addEventListener('input', e => {
+        if (!getActivePassage()) return;
+        state.notes[getActivePassage().id] = e.target.value;
+        saveState();
+        const status = document.getElementById('noteSavedStatus');
+        status.classList.remove('opacity-0');
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(() => status.classList.add('opacity-0'), 1400);
+      });
+
+      // Step 3 Cloze & Blur
+      document.querySelectorAll('.cloze-lvl-btn').forEach(btn => {
+        btn.addEventListener('click', () => { state.clozeLevel = parseInt(btn.dataset.cloze, 10); renderStep3(); });
+      });
+      document.querySelectorAll('.scope-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.clozeScope = btn.dataset.scope;
+          renderSentenceNav();
+          renderStep3();
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+      document.getElementById('clozeDisplay').addEventListener('click', e => {
+        const blank = e.target.closest('.cloze-blank');
+        if (blank) {
+          const revealed = blank.classList.toggle('revealed');
+          blank.textContent = revealed ? blank.dataset.word : blank.dataset.hint;
+          return;
+        }
+        const blurW = e.target.closest('.blur-word');
+        if (blurW) blurW.classList.toggle('revealed');
+      });
+      document.getElementById('btnPeekAll').addEventListener('click', () => {
+        if (state.clozeLevel === 5) {
+          const words = document.querySelectorAll('#clozeDisplay .blur-word');
+          const allRev = Array.from(words).every(w => w.classList.contains('revealed'));
+          words.forEach(w => w.classList.toggle('revealed', !allRev));
+          return;
+        }
+        const blanks = document.querySelectorAll('#clozeDisplay .cloze-blank');
+        const allRevealed = Array.from(blanks).every(b => b.classList.contains('revealed'));
+        blanks.forEach(b => {
+          b.classList.toggle('revealed', !allRevealed);
+          b.textContent = allRevealed ? b.dataset.hint : b.dataset.word;
+        });
+      });
+      document.getElementById('btnReshuffleCloze').addEventListener('click', () => { state.clozeSeed++; renderStep3(); });
+
+      // Step 4 Sync & Recording
+      document.getElementById('wpmSlider').addEventListener('input', e => { state.wpm = parseInt(e.target.value, 10); renderStep4(); });
+      document.getElementById('chkBlindSync').addEventListener('change', renderStep4);
+      document.getElementById('btnStartSync').addEventListener('click', () => {
+        if (syncTimerId) { stopSyncChallenge(); if (window.lucide) lucide.createIcons(); return; }
+        const p = getActivePassage();
+        if (!p) return;
+        const words = p.sentences.map(s => s.en).join(' ').split(/\s+/).filter(Boolean);
+        const msPerWord = Math.round(60000 / state.wpm);
+        const startTs = Date.now();
+        const blind = document.getElementById('chkBlindSync').checked;
+        document.getElementById('btnStartSync').innerHTML = `<i data-lucide="pause" class="w-4 h-4"></i><span>暂停挑战</span>`;
+        if (window.lucide) lucide.createIcons();
+
+        syncTimerId = setInterval(() => {
+          const elapsed = Math.floor((Date.now() - startTs) / 1000);
+          document.getElementById('syncTimerDisplay').textContent = formatTime(elapsed);
+          if (!blind) {
+            const spans = document.querySelectorAll('#karaokeBox .karaoke-word');
+            const targetIdx = Math.floor((Date.now() - startTs) / msPerWord);
+            spans.forEach((sp, i) => {
+              sp.classList.remove('karaoke-active', 'karaoke-done');
+              if (i < targetIdx) sp.classList.add('karaoke-done');
+              else if (i === targetIdx) sp.classList.add('karaoke-active');
+            });
+            if (targetIdx >= words.length) {
+              stopSyncChallenge();
+              showToast('完成原速同步挑战！试试勾选“脱稿隐藏文字”再来一遍');
+              if (window.lucide) lucide.createIcons();
+            }
+          } else {
+            const totalTargetSec = Math.max(5, Math.round((words.length / state.wpm) * 60));
+            if (elapsed >= totalTargetSec) {
+              stopSyncChallenge();
+              showToast('目标时间到！你刚刚在原速内背完了吗？');
+              if (window.lucide) lucide.createIcons();
+            }
+          }
+        }, 120);
+      });
+      document.getElementById('btnResetSync').addEventListener('click', () => { renderStep4(); if (window.lucide) lucide.createIcons(); });
+
+      document.getElementById('btnRecordToggle').addEventListener('click', async () => {
+        const btn = document.getElementById('btnRecordToggle');
+        const status = document.getElementById('recordStatus');
+        const player = document.getElementById('recordedAudioPlayer');
+        if (isRecording && mediaRecorder) {
+          mediaRecorder.stop();
+          isRecording = false;
+          btn.innerHTML = `<i data-lucide="mic" class="w-4 h-4"></i><span>开始录音自检</span>`;
+          btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition';
+          status.textContent = '录音已生成，点击右侧播放器回听检查';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('当前环境未开放麦克风权限，本地浏览器打开即可录音自检');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+          mediaRecorder.onstop = () => {
+            player.src = URL.createObjectURL(new Blob(recordedChunks, { type: 'audio/webm' }));
+            player.classList.remove('hidden');
+            stream.getTracks().forEach(t => t.stop());
+          };
+          mediaRecorder.start();
+          isRecording = true;
+          btn.innerHTML = `<i data-lucide="square" class="w-4 h-4"></i><span>停止录音</span>`;
+          btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition';
+          status.textContent = '正在录音中... 试着不看稿原速背诵';
+          if (window.lucide) lucide.createIcons();
+        } catch (err) {
+          showToast('未能获取麦克风权限');
+        }
+      });
+
+      // Hard Sentences & Anki Modal
+      document.getElementById('btnOpenHardSentences').addEventListener('click', () => {
+        renderHardSentencesModal();
+        document.getElementById('hardSentencesModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseHardModal').addEventListener('click', () => document.getElementById('hardSentencesModal').classList.add('hidden'));
+      document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
+      document.getElementById('hardSentencesList').addEventListener('click', e => {
+        const jumpBtn = e.target.closest('.btn-jump-hard');
+        if (jumpBtn) {
+          state.activeId = jumpBtn.dataset.jumpPid;
+          state.sentenceIdx = parseInt(jumpBtn.dataset.jumpIdx, 10);
+          state.activeStep = 1;
+          document.getElementById('hardSentencesModal').classList.add('hidden');
+          renderAll();
+          return;
+        }
+        const delBtn = e.target.closest('.btn-del-hard');
+        if (delBtn) {
+          state.hardSentences = state.hardSentences.filter(item => item.key !== delBtn.dataset.delHard);
+          saveState();
+          renderStats();
+          renderHardSentencesModal();
+          renderSentenceNav();
+        }
+      });
+
+      // Official RSS Modal
+      document.getElementById('btnOpenRss').addEventListener('click', () => {
+        openRssModal();
+      });
+      document.getElementById('rssCategoryChips').addEventListener('click', e => {
+        const chip = e.target.closest('[data-rss-cat]');
+        if (!chip) return;
+        rssActiveCategory = chip.dataset.rssCat;
+        renderOfficialSources();
+      });
+      document.getElementById('emptyCategoryGrid').addEventListener('click', e => {
+        const card = e.target.closest('[data-empty-cat]');
+        if (!card) return;
+        rssActiveCategory = card.dataset.emptyCat;
+        openRssModal();
+      });
+      document.getElementById('btnEmptyGoSources').addEventListener('click', () => {
+        rssActiveCategory = 'all';
+        openRssModal();
+      });
+      document.getElementById('btnCloseRss').addEventListener('click', () => document.getElementById('rssModal').classList.add('hidden'));
+      document.getElementById('officialSourcesGrid').addEventListener('click', e => {
+        const btn = e.target.closest('.btn-pick-rss');
+        if (!btn) return;
+        fetchOfficialRss(btn.dataset.rssUrl, btn.dataset.rssName);
+      });
+      document.getElementById('btnFetchCustomRss').addEventListener('click', () => {
+        const url = document.getElementById('customRssInput').value.trim();
+        if (!url) { showToast('请输入合法的 RSS 链接'); return; }
+        fetchOfficialRss(url, '自定义播客');
+      });
+      document.getElementById('rssEpisodesContainer').addEventListener('click', async e => {
+        const btn = e.target.closest('.btn-import-ep');
+        if (!btn || !backendOnline) return;
+        const container = document.getElementById('rssEpisodesContainer');
+        const ep = container._episodes && container._episodes[parseInt(btn.dataset.epIdx, 10)];
+        if (!ep) return;
+        btn.disabled = true;
+        btn.textContent = '正在下载缓存...';
+        try {
+          const res = await fetch('/api/episodes/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: ep.title,
+              category: (container._source && container._source.category) || '官方实时音频',
+              audio_url: ep.audio_url,
+              episode_url: ep.episode_url,
+              summary: ep.summary,
+              use_whisper: document.getElementById('chkUseWhisper').checked
+            })
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || '导入失败');
+          }
+          const data = await res.json();
+          const passage = data.passage;
+          state.customPassages = [passage, ...state.customPassages.filter(p => p.id !== passage.id)];
+          state.activeId = passage.id;
+          state.sentenceIdx = 0;
+          state.activeStep = 1;
+          saveState();
+          document.getElementById('rssModal').classList.add('hidden');
+          renderAll();
+          if (data.whisper_error) {
+            showToast(`音频已缓存，但 Whisper 没跑起来，当前用${data.transcript_source}兜底：${data.whisper_error.slice(0, 60)}`);
+          } else {
+            showToast(`已缓存官方原声并导入（文稿来源：${data.transcript_source}）`);
+          }
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = '缓存音频并导入';
+          showToast(`导入失败：${err.message}`);
+        }
+      });
+
+      // Ebbinghaus Review Modal & Backup
+      document.getElementById('btnOpenReview').addEventListener('click', () => {
+        renderReviewModal();
+        document.getElementById('reviewModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseReview').addEventListener('click', () => document.getElementById('reviewModal').classList.add('hidden'));
+      document.getElementById('reviewListContainer').addEventListener('click', e => {
+        const goBtn = e.target.closest('.btn-goto-review');
+        if (goBtn) {
+          state.activeId = goBtn.dataset.gotoReview;
+          state.sentenceIdx = 0;
+          state.activeStep = 3;
+          document.getElementById('reviewModal').classList.add('hidden');
+          renderAll();
+          return;
+        }
+        const checkBtn = e.target.closest('.btn-checkin-review');
+        if (checkBtn) completeReviewStep(checkBtn.dataset.checkinReview);
+      });
+
+      document.getElementById('btnExportBackup').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(persistPayload(), null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `ielts_recite_backup_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        showToast('备份文件已导出');
+      });
+      document.getElementById('importBackupInput').addEventListener('change', e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            state = { ...state, ...JSON.parse(reader.result) };
+            saveState();
+            renderAll();
+            renderReviewModal();
+            showToast('备份已恢复');
+          } catch (err) { showToast('备份文件格式无效'); }
+        };
+        reader.readAsText(file);
+      });
+
+      // Import Custom Passage Modal
+      const closeImport = () => document.getElementById('importModal').classList.add('hidden');
+      document.getElementById('btnOpenImport').addEventListener('click', () => {
+        document.getElementById('importTitle').value = '';
+        document.getElementById('importText').value = '';
+        document.getElementById('importCn').value = '';
+        document.getElementById('importAudioFile').value = '';
+        document.getElementById('importModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseImport').addEventListener('click', closeImport);
+      document.getElementById('btnCancelImport').addEventListener('click', closeImport);
+
+      document.getElementById('btnSaveImport').addEventListener('click', async () => {
+        const title = document.getElementById('importTitle').value.trim() || '我的自定义背诵篇目';
+        const rawEn = document.getElementById('importText').value.trim();
+        const rawCn = document.getElementById('importCn').value.trim();
+        const audioFile = document.getElementById('importAudioFile').files[0];
+        if (!rawEn) { showToast('请先粘贴英文原文'); return; }
+
+        const enParts = splitSentences(rawEn);
+        const cnLines = rawCn ? rawCn.split(/\n+/).map(s => s.trim()).filter(Boolean) : [];
+        const sentences = enParts.map((s, i) => ({ en: s.trim(), cn: cnLines[i] || '' })).filter(s => s.en.length > 0);
+        const newId = 'custom_' + Date.now();
+        let savedAudioUrl = '';
+
+        if (audioFile) {
+          if (ENABLE_BACKEND_API && backendOnline) {
+            const fd = new FormData();
+            fd.append('file', audioFile);
+            try {
+              const res = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+              if (res.ok) savedAudioUrl = (await res.json()).audioUrl;
+            } catch (err) {}
+          }
+          if (!savedAudioUrl) sessionAudioUrls[newId] = URL.createObjectURL(audioFile);
+        }
+
+        const newPassage = {
+          id: newId, title, subtitle: `自定义导入 · 共 ${sentences.length} 句`,
+          category: '官方实时音频', difficulty: '自选素材', audioUrl: savedAudioUrl,
+          sentences, expressions: []
+        };
+        state.customPassages.unshift(newPassage);
+        state.activeId = newId;
+        state.sentenceIdx = 0;
+        state.activeStep = 1;
+        saveState();
+        closeImport();
+        renderAll();
+        showToast(`已导入“${title}”，共自动拆分为 ${sentences.length} 句`);
+      });
+
+      document.getElementById('btnDeleteCustom').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        state.customPassages = state.customPassages.filter(cp => cp.id !== p.id);
+        delete state.mastered[p.id];
+        delete state.notes[p.id];
+        delete state.reviews[p.id];
+        Object.keys(state.timestamps).forEach(k => { if (k.startsWith(p.id + '::')) delete state.timestamps[k]; });
+        state.hardSentences = state.hardSentences.filter(item => item.pid !== p.id);
+        // 删篇目时把缓存音频一起删掉，不然 data/audio 会一直变大
+        if (p.audioUrl && p.audioUrl.startsWith('/audio/') && ENABLE_BACKEND_API && backendOnline) {
+          fetch(p.audioUrl, { method: 'DELETE' }).catch(() => {});
+        }
+        const rest = getAllPassages();
+        state.activeId = rest.length ? rest[0].id : null;
+        state.sentenceIdx = 0;
+        saveState();
+        renderAll();
+        showToast('已删除该自定义篇目');
+      });
+    }
+
+    setInterval(() => {
+      if (document.hidden) return;  // 切走标签页不算专注
+      const today = new Date().toISOString().slice(0, 10);
+      if (state.studyDay !== today) { state.studyDay = today; state.studySeconds = 0; }
+      state.studySeconds += 10;
+      if (state.studySeconds % 60 === 0) { saveState(); renderStats(); }
+    }, 10000);
+
+
+      const _btnW = document.getElementById('btnInstallWhisper');
+      if (_btnW) _btnW.addEventListener('click', startWhisperInstall);
+      const _btnL = document.getElementById('btnOpenLibs');
+      if (_btnL) _btnL.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/whisper/status');
+          const d = await res.json();
+          if (d.libs_dir) { await navigator.clipboard.writeText(d.libs_dir); showToast('组件目录已复制：' + d.libs_dir); }
+        } catch (e) { showToast('读取失败'); }
+      });
+
+    applyAppearance();
+    renderHotkeyHints();
+    bindEvents();
+    renderAll();
+    initBackendIfAvailable();
+  </script>
+  <script src="/static/vocab.js"></script>
+  <script src="/static/gloss.js"></script>
+</body>
+</html>

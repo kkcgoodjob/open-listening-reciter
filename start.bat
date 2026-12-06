@@ -1,0 +1,64 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+
+set PYTHON_CMD=
+where python >nul 2>nul && set PYTHON_CMD=python
+if not defined PYTHON_CMD (
+  where py >nul 2>nul && set PYTHON_CMD=py -3
+)
+if not defined PYTHON_CMD (
+  echo [ERROR] Python 3 not found. Install Python 3.9+ and check "Add Python to PATH".
+  pause
+  exit /b 1
+)
+
+if not exist ".venv\Scripts\python.exe" (
+  echo [1/4] Creating virtual environment .venv ...
+  %PYTHON_CMD% -m venv .venv
+  if errorlevel 1 (
+    echo [ERROR] Failed to create .venv.
+    pause
+    exit /b 1
+  )
+)
+
+.venv\Scripts\python.exe -c "import fastapi, uvicorn, httpx, feedparser, bs4, multipart" >nul 2>nul
+if errorlevel 1 (
+  echo [2/4] Installing base dependencies ...
+  .venv\Scripts\python.exe -m pip install --upgrade pip
+  .venv\Scripts\python.exe -m pip install -r requirements.txt
+  if errorlevel 1 (
+    echo [ERROR] Failed to install dependencies. Check your network / pip mirror.
+    pause
+    exit /b 1
+  )
+) else (
+  echo [2/4] Base dependencies OK.
+)
+
+rem Local speech-to-text is optional: if it fails, the rest of the app still works.
+.venv\Scripts\python.exe -c "import faster_whisper" >nul 2>nul
+if errorlevel 1 (
+  echo [3/4] Installing optional faster-whisper ^(large, skipped on failure^) ...
+  .venv\Scripts\python.exe -m pip install -r requirements-whisper.txt
+  if errorlevel 1 echo      [SKIP] faster-whisper not installed. AI transcribe will be unavailable.
+) else (
+  echo [3/4] faster-whisper OK.
+)
+
+echo [4/4] Starting local server ...
+start "IELTS Recite Server" /min .venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe wait_ready.py
+if errorlevel 1 (
+  echo [WARN] Server not ready yet. Check the minimized "IELTS Recite Server" window for errors.
+) else (
+  start "" http://127.0.0.1:8000
+)
+
+echo.
+echo App:      http://127.0.0.1:8000
+echo Stop:     close the minimized "IELTS Recite Server" window
+echo Data:     %~dp0data  ^(progress in data\recite.db, audio in data\audio^)
+echo.
+pause

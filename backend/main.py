@@ -1,0 +1,2186 @@
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
+
+# ---------------------------------------------------------------------------
+# IMPORTANT: HuggingFace endpoint must be configured BEFORE faster_whisper /
+# huggingface_hub is imported, because huggingface_hub reads HF_ENDPOINT into a
+# module-level constant at import time. Setting it later has no effect at all.
+# ---------------------------------------------------------------------------
+if not os.environ.get("HF_ENDPOINT"):
+    os.environ["HF_ENDPOINT"] = os.environ.get("IELTS_HF_ENDPOINT", "https://hf-mirror.com")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+import feedparser
+import httpx
+from bs4 import BeautifulSoup
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+# 打包成 exe 后：数据/配置放在 exe 同级目录，前端静态资源在 PyInstaller 解包目录里
+if getattr(sys, "frozen", False):
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BUNDLE_DIR = Path(__file__).resolve().parent.parent
+    BASE_DIR = BUNDLE_DIR
+STATIC_DIR = BUNDLE_DIR / "static"
+STATIC_INDEX = STATIC_DIR / "index.html"
+
+# ---------------------------------------------------------------------------
+# 数据目录可配置：优先级 IELTS_DATA_DIR 环境变量 > config.json 的 data_dir > 默认 data/
+# 只改目录不影响已有库：启动时如果新目录里没有 recite.db，就把旧库和音频搬过去。
+# ---------------------------------------------------------------------------
+CONFIG_PATH = BASE_DIR / "config.json"
+DEFAULT_DATA_DIR = BASE_DIR / "data"
+
+
+def _read_config() -> Dict[str, Any]:
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _write_config(patch: Dict[str, Any]) -> Dict[str, Any]:
+    cfg = _read_config()
+    cfg.update(patch)
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cfg
+
+
+# ---------------------------------------------------------------------------
+# 网络：代理识别
+# Python 只认 HTTP_PROXY/HTTPS_PROXY 环境变量，不认 Windows 的「系统代理」设置。
+# 所以你开了 Clash 但程序照样直连超时。这里显式读注册表 + 探测本机常见端口，
+# 再把它显式传给 httpx；设置面板可以手动改（config.json 的 proxy_mode/proxy_url）。
+# ---------------------------------------------------------------------------
+COMMON_PROXY_PORTS = (7897, 7890, 10809, 10808, 1080, 8889)
+
+
+def _env_proxy() -> str:
+    for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        val = (os.environ.get(key) or "").strip()
+        if val and not val.startswith("socks"):  # httpx 走 socks 需要额外依赖，先只认 http
+            return val if val.startswith("http") else "http://" + val
+    return ""
+
+
+def _registry_proxy() -> str:
+    """读 Windows「系统代理」（IE/Clash 开的那个），非 Windows 返回空。"""
+    if os.name != "nt":
+        return ""
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        )
+        enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+        if not enabled:
+            return ""
+        server, _ = winreg.QueryValueEx(key, "ProxyServer")
+        server = str(server or "").strip()
+        if not server:
+            return ""
+        if "=" in server:  # http=127.0.0.1:7890;https=127.0.0.1:7890
+            parts = dict(p.split("=", 1) for p in server.split(";") if "=" in p)
+            server = parts.get("https") or parts.get("http") or ""
+        if not server:
+            return ""
+        return server if server.startswith("http") else "http://" + server
+    except Exception:
+        return ""
+
+
+def _port_alive(proxy_url: str, timeout: float = 1.2) -> bool:
+    """TCP 三次握手，判断代理端口是不是真有人在听。"""
+    try:
+        parsed = urlparse(proxy_url if "://" in proxy_url else "http://" + proxy_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 80
+        import socket
+
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def _proxy_candidates() -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    env = _env_proxy()
+    if env:
+        out.append({"url": env, "source": "环境变量"})
+    reg = _registry_proxy()
+    if reg and reg != env:
+        out.append({"url": reg, "source": "系统代理"})
+    for port in COMMON_PROXY_PORTS:
+        cand = f"http://127.0.0.1:{port}"
+        if all(c["url"] != cand for c in out):
+            out.append({"url": cand, "source": f"本机端口 {port}"})
+    return out
+
+
+def _resolve_proxy() -> Dict[str, str]:
+    """返回 {"url": ..., "source": ...}；直连时 url 为空。"""
+    cfg = _read_config()
+    mode = (cfg.get("proxy_mode") or "auto").strip().lower()
+    if mode == "off":
+        return {"url": "", "source": "已关闭（设置里手动关的）"}
+    if mode == "manual":
+        url = (cfg.get("proxy_url") or "").strip()
+        if url and not url.startswith("http"):
+            url = "http://" + url
+        return {"url": url, "source": "设置里手填"}
+    for cand in _proxy_candidates():
+        if _port_alive(cand["url"]):
+            return cand
+    return {"url": "", "source": "未发现可用代理（走直连）"}
+
+
+def _http_client(timeout: float = 12.0, follow_redirects: bool = False,
+                 use_proxy: bool = True) -> httpx.AsyncClient:
+    """所有外网请求统一走这里；国内源用 use_proxy=False，免得被挂掉的节点带死。"""
+    proxy = _resolve_proxy()["url"] if use_proxy else ""
+    kwargs: Dict[str, Any] = {
+        "timeout": timeout,
+        "follow_redirects": follow_redirects,
+        "headers": HEADERS,
+        "trust_env": False,
+    }
+    if proxy:
+        try:
+            return httpx.AsyncClient(proxy=proxy, **kwargs)
+        except TypeError:  # httpx < 0.26 用 proxies
+            return httpx.AsyncClient(proxies=proxy, **kwargs)
+    return httpx.AsyncClient(**kwargs)
+
+
+def _resolve_data_dir() -> Path:
+    raw = os.environ.get("IELTS_DATA_DIR") or _read_config().get("data_dir") or ""
+    if not raw:
+        return DEFAULT_DATA_DIR
+    p = Path(str(raw)).expanduser()
+    return p if p.is_absolute() else (BASE_DIR / p)
+
+
+def _seed_new_data_dir(target: Path) -> None:
+    """切换缓存位置时把旧的进度库和音频一并搬过去，避免"换了目录进度归零"。"""
+    if target == DEFAULT_DATA_DIR or not target.exists():
+        return
+    old_db = DEFAULT_DATA_DIR / "recite.db"
+    if old_db.exists() and not (target / "recite.db").exists():
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(old_db, target / "recite.db")
+        except Exception:
+            pass
+    old_audio = DEFAULT_DATA_DIR / "audio"
+    new_audio = target / "audio"
+    if old_audio.exists() and not new_audio.exists():
+        try:
+            shutil.copytree(old_audio, new_audio)
+        except Exception:
+            pass
+
+
+DATA_DIR = _resolve_data_dir()
+_seed_new_data_dir(DATA_DIR)
+AUDIO_DIR = DATA_DIR / "audio"
+MODELS_DIR = DATA_DIR / "models"
+DB_PATH = DATA_DIR / "recite.db"
+
+for _d in (DATA_DIR, AUDIO_DIR, MODELS_DIR):
+    _d.mkdir(parents=True, exist_ok=True)
+
+# 可选组件（faster-whisper 等）装在程序目录下的 libs，跟缓存目录解耦：
+# 换缓存盘不会把已装好的组件一起搬走
+LIBS_DIR = BASE_DIR / "libs"
+WHEELS_DIR = BASE_DIR / "wheels"  # 可选离线组件包（*.whl），有就离线装
+
+
+def _ensure_libs_on_path() -> Path:
+    if LIBS_DIR.exists():
+        if str(LIBS_DIR) not in sys.path:
+            # 追加而不是插到最前：组件自带的依赖不能盖过程序内置的版本
+            sys.path.append(str(LIBS_DIR))
+        for p in [LIBS_DIR, *[q for q in LIBS_DIR.rglob("*") if q.is_dir() and any(q.glob("*.dll"))]]:
+            try:
+                os.add_dll_directory(str(p))
+            except Exception:
+                pass
+    return LIBS_DIR
+
+
+_ensure_libs_on_path()
+
+app = FastAPI(title="Open Listening Reciter", version="2.6.3")
+
+# Only the local page itself may talk to this API. A wildcard here lets any
+# website you happen to visit use this local server for SSRF or read your notes.
+ALLOWED_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8010",
+    "http://localhost:8010",
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+OFFICIAL_SOURCES = [
+    # ---------- 电影美剧 ----------
+    {
+        "id": "rewatchables",
+        "name": "The Rewatchables",
+        "category": "电影美剧",
+        "description": "The Ringer 出品 · 每期重看一部电影，聊导演手法与名场面",
+        "rss_url": "https://feeds.megaphone.fm/the-rewatchables",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 96,
+    },
+    {
+        "id": "big_picture",
+        "name": "The Big Picture",
+        "category": "电影美剧",
+        "description": "影评人圆桌 · 颁奖季、类型片与产业深度讨论",
+        "rss_url": "https://feeds.megaphone.fm/the-big-picture",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 154,
+    },
+    {
+        "id": "pchh",
+        "name": "Pop Culture Happy Hour",
+        "category": "电影美剧",
+        "description": "NPR 流行文化圆桌 · 语速适中、观点密集，适合精听",
+        "rss_url": "https://feeds.npr.org/510282/podcast.xml",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 23,
+    },
+    {
+        "id": "hdtgm",
+        "name": "How Did This Get Made?",
+        "category": "电影美剧",
+        "description": "吐槽烂片 · 口语与俚语密度高，练真实语感",
+        "rss_url": "https://feeds.simplecast.com/Ao0C24M8",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 44,
+    },
+    {
+        "id": "cinema_therapy",
+        "name": "Cinema Therapy",
+        "category": "电影美剧",
+        "description": "心理咨询师 + 导演拆解电影里的心理议题",
+        "rss_url": "https://feeds.simplecast.com/l2i9YnTd",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 56,
+    },
+    # ---------- 名人访谈 / TED ----------
+    {
+        "id": "how_i_built_this",
+        "name": "How I Built This",
+        "category": "名人访谈 / TED",
+        "description": "创始人访谈 · 叙事结构极清晰，学讲故事的首选",
+        "rss_url": "https://feeds.megaphone.fm/VMP2035168248",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 57,
+    },
+    {
+        "id": "fresh_air",
+        "name": "Fresh Air (NPR)",
+        "category": "名人访谈 / TED",
+        "description": "NPR 老牌访谈 · 提问设计值得直接模仿",
+        "rss_url": "https://feeds.npr.org/381444908/podcast.xml",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 48,
+    },
+    {
+        "id": "ted_radio_hour",
+        "name": "TED Radio Hour",
+        "category": "名人访谈 / TED",
+        "description": "TED 演讲主题串联 · 练观点与论述（TED 官方 Daily 源在国内不可达，用这版替代）",
+        "rss_url": "https://feeds.npr.org/510298/podcast.xml",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 48,
+    },
+    {
+        "id": "no_stupid_questions",
+        "name": "No Stupid Questions",
+        "category": "名人访谈 / TED",
+        "description": "心理学家 Angela Duckworth 问答 · 句子短、逻辑清楚",
+        "rss_url": "https://feeds.simplecast.com/dfh_verV",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 40,
+    },
+    {
+        "id": "my_unsung_hero",
+        "name": "My Unsung Hero",
+        "category": "名人访谈 / TED",
+        "description": "Hidden Brain 团队短篇 · 每集 5–10 分钟，通勤精听刚好",
+        "rss_url": "https://feeds.simplecast.com/_EGvSe3D",
+        "accent": "en-US",
+        "level": "初级",
+        "avg_mb": 12,
+    },
+    # ---------- 科技心理科普 ----------
+    {
+        "id": "hidden_brain",
+        "name": "Hidden Brain",
+        "category": "科技心理科普",
+        "description": "心理学与人类行为深度叙事 · 故事感强、听感上瘾",
+        "rss_url": "https://feeds.simplecast.com/kwWc0lhf",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 45,
+    },
+    {
+        "id": "freakonomics",
+        "name": "Freakonomics Radio",
+        "category": "科技心理科普",
+        "description": "经济学思维看日常 · 雅思写作论证素材库",
+        "rss_url": "https://feeds.simplecast.com/Y8lFbOT4",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 56,
+    },
+    {
+        "id": "science_vs",
+        "name": "Science Vs",
+        "category": "科技心理科普",
+        "description": "用证据拆解流行说法 · 高频出现研究、数据类表达",
+        "rss_url": "https://feeds.megaphone.fm/sciencevs",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 41,
+    },
+    {
+        "id": "radiolab",
+        "name": "Radiolab",
+        "category": "科技心理科普",
+        "description": "声音设计教科书级 · 练长句与修辞",
+        "rss_url": "https://feeds.simplecast.com/EmVW7VGp",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 55,
+    },
+    {
+        "id": "ologies",
+        "name": "Ologies",
+        "category": "科技心理科普",
+        "description": "每期聊一门学科 · 学术词汇多，适合冲 7+",
+        "rss_url": "https://feeds.simplecast.com/FO6kxYGj",
+        "accent": "en-US",
+        "level": "高阶",
+        "avg_mb": 85,
+    },
+    # ---------- 有趣的雅思口语 ----------
+    {
+        "id": "ielts_energy",
+        "name": "IELTS Energy English 7+",
+        "category": "有趣的雅思口语",
+        "description": "三位前雅思考官 · 直接讲评分标准与高分表达，最对口",
+        "rss_url": "https://feeds.megaphone.fm/ALLE4310393056",
+        "accent": "en-US",
+        "level": "雅思 6.5–7+",
+        "avg_mb": 35,
+    },
+    {
+        "id": "all_ears_english",
+        "name": "All Ears English",
+        "category": "有趣的雅思口语",
+        "description": "两个美国老师聊地道说法 · 每集一个连接词/短语",
+        "rss_url": "https://feeds.megaphone.fm/allearsenglish",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 35,
+    },
+    {
+        "id": "espresso_english",
+        "name": "Espresso English",
+        "category": "有趣的雅思口语",
+        "description": "2 分钟一个知识点 · 最短最轻，碎片时间专用",
+        "rss_url": "https://rss.libsyn.com/shows/56803/destinations/212704.xml",
+        "accent": "en-US",
+        "level": "初级",
+        "avg_mb": 2,
+    },
+    {
+        "id": "influency",
+        "name": "The InFluency Podcast",
+        "category": "有趣的雅思口语",
+        "description": "发音与流利度专项 · 连读、重音、语调拆得很细",
+        "rss_url": "https://rss.libsyn.com/shows/529522/destinations/4554797.xml",
+        "accent": "en-US",
+        "level": "中级",
+        "avg_mb": 13,
+    },
+    # ---------- 需要代理才连得上（保留在列表里，方便有代理时使用） ----------
+    {
+        "id": "bbc_6min",
+        "name": "BBC 6 Minute English",
+        "category": "官方实时音频",
+        "description": "6 分钟地道英音对话 + 官方网页文稿（国内直连超时，需代理）",
+        "rss_url": "https://podcasts.files.bbci.co.uk/p02pc9tn.rss",
+        "accent": "en-GB",
+        "level": "雅思 6.0–6.5",
+        "avg_mb": 6,
+        "requires_proxy": True,
+    },
+    {
+        "id": "ted_daily",
+        "name": "TED Talks Daily",
+        "category": "官方实时音频",
+        "description": "每日 TED 演讲（acast 托管，国内直连超时，需代理）",
+        "rss_url": "https://feeds.acast.com/public/shows/67587e77c705e441797aff96",
+        "accent": "en-US",
+        "level": "进阶",
+        "avg_mb": 30,
+        "requires_proxy": True,
+    },
+]
+
+CATEGORY_ORDER = ["电影美剧", "名人访谈 / TED", "科技心理科普", "有趣的雅思口语", "官方实时音频"]
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; IELTSReciteStudio/2.1; +http://127.0.0.1:8000)"
+}
+
+MAX_UPLOAD_BYTES = int(os.environ.get("IELTS_MAX_UPLOAD_MB", "300")) * 1024 * 1024
+MAX_DOWNLOAD_BYTES = int(os.environ.get("IELTS_MAX_DOWNLOAD_MB", "400")) * 1024 * 1024
+ALLOWED_MODELS = {"tiny.en", "base.en", "small.en"}
+
+# Cache loaded Whisper models in memory so subsequent transcriptions are fast
+_WHISPER_CACHE: Dict[str, Any] = {}
+
+
+def init_db() -> None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kv_store (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        # 词典缓存：查一次存一次，断网也能回看
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dict_cache (
+                word TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                source TEXT NOT NULL,
+                ts REAL NOT NULL
+            )
+            """
+        )
+        # 生词本 + 复习状态（SM-2）
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vocab (
+                word TEXT PRIMARY KEY,
+                phonetic TEXT,
+                meaning TEXT,
+                zipf REAL,
+                source_pid TEXT,
+                source_idx INTEGER,
+                source_text TEXT,
+                added_at REAL NOT NULL,
+                due REAL NOT NULL,
+                interval REAL NOT NULL DEFAULT 0,
+                ease REAL NOT NULL DEFAULT 2.5,
+                reps INTEGER NOT NULL DEFAULT 0,
+                lapses INTEGER NOT NULL DEFAULT 0,
+                last_grade INTEGER,
+                last_reviewed REAL
+            )
+            """
+        )
+        # 整句翻译缓存：同一句话只翻一次，复习时不再联网
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trans_cache (
+                src TEXT PRIMARY KEY,
+                zh TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                ts REAL NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+
+init_db()
+
+
+# ---------------------------------------------------------------------------
+# Sentence splitting
+# ---------------------------------------------------------------------------
+_PROTECTED_DOT = "\u0001"  # placeholder so a "safe" dot never triggers a split
+
+# Abbreviations whose trailing dot is not a sentence boundary
+_ABBREV = (
+    "mr|mrs|ms|mx|dr|prof|sr|jr|st|mt|vs|etc|inc|ltd|co|corp|dept|univ|fig|approx|"
+    "est|al|vol|pp|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec"
+)
+
+
+def _protect_multi_dot_token(match: "re.Match[str]") -> str:
+    """U.S. / e.g. / a.m. -- protect every dot, unless it actually ends a sentence."""
+    token = match.group(0)
+    rest = match.string[match.end():].lstrip()
+    next_ch = rest[:1]
+    ends_sentence = bool(next_ch) and (next_ch.isupper() or next_ch in "\"\u201c\u2018(")
+    if ends_sentence and token.endswith("."):
+        return token[:-1].replace(".", _PROTECTED_DOT) + "."
+    return token.replace(".", _PROTECTED_DOT)
+
+
+def split_into_sentences(text: str) -> List[Dict[str, Any]]:
+    """Split English text into sentences without cutting 6.5 / U.S. / e.g. apart."""
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    if not cleaned:
+        return []
+
+    protected = re.sub(r"(?<=\d)\.(?=\d)", _PROTECTED_DOT, cleaned)          # 6.5, 3.2%
+    protected = re.sub(r"(?<=\d)\.(?=\d{3}\b)", _PROTECTED_DOT, protected)   # 1.299,99
+    protected = re.sub(r"\b(?:[A-Za-z]\.){2,}", _protect_multi_dot_token, protected)
+    protected = re.sub(rf"\b(?:{_ABBREV})\.", lambda m: m.group(0)[:-1] + _PROTECTED_DOT, protected, flags=re.I)
+    protected = re.sub(r"\bNo\.(?=\s*\d)", "No" + _PROTECTED_DOT, protected)  # No. 5
+    protected = re.sub(r"\.{2,}", "\u2026", protected)                        # ... is not a boundary
+
+    raw_parts = re.findall(r"[^.!?]+[.!?]+|[^.!?]+$", protected)
+    sentences: List[Dict[str, Any]] = []
+    for part in raw_parts:
+        s = part.strip().replace(_PROTECTED_DOT, ".").strip()
+        if len(s) > 1:
+            sentences.append({"en": s, "cn": "", "start": None, "end": None})
+    return sentences
+
+
+def merge_segments_into_sentences(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Whisper returns short phrases; glue them back into sentence-sized units."""
+    merged: List[Dict[str, Any]] = []
+    buf: List[Dict[str, Any]] = []
+    for item in items:
+        buf.append(item)
+        text = " ".join(x["en"] for x in buf).strip()
+        finished = bool(re.search(r"[.!?][\"'\u201d\u2019)]?$", text)) or len(text) > 220
+        if finished:
+            merged.append(
+                {"en": text, "cn": "", "start": buf[0]["start"], "end": buf[-1]["end"]}
+            )
+            buf = []
+    if buf:
+        text = " ".join(x["en"] for x in buf).strip()
+        merged.append({"en": text, "cn": "", "start": buf[0]["start"], "end": buf[-1]["end"]})
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# RSS / webpage helpers
+# ---------------------------------------------------------------------------
+def extract_audio_url(entry: Any) -> Optional[str]:
+    for enc in entry.get("enclosures", []) or []:
+        href = enc.get("href") or enc.get("url")
+        if href and ("audio" in (enc.get("type") or "") or ".mp3" in href.lower() or ".m4a" in href.lower()):
+            return href
+    for link in entry.get("links", []) or []:
+        if link.get("rel") == "enclosure" and link.get("href"):
+            return link.get("href")
+    return None
+
+
+def extract_webpage_link(entry: Any) -> Optional[str]:
+    summary = entry.get("summary") or ""
+    bbc_match = re.search(r"https?://www\.bbc\.co\.uk/learningenglish/[^\s\"'<>]+", summary)
+    if bbc_match:
+        return bbc_match.group(0).rstrip(".,)")
+    return entry.get("link")
+
+
+async def try_scrape_transcript(page_url: str) -> str:
+    if not page_url or not page_url.startswith(("http://", "https://")):
+        return ""
+    try:
+        async with _http_client(timeout=15.0, follow_redirects=True) as client:
+            resp = await client.get(page_url)
+            if resp.status_code != 200:
+                return ""
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for tag in soup(["script", "style", "nav", "footer", "header"]):
+                tag.decompose()
+            transcript_candidates = []
+            for heading in soup.find_all(["h2", "h3", "h4"]):
+                if "transcript" in heading.get_text(" ", strip=True).lower():
+                    parent = heading.parent
+                    if parent:
+                        for p in parent.find_all("p"):
+                            txt = p.get_text(" ", strip=True)
+                            if len(txt) > 25:
+                                transcript_candidates.append(txt)
+                    break
+            if transcript_candidates:
+                return "\n".join(transcript_candidates[:60])
+            article = soup.find("article") or soup.find("main") or soup.body
+            if article:
+                paras = [
+                    p.get_text(" ", strip=True)
+                    for p in article.find_all("p")
+                    if len(p.get_text(" ", strip=True)) > 40
+                ]
+                return "\n".join(paras[:25])
+    except Exception:
+        return ""
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Local Whisper (optional)
+# ---------------------------------------------------------------------------
+def get_whisper_model(model_size: str = "base.en") -> Any:
+    size = model_size if model_size in ALLOWED_MODELS else "base.en"
+    if size in _WHISPER_CACHE:
+        return _WHISPER_CACHE[size]
+
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+    except ImportError as exc:
+        if getattr(sys, "frozen", False):
+            raise RuntimeError(
+                "当前是打包版，本身不含本地 Whisper（为了把体积压到 35MB）。"
+                "需要逐句时间轴，请改用源码版 start.bat 运行，或导入时选择带网页文字稿的来源。"
+            ) from exc
+        raise RuntimeError(
+            "尚未安装 faster-whisper。请在项目目录运行："
+            ".venv\\Scripts\\python.exe -m pip install -r requirements-whisper.txt"
+        ) from exc
+
+    # 1) reuse a model already sitting in data/models, 2) otherwise download
+    # (HF_ENDPOINT already points at the mirror for mainland networks).
+    try:
+        model = WhisperModel(
+            size, device="cpu", compute_type="int8", download_root=str(MODELS_DIR), local_files_only=True
+        )
+    except Exception:
+        try:
+            model = WhisperModel(size, device="cpu", compute_type="int8", download_root=str(MODELS_DIR))
+        except Exception as exc:
+            raise RuntimeError(
+                f"Whisper 模型 {size} 加载失败（当前下载源：{os.environ.get('HF_ENDPOINT')}）。"
+                f"请检查网络，或手动把模型放到 {MODELS_DIR}。原始错误：{type(exc).__name__}: {exc}"
+            ) from exc
+
+    _WHISPER_CACHE[size] = model
+    return model
+
+
+def _ensure_whisper_deps() -> None:
+    """faster-whisper 会调用 av.open(..., metadata_errors=...)，而 PyAV 19 删掉了该参数。
+
+    不拦下来的话，报错是 `TypeError: open() got an unexpected keyword argument
+    'metadata_errors'`，完全看不出该动哪个包，这里换成能直接照做的提示。
+    """
+    try:
+        import av  # type: ignore
+    except Exception:
+        return
+    if "metadata_errors" in (av.open.__doc__ or ""):
+        return
+    raise RuntimeError(
+        f"PyAV {av.__version__} 与 faster-whisper 不兼容（av.open 已不接受 metadata_errors）。"
+        '请执行：.venv\\Scripts\\python.exe -m pip install "av<19"'
+    )
+
+
+def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en") -> List[Dict[str, Any]]:
+    """Blocking CPU work -- always call it through run_in_threadpool."""
+    _ensure_whisper_deps()
+    model = get_whisper_model(model_size)
+    segments, _info = model.transcribe(
+        str(audio_path), beam_size=3, vad_filter=True, condition_on_previous_text=False
+    )
+    raw_items: List[Dict[str, Any]] = []
+    for seg in segments:
+        text = re.sub(r"\s+", " ", seg.text or "").strip()
+        if text:
+            raw_items.append(
+                {
+                    "en": text,
+                    "cn": "",
+                    "start": round(float(seg.start), 2),
+                    "end": round(float(seg.end), 2),
+                }
+            )
+    return merge_segments_into_sentences(raw_items)
+
+
+def _guess_ext(url: str) -> str:
+    suffix = Path(urlparse(url).path).suffix.lower()
+    if suffix in (".mp3", ".m4a", ".wav", ".ogg", ".webm", ".aac", ".mp4"):
+        return suffix
+    return ".mp3"
+
+
+async def download_audio(url: str, dest: Path) -> None:
+    """Stream a remote audio file to disk with a hard size cap."""
+    written = 0
+    try:
+        async with _http_client(timeout=120.0, follow_redirects=True) as client:
+            async with client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                with open(dest, "wb") as f:
+                    async for chunk in resp.aiter_bytes(chunk_size=65536):
+                        written += len(chunk)
+                        if written > MAX_DOWNLOAD_BYTES:
+                            raise HTTPException(
+                                status_code=413,
+                                detail=f"音频超过 {MAX_DOWNLOAD_BYTES // (1024 * 1024)}MB 上限，已中止下载",
+                            )
+                        f.write(chunk)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=502, detail=f"下载官方音频失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+# ---------- Request Models ----------
+class FetchRSSRequest(BaseModel):
+    rss_url: str
+    limit: int = 12
+
+
+class ImportEpisodeRequest(BaseModel):
+    title: str
+    category: str = "官方实时音频"
+    audio_url: str
+    episode_url: Optional[str] = None
+    summary: Optional[str] = ""
+    manual_transcript: Optional[str] = ""
+    use_whisper: bool = True
+    model_size: str = "base.en"
+
+
+class TranscribeRequest(BaseModel):
+    audio_url: str
+    model_size: str = "base.en"
+
+
+class StatePayload(BaseModel):
+    state: Dict[str, Any]
+
+
+# ---------- API Endpoints ----------
+@app.get("/", response_class=HTMLResponse)
+async def serve_index():
+    if not STATIC_INDEX.exists():
+        raise HTTPException(status_code=404, detail="Frontend static/index.html not found.")
+    return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
+
+
+@app.get("/api/health")
+async def health_check():
+    _ensure_libs_on_path()
+    whisper_available = False
+    try:
+        import faster_whisper  # type: ignore  # noqa: F401
+
+        whisper_available = True
+    except ImportError:
+        whisper_available = False
+    av_version = None
+    whisper_deps_ok = None
+    if whisper_available:
+        try:
+            import av  # type: ignore
+
+            av_version = av.__version__
+            whisper_deps_ok = "metadata_errors" in (av.open.__doc__ or "")
+        except Exception:
+            whisper_deps_ok = False
+    return {
+        "status": "ok",
+        "mode": "local_fullstack",
+        "version": app.version,
+        "whisper_available": whisper_available,
+        "whisper_deps_ok": whisper_deps_ok,
+        "av_version": av_version,
+        "hf_endpoint": os.environ.get("HF_ENDPOINT"),
+        "data_dir": str(DATA_DIR),
+    }
+
+
+@app.get("/api/sources")
+async def get_sources():
+    counts = {}
+    for s in OFFICIAL_SOURCES:
+        counts[s["category"]] = counts.get(s["category"], 0) + 1
+    categories = [
+        {"name": c, "count": counts.get(c, 0), "requires_proxy": c == "官方实时音频"}
+        for c in CATEGORY_ORDER
+    ]
+    return {"sources": OFFICIAL_SOURCES, "categories": categories}
+
+
+class SettingsPayload(BaseModel):
+    data_dir: Optional[str] = None
+    proxy_mode: Optional[str] = None   # auto / off / manual
+    proxy_url: Optional[str] = None
+    translate_engine: Optional[str] = None   # auto / ai / baidu / google / mymemory
+    ai_base_url: Optional[str] = None
+    ai_api_key: Optional[str] = None
+    ai_model: Optional[str] = None
+    ai_vendor: Optional[str] = None
+
+
+class TranslatePayload(BaseModel):
+    texts: List[str] = []
+
+
+class PassageTranslatePayload(BaseModel):
+    pid: str
+    idxs: Optional[List[int]] = None
+    force: bool = False
+
+
+@app.get("/api/settings")
+async def get_settings():
+    cfg = _read_config()
+    proxy = _resolve_proxy()
+    ai = _ai_cfg()
+    return {
+        "data_dir": str(DATA_DIR),
+        "default_data_dir": str(DEFAULT_DATA_DIR),
+        "configured": cfg.get("data_dir") or "",
+        "env_override": os.environ.get("IELTS_DATA_DIR") or "",
+        "config_path": str(CONFIG_PATH),
+        "restart_required": False,
+        "proxy_mode": (cfg.get("proxy_mode") or "auto"),
+        "proxy_url": (cfg.get("proxy_url") or ""),
+        "proxy_active": proxy["url"],
+        "proxy_source": proxy["source"],
+        "translate_engine": ai["engine"],
+        "ai_base_url": ai["base"],
+        "ai_model": ai["model"],
+        "ai_vendor": ai["vendor"],
+        "ai_configured": bool(ai["base"] and ai["model"]),
+        "ai_key_set": bool(ai["key"]),
+        "baidu_configured": bool((cfg.get("baidu_appid") or "").strip() and (cfg.get("baidu_key") or "").strip()),
+    }
+
+
+@app.get("/api/net/status")
+async def net_status(probe: bool = True):
+    """看程序到底走没走代理，以及代理/直连各自能不能通。"""
+    proxy = _resolve_proxy()
+    out: Dict[str, Any] = {
+        "proxy_url": proxy["url"],
+        "proxy_source": proxy["source"],
+        "candidates": [{"url": c["url"], "source": c["source"], "alive": _port_alive(c["url"])}
+                       for c in _proxy_candidates()],
+        "targets": [],
+    }
+    if not probe:
+        return out
+
+    test_urls = [
+        ("TED 官方 RSS（需出国）", "https://feeds.acast.com/public/shows/ted-talks-daily"),
+        ("BBC Learning English（需出国）", "https://feeds.bbci.co.uk/learningenglish/english/features/6-minute-english/rss.xml"),
+    ]
+    for label, url in test_urls:
+        row: Dict[str, Any] = {"label": label, "url": url}
+        for mode, proxy_url in (("direct", ""), ("proxy", proxy["url"])):
+            if mode == "proxy" and not proxy_url:
+                row[mode] = {"ok": False, "ms": None, "error": "未识别到代理"}
+                continue
+            started = time.time()
+            try:
+                kwargs: Dict[str, Any] = {"timeout": 6.0, "follow_redirects": True,
+                                          "headers": HEADERS, "trust_env": False}
+                if proxy_url:
+                    try:
+                        client = httpx.AsyncClient(proxy=proxy_url, **kwargs)
+                    except TypeError:
+                        client = httpx.AsyncClient(proxies=proxy_url, **kwargs)
+                else:
+                    client = httpx.AsyncClient(**kwargs)
+                async with client:
+                    resp = await client.get(url)
+                row[mode] = {"ok": resp.status_code < 400, "status": resp.status_code,
+                             "ms": int((time.time() - started) * 1000)}
+            except Exception as exc:
+                row[mode] = {"ok": False, "ms": int((time.time() - started) * 1000),
+                             "error": f"{type(exc).__name__}: {str(exc)[:80]}"}
+        out["targets"].append(row)
+    return out
+
+
+@app.post("/api/settings")
+async def update_settings(req: SettingsPayload):
+    # 翻译引擎与 AI 端点（可单独保存，不影响代理/数据目录）
+    tpatch: Dict[str, Any] = {}
+    if req.translate_engine is not None:
+        engine = req.translate_engine.strip().lower()
+        if engine not in ("free", "vendor", "local", "auto", "mymemory", "ai", "baidu", "google"):
+            raise HTTPException(status_code=400, detail="translate_engine 只能是 free / vendor / local / auto（兼容旧值 ai/baidu/google/mymemory）")
+        engine = {"mymemory": "free", "ai": "vendor", "baidu": "free", "google": "free"}.get(engine, engine)
+        tpatch["translate_engine"] = engine
+    if req.ai_base_url is not None:
+        tpatch["ai_base_url"] = req.ai_base_url.strip().rstrip("/")
+    if req.ai_api_key is not None:
+        tpatch["ai_api_key"] = req.ai_api_key.strip()
+    if req.ai_model is not None:
+        tpatch["ai_model"] = req.ai_model.strip()
+    if req.ai_vendor is not None:
+        tpatch["ai_vendor"] = req.ai_vendor.strip()
+    if tpatch and req.proxy_mode is None and req.proxy_url is None and req.data_dir is None:
+        _write_config(tpatch)
+        _MT_STATE["working"] = None
+        _MT_STATE["last_error"] = ""
+        ai = _ai_cfg()
+        return {"saved": True, "translate_engine": ai["engine"], "ai_base_url": ai["base"],
+                "ai_model": ai["model"], "ai_configured": bool(ai["base"] and ai["model"])}
+    if tpatch:
+        _write_config(tpatch)
+
+    if req.proxy_mode is not None or req.proxy_url is not None:
+        patch: Dict[str, Any] = {}
+        if req.proxy_mode is not None:
+            mode = req.proxy_mode.strip().lower()
+            if mode not in ("auto", "off", "manual"):
+                raise HTTPException(status_code=400, detail="proxy_mode 只能是 auto / off / manual")
+            patch["proxy_mode"] = mode
+        if req.proxy_url is not None:
+            patch["proxy_url"] = req.proxy_url.strip()
+        _write_config(patch)
+        if req.data_dir is None:
+            active = _resolve_proxy()
+            return {"saved": True, "proxy_mode": patch.get("proxy_mode"), "proxy_url": patch.get("proxy_url"),
+                    "proxy_active": active["url"], "proxy_source": active["source"],
+                    "restart_required": False}
+
+    raw = (req.data_dir or "").strip()
+    if not raw:
+        _write_config({"data_dir": ""})
+        return {"saved": True, "data_dir": str(DEFAULT_DATA_DIR), "restart_required": True}
+
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        p = BASE_DIR / p
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"目录不可写：{type(exc).__name__}: {exc}") from exc
+
+    if os.environ.get("IELTS_DATA_DIR"):
+        raise HTTPException(
+            status_code=409,
+            detail="当前由环境变量 IELTS_DATA_DIR 接管，改配置不会生效，请先取消该环境变量",
+        )
+    _write_config({"data_dir": str(p)})
+    return {"saved": True, "data_dir": str(p), "restart_required": True}
+
+
+WHISPER_LOG = DATA_DIR / "whisper_install.log"
+_WHISPER_JOB: Dict[str, Any] = {"running": False, "ok": None, "message": "", "started_at": 0.0}
+
+
+def _whisper_importable() -> bool:
+    _ensure_libs_on_path()
+    try:
+        import importlib
+
+        importlib.invalidate_caches()
+        import faster_whisper  # type: ignore  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def _pip_cmd(args: List[str]) -> List[str]:
+    # 打包版没有解释器，靠 exe 自己的 --pip 子命令；源码版直接 -m pip
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--pip", *args]
+    return [sys.executable, "-m", "pip", *args]
+
+
+def _run_whisper_install() -> None:
+    libs = _ensure_libs_on_path()
+    libs.mkdir(parents=True, exist_ok=True)
+    _WHISPER_JOB.update(running=True, ok=None, message="正在下载并安装组件…", started_at=time.time())
+    args = [
+        "install",
+        "--no-input",
+        "--disable-pip-version-check",
+        "--upgrade",
+        "--target",
+        str(libs),
+    ]
+    # 程序旁边如果放了 wheels 目录（离线组件包），就完全不走网络
+    local_wheels = list(WHEELS_DIR.glob("*.whl")) if WHEELS_DIR.exists() else []
+    if local_wheels:
+        args += ["--no-index", "--find-links", str(WHEELS_DIR)]
+        _WHISPER_JOB.update(message=f"检测到本地离线包（{len(local_wheels)} 个 wheel），正在离线安装…")
+    args += ["faster-whisper>=1.0.3,<2", "av>=11,<19"]
+    cmd = _pip_cmd(args)
+    # pip 子进程也要走代理，否则清华/官方源在部分网络下同样连不上
+    child_env = os.environ.copy()
+    proxy_url = _resolve_proxy()["url"]
+    if proxy_url:
+        child_env.update({"HTTP_PROXY": proxy_url, "HTTPS_PROXY": proxy_url,
+                          "http_proxy": proxy_url, "https_proxy": proxy_url})
+    try:
+        with open(WHISPER_LOG, "w", encoding="utf-8") as logf:
+            logf.write("$ " + " ".join(cmd) + "\n")
+            if proxy_url:
+                logf.write(f"# 走代理 {proxy_url}\n")
+            logf.flush()
+            proc = subprocess.run(cmd, stdout=logf, stderr=subprocess.STDOUT, timeout=2400, env=child_env)
+        ok = proc.returncode == 0 and _whisper_importable()
+        _WHISPER_JOB.update(
+            running=False,
+            ok=ok,
+            message="安装完成，现在可以直接转文本了" if ok else f"安装失败（退出码 {proc.returncode}），看下方日志末尾",
+        )
+    except Exception as exc:
+        _WHISPER_JOB.update(running=False, ok=False, message=f"安装失败：{type(exc).__name__}: {exc}")
+
+
+@app.get("/api/whisper/status")
+async def whisper_status():
+    libs = _ensure_libs_on_path()
+    tail = ""
+    if WHISPER_LOG.exists():
+        try:
+            lines = WHISPER_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+            tail = "\n".join(lines[-6:])
+        except Exception:
+            tail = ""
+    size_mb = 0.0
+    if libs.exists():
+        try:
+            size_mb = round(sum(p.stat().st_size for p in libs.rglob("*") if p.is_file()) / 1048576, 1)
+        except Exception:
+            size_mb = 0.0
+    return {
+        "installed": _whisper_importable(),
+        "packaged": bool(getattr(sys, "frozen", False)),
+        "running": bool(_WHISPER_JOB["running"]),
+        "ok": _WHISPER_JOB["ok"],
+        "message": _WHISPER_JOB["message"],
+        "log_tail": tail,
+        "libs_dir": str(libs),
+        "libs_mb": size_mb,
+        "wheels_dir": str(WHEELS_DIR) if WHEELS_DIR.exists() else "",
+        "offline_wheels": len(list(WHEELS_DIR.glob("*.whl"))) if WHEELS_DIR.exists() else 0,
+    }
+
+
+@app.post("/api/whisper/install")
+async def whisper_install():
+    if _WHISPER_JOB["running"]:
+        return {"started": False, "message": "已经在安装了，稍等"}
+    threading.Thread(target=_run_whisper_install, daemon=True).start()
+    return {"started": True, "message": "已开始安装"}
+
+
+
+# ---------------------------------------------------------------------------
+# 词典 / 词频 / 生词本 / 背词
+# ---------------------------------------------------------------------------
+FREQ_PATH = BUNDLE_DIR / "backend" / "data" / "freq_en.json"
+_FREQ: Dict[str, float] = {}
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'’-]{1,}")
+
+
+def _freq_table() -> Dict[str, float]:
+    global _FREQ
+    if not _FREQ and FREQ_PATH.exists():
+        try:
+            _FREQ = json.loads(FREQ_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _FREQ = {}
+    return _FREQ
+
+
+def _zipf(word: str) -> Optional[float]:
+    """查词频；词形变化（复数/过去式/ing）回落原形。"""
+    table = _freq_table()
+    w = word.lower().strip()
+    if w in table:
+        return table[w]
+    for suffix, repl in (("ies", "y"), ("es", ""), ("s", ""), ("ed", ""), ("ing", ""), ("ly", ""), ("er", ""), ("est", "")):
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            cand = w[: -len(suffix)] + repl
+            if cand in table:
+                return table[cand]
+            if suffix in ("ed", "ing") and (cand + "e") in table:
+                return table[cand + "e"]
+            if suffix == "ing" and len(w) > 4 and w[-4] == w[-5]:
+                if (w[:-4]) in table:
+                    return table[w[:-4]]
+    return None
+
+
+def _freq_band(zipf: Optional[float]) -> str:
+    if zipf is None:
+        return "未收录"
+    if zipf >= 5.5:
+        return "高频"
+    if zipf >= 4.3:
+        return "中频"
+    if zipf >= 3.3:
+        return "低频"
+    return "生僻"
+
+
+def _parse_youdao(data: dict, word: str) -> Dict[str, Any]:
+    """把有道 jsonapi 的返回压成前端要的形状。"""
+    out: Dict[str, Any] = {
+        "word": word,
+        "phonetic_us": "",
+        "phonetic_uk": "",
+        "audio_us": "",
+        "audio_uk": "",
+        "senses": [],
+        "examples": [],
+        "forms": [],
+    }
+    ec = data.get("ec") or {}
+    words = ec.get("word") or []
+    if words:
+        w0 = words[0]
+        out["phonetic_us"] = w0.get("usphone") or ""
+        out["phonetic_uk"] = w0.get("ukphone") or ""
+        out["audio_us"] = w0.get("usspeech") or ""
+        out["audio_uk"] = w0.get("ukspeech") or ""
+        for tr in w0.get("trs") or []:
+            for item in tr.get("tr") or []:
+                line = ((item.get("l") or {}).get("i") or [])
+                text = "".join(line) if isinstance(line, list) else str(line)
+                if text:
+                    out["senses"].append(text)
+        wfs = w0.get("wfs") or []
+        for f in wfs:
+            fw = f.get("wf") or {}
+            if fw.get("name") and fw.get("value"):
+                out["forms"].append(f"{fw['name']}: {fw['value']}")
+    # 双语例句
+    blng = (data.get("blng_sents_part") or {}).get("sentence-pair") or []
+    for pair in blng[:3]:
+        en = re.sub(r"<[^>]+>", "", pair.get("sentence") or "")
+        cn = re.sub(r"<[^>]+>", "", pair.get("sentence-translation") or "")
+        if en:
+            out["examples"].append({"en": en, "cn": cn})
+    return out
+
+
+async def _fetch_youdao(word: str) -> Dict[str, Any]:
+    url = "https://dict.youdao.com/jsonapi"
+    async with _http_client(timeout=12.0) as client:
+        resp = await client.get(url, params={"q": word})
+        resp.raise_for_status()
+        return _parse_youdao(resp.json(), word)
+
+
+def _corpus_hits(word: str, limit: int = 3) -> Dict[str, Any]:
+    """统计这个词在已导入篇目里出现几次，并给出前几条原句。"""
+    state = _load_state()
+    passages = state.get("customPassages") or []
+    pat = re.compile(r"\b" + re.escape(word) + r"[A-Za-z]*\b", re.IGNORECASE)
+    count = 0
+    samples = []
+    for p in passages:
+        for idx, sent in enumerate(p.get("sentences") or []):
+            text = sent.get("en") or sent.get("text") or ""
+            hits = pat.findall(text)
+            if not hits:
+                continue
+            count += len(hits)
+            if len(samples) < limit:
+                samples.append({"pid": p.get("id"), "idx": idx, "title": p.get("title") or "", "text": text[:220]})
+    return {"count": count, "samples": samples}
+
+
+@app.get("/api/dict/{word}")
+async def dict_lookup(word: str, refresh: bool = False):
+    w = word.strip().lower()
+    if not w or len(w) > 64:
+        raise HTTPException(status_code=400, detail="词太短或太长")
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT payload, ts FROM dict_cache WHERE word = ?", (w,)).fetchone()
+    cached_at = row[1] if row else 0
+    if row and not refresh:
+        payload = json.loads(row[0])
+        payload["cached"] = True
+        payload["cached_at"] = cached_at
+        payload["zipf"] = _zipf(w)
+        payload["band"] = _freq_band(payload["zipf"])
+        payload["corpus"] = _corpus_hits(w)
+        return payload
+    try:
+        payload = await _fetch_youdao(w)
+    except Exception as exc:
+        if row:  # 联网失败但有旧缓存 → 用旧的
+            payload = json.loads(row[0])
+            payload["cached"] = True
+            payload["stale"] = True
+            payload["zipf"] = _zipf(w)
+            payload["band"] = _freq_band(payload["zipf"])
+            payload["corpus"] = _corpus_hits(w)
+            return payload
+        raise HTTPException(status_code=502, detail=f"词典查询失败：{type(exc).__name__}") from exc
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO dict_cache (word, payload, source, ts) VALUES (?, ?, ?, ?)",
+            (w, json.dumps(payload, ensure_ascii=False), "youdao", time.time()),
+        )
+        conn.commit()
+    payload["cached"] = False
+    payload["zipf"] = _zipf(w)
+    payload["band"] = _freq_band(payload["zipf"])
+    payload["corpus"] = _corpus_hits(w)
+    return payload
+
+
+def _load_state() -> Dict[str, Any]:
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT value FROM kv_store WHERE key = 'app_state'").fetchone()
+        if not row:
+            row = conn.execute("SELECT value FROM kv_store WHERE key = 'state'").fetchone()
+    if not row:
+        return {}
+    try:
+        return json.loads(row[0])
+    except Exception:
+        return {}
+
+
+@app.get("/api/words/scan")
+async def scan_words(pid: Optional[str] = None, threshold: float = 3.9, limit: int = 60):
+    """统计篇目里的词频，并按词频筛出生词候选（默认 zipf<3.9，约等于非常用词）。"""
+    state = _load_state()
+    passages = state.get("customPassages") or []
+    if pid:
+        passages = [p for p in passages if p.get("id") == pid]
+    counts: Dict[str, Dict[str, Any]] = {}
+    for p in passages:
+        for idx, sent in enumerate(p.get("sentences") or []):
+            text = sent.get("en") or sent.get("text") or ""
+            for raw in _WORD_RE.findall(text):
+                w = raw.lower().strip("'’-")
+                if len(w) < 3 or w in {"the", "and", "that", "with", "this", "have", "from", "they", "your"}:
+                    continue
+                item = counts.setdefault(
+                    w, {"word": w, "count": 0, "pid": p.get("id"), "idx": idx, "sentence": text[:240], "title": p.get("title")}
+                )
+                item["count"] += 1
+    with sqlite3.connect(DB_PATH) as conn:
+        known = {r[0] for r in conn.execute("SELECT word FROM vocab").fetchall()}
+    candidates = []
+    for w, item in counts.items():
+        z = _zipf(w)
+        item["zipf"] = z
+        item["band"] = _freq_band(z)
+        item["in_vocab"] = w in known
+        if z is not None and z < threshold and not item["in_vocab"]:
+            candidates.append(item)
+    candidates.sort(key=lambda x: (x["zipf"] if x["zipf"] is not None else 0, -x["count"]))
+    total_words = sum(i["count"] for i in counts.values())
+    return {
+        "scanned_passages": len(passages),
+        "unique_words": len(counts),
+        "total_words": total_words,
+        "candidates": candidates[: max(1, min(limit, 300))],
+        "threshold": threshold,
+    }
+
+
+@app.get("/api/vocab")
+async def vocab_list():
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """
+            SELECT word, phonetic, meaning, zipf, source_pid, source_idx, source_text,
+                   added_at, due, interval, ease, reps, lapses, last_grade
+            FROM vocab ORDER BY added_at DESC
+            """
+        ).fetchall()
+    now = time.time()
+    items = []
+    for r in rows:
+        items.append(
+            {
+                "word": r[0],
+                "phonetic": r[1] or "",
+                "meaning": r[2] or "",
+                "zipf": r[3],
+                "band": _freq_band(r[3]),
+                "source_pid": r[4],
+                "source_idx": r[5],
+                "source_text": r[6] or "",
+                "added_at": r[7],
+                "due": r[8],
+                "interval": r[9],
+                "ease": r[10],
+                "reps": r[11],
+                "lapses": r[12],
+                "last_grade": r[13],
+                "due_now": (r[8] or 0) <= now,
+            }
+        )
+    due = [i for i in items if i["due_now"]]
+    return {"total": len(items), "due": len(due), "items": items}
+
+
+class VocabAdd(BaseModel):
+    word: str
+    meaning: str = ""
+    phonetic: str = ""
+    source_pid: Optional[str] = None
+    source_idx: Optional[int] = None
+    source_text: str = ""
+
+
+@app.post("/api/vocab")
+async def vocab_add(req: VocabAdd):
+    w = req.word.strip().lower()
+    if not w:
+        raise HTTPException(status_code=400, detail="词为空")
+    z = _zipf(w)
+    now = time.time()
+    with sqlite3.connect(DB_PATH) as conn:
+        exist = conn.execute("SELECT 1 FROM vocab WHERE word = ?", (w,)).fetchone()
+        if exist:
+            return {"added": False, "word": w, "message": "已在生词本里"}
+        conn.execute(
+            """
+            INSERT INTO vocab (word, phonetic, meaning, zipf, source_pid, source_idx, source_text, added_at, due)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (w, req.phonetic, req.meaning, z, req.source_pid, req.source_idx, req.source_text, now, now),
+        )
+        conn.commit()
+    return {"added": True, "word": w, "band": _freq_band(z)}
+
+
+@app.delete("/api/vocab/{word}")
+async def vocab_delete(word: str):
+    w = word.strip().lower()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM vocab WHERE word = ?", (w,))
+        conn.commit()
+    return {"deleted": True, "word": w}
+
+
+class ReviewReq(BaseModel):
+    word: str
+    grade: int  # 0 不认识 / 1 模糊 / 2 认识
+
+
+@app.post("/api/vocab/review")
+async def vocab_review(req: ReviewReq):
+    """简化版 SM-2：grade 0 重来（10 分钟），1 通过但缩短间隔，2 正常推进。"""
+    w = req.word.strip().lower()
+    g = max(0, min(2, int(req.grade)))
+    now = time.time()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT interval, ease, reps, lapses FROM vocab WHERE word = ?", (w,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="生词本里没有这个词")
+        interval, ease, reps, lapses = row
+        if g == 0:
+            lapses += 1
+            ease = max(1.3, ease - 0.2)
+            interval = 10 / 1440  # 10 分钟后再来
+        else:
+            ease = max(1.3, min(3.2, ease + (0.1 if g == 2 else -0.05)))
+            if interval < 1:
+                interval = 1 if g == 2 else 0.5
+            else:
+                interval = interval * ease * (1.0 if g == 2 else 0.6)
+            reps += 1
+        due = now + interval * 86400
+        conn.execute(
+            "UPDATE vocab SET interval = ?, ease = ?, reps = ?, lapses = ?, due = ?, last_grade = ?, last_reviewed = ? WHERE word = ?",
+            (interval, ease, reps, lapses, due, g, now, w),
+        )
+        conn.commit()
+    return {
+        "word": w,
+        "interval_days": round(interval, 3),
+        "due": due,
+        "in_minutes": max(1, round((due - now) / 60)),
+        "reps": reps,
+        "lapses": lapses,
+        "ease": round(ease, 2),
+    }
+
+
+@app.get("/api/dict-stats")
+async def dict_stats():
+    table = _freq_table()
+    with sqlite3.connect(DB_PATH) as conn:
+        cached = conn.execute("SELECT COUNT(*) FROM dict_cache").fetchone()[0]
+        vocab = conn.execute("SELECT COUNT(*) FROM vocab").fetchone()[0]
+        reviewing = conn.execute("SELECT COUNT(*) FROM vocab WHERE reps > 0").fetchone()[0]
+    return {
+        "freq_words": len(table),
+        "dict_cached": cached,
+        "vocab_total": vocab,
+        "vocab_reviewing": reviewing,
+        "online_dict": True,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 整句翻译（给原文句子下面挂中文）
+# 优先级：百度（自己填了 appid/key）→ Google（走代理）→ MyMemory（国内直连可用）
+# 结果进 trans_cache，同一句只翻一次；翻过的不再联网。
+# ---------------------------------------------------------------------------
+_MT_STATE: Dict[str, Any] = {"working": None}
+
+
+def _trans_cached(src: str) -> Optional[Dict[str, str]]:
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT zh, provider FROM trans_cache WHERE src = ?", (src,)).fetchone()
+    return {"zh": row[0], "provider": row[1]} if row else None
+
+
+def _trans_store(src: str, zh: str, provider: str) -> None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO trans_cache (src, zh, provider, ts) VALUES (?, ?, ?, ?)",
+            (src, zh, provider, time.time()),
+        )
+        conn.commit()
+
+
+def _ai_cfg() -> Dict[str, str]:
+    """AI 翻译配置：任何 OpenAI 兼容端点都行（Ollama / LM Studio / SiliconFlow / DeepSeek / 火山方舟…）。"""
+    cfg = _read_config()
+    engine = (cfg.get("translate_engine") or "free").strip().lower()
+    return {
+        "base": (cfg.get("ai_base_url") or "").strip().rstrip("/"),
+        "key": (cfg.get("ai_api_key") or "").strip(),
+        "model": (cfg.get("ai_model") or "").strip(),
+        "engine": engine,
+        "vendor": (cfg.get("ai_vendor") or "").strip(),
+    }
+
+
+AI_SYSTEM_PROMPT = (
+    "你是雅思精读材料的翻译引擎。用户会给你一个 JSON 字符串数组，每一项是一句英文原文（可能带说话人口癖、"
+    "也可能是播客口语）。请把每一项翻成自然、准确、符合中文阅读习惯的简体中文。要求：\n"
+    "1) 与输入一一对应，顺序不变、条数不变；\n"
+    "2) 口语要翻得顺，不要逐词硬译，人名/节目名保留英文；\n"
+    "3) 只输出 JSON 字符串数组，不要 markdown 代码块、不要解释、不要编号；\n"
+    "4) 条数必须与输入完全一致：即使两句内容相近、或某句很短，也要各占一项，绝不能合并或漏译。"
+)
+
+
+def _parse_json_array(content: str) -> List[str]:
+    """模型可能给数组、也可能给 {"translations": [...]} / {"0": "...", "1": "..."}，都兜住。"""
+    raw = (content or "").strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1]
+        if raw.rstrip().endswith("```"):
+            raw = raw.rstrip()[:-3]
+    raw = raw.strip()
+
+    data: Any = None
+    for opener, closer in (("[", "]"), ("{", "}")):
+        i, j = raw.find(opener), raw.rfind(closer)
+        if i >= 0 and j > i:
+            try:
+                data = json.loads(raw[i:j + 1])
+                break
+            except Exception:
+                continue
+    if data is None:
+        try:
+            data = json.loads(raw)
+        except Exception:
+            raise RuntimeError("AI 没返回可解析的 JSON")
+
+    def norm(item: Any) -> str:
+        if isinstance(item, str):
+            return item.strip()
+        if isinstance(item, dict):
+            for k in ("zh", "text", "translation", "cn", "value"):
+                if isinstance(item.get(k), str):
+                    return item[k].strip()
+            for v in item.values():
+                if isinstance(v, str):
+                    return v.strip()
+        return str(item).strip()
+
+    if isinstance(data, list):
+        return [norm(x) for x in data]
+    if isinstance(data, dict):
+        for key in ("translations", "items", "result", "results", "data", "output", "zh"):
+            v = data.get(key)
+            if isinstance(v, list):
+                return [norm(x) for x in v]
+        keys = list(data.keys())
+        try:
+            keys.sort(key=lambda k: int(str(k)))
+        except Exception:
+            pass
+        vals = [norm(data[k]) for k in keys]
+        if vals:
+            return vals
+    raise RuntimeError("AI 返回的不是数组")
+
+
+async def _ai_batch_split(texts: List[str], depth: int = 0) -> List[str]:
+    """模型偶尔会把两句并成一句（条数对不上）。这时把这一批对半拆开重试，尽量都走 AI。"""
+    try:
+        return await _mt_ai_batch(texts)
+    except Exception:
+        if len(texts) <= 1 or depth >= 3:
+            raise
+        mid = len(texts) // 2
+        left = await _ai_batch_split(texts[:mid], depth + 1)
+        right = await _ai_batch_split(texts[mid:], depth + 1)
+        return left + right
+
+
+async def _mt_ai_batch(texts: List[str]) -> List[str]:
+    cfg = _ai_cfg()
+    if not cfg["base"] or not cfg["model"]:
+        raise RuntimeError("AI 未配置")
+    messages = [
+        {"role": "system", "content": AI_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
+    ]
+    is_local = any(h in cfg["base"] for h in ("127.0.0.1", "localhost", "0.0.0.0", "[::1]"))
+    headers = {"Content-Type": "application/json"}
+    if cfg["key"]:
+        headers["Authorization"] = "Bearer " + cfg["key"]
+    is_ollama = ("11434" in cfg["base"]) or ("ollama" in cfg["base"].lower())
+
+    if is_ollama:
+        # 走 Ollama 原生 /api/chat：能关掉“思考”并限定上下文，速度差 10 倍以上
+        root = cfg["base"].split("/v1")[0].rstrip("/")
+        url = root + "/api/chat"
+        body = {
+            "model": cfg["model"],
+            "stream": False,
+            "think": False,
+            "format": "json",
+            "options": {"temperature": 0.2, "num_ctx": 8192},
+            "messages": messages,
+        }
+    else:
+        url = cfg["base"] + "/chat/completions"
+        body = {"model": cfg["model"], "temperature": 0.2, "messages": messages}
+
+    async with _http_client(timeout=300.0, use_proxy=not is_local) as client:
+        resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code >= 400:
+        raise RuntimeError(f"AI HTTP {resp.status_code}: {resp.text[:150]}")
+    data = resp.json()
+    if is_ollama:
+        content = ((data.get("message") or {}).get("content")) or ""
+    else:
+        content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    out = _parse_json_array(content)
+    if len(out) != len(texts):
+        raise RuntimeError(f"AI 条数不匹配 {len(out)}/{len(texts)}")
+    return out
+
+
+async def _mt_baidu(client: httpx.AsyncClient, text: str, appid: str, key: str) -> str:
+    salt = str(int(time.time() * 1000))
+    sign = hashlib.md5((appid + text + salt + key).encode("utf-8")).hexdigest()
+    resp = await client.get(
+        "https://fanyi-api.baidu.com/api/trans/vip/translate",
+        params={"q": text, "from": "en", "to": "zh", "appid": appid, "salt": salt, "sign": sign},
+    )
+    data = resp.json()
+    if data.get("error_code"):
+        raise RuntimeError(f"baidu {data['error_code']}")
+    return "".join(item.get("dst", "") for item in data.get("trans_result") or []).strip()
+
+
+async def _mt_google(client: httpx.AsyncClient, text: str) -> str:
+    resp = await client.get(
+        "https://translate.googleapis.com/translate_a/single",
+        params={"client": "gtx", "sl": "en", "tl": "zh-CN", "dt": "t", "q": text},
+    )
+    data = resp.json()
+    return "".join(seg[0] for seg in data[0] if seg and seg[0]).strip()
+
+
+async def _mt_mymemory(client: httpx.AsyncClient, text: str) -> str:
+    resp = await client.get(
+        "https://api.mymemory.translated.net/get",
+        params={"q": text, "langpair": "en|zh-CN"},
+    )
+    data = resp.json()
+    out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+    if not out or "MYMEMORY WARNING" in out.upper():
+        raise RuntimeError("mymemory 限额或空结果")
+    return out
+
+
+async def _translate_one(text: str) -> Dict[str, str]:
+    src = text.strip()
+    if not src:
+        return {"src": text, "zh": "", "provider": "empty"}
+    cached = _trans_cached(src)
+    if cached:
+        return {"src": src, "zh": cached["zh"], "provider": cached["provider"], "cached": True}
+
+    cfg = _read_config()
+    appid = (cfg.get("baidu_appid") or "").strip()
+    bkey = (cfg.get("baidu_key") or "").strip()
+    proxy = _resolve_proxy()["url"]
+    engine = (cfg.get("translate_engine") or "auto").strip().lower()
+
+    chain: List[str] = []
+    if engine in ("free", "mymemory"):
+        chain = ["mymemory"]
+    elif engine == "google":
+        chain = ["google"] if proxy else ["mymemory"]
+    elif engine == "baidu" and appid and bkey:
+        chain = ["baidu"]
+    else:  # auto / ai（AI 失败时的兜底）
+        if appid and bkey:
+            chain.append("baidu")
+        if proxy:
+            chain.append("google")
+        chain.append("mymemory")
+    if _MT_STATE["working"] and _MT_STATE["working"] in chain:
+        chain.remove(_MT_STATE["working"])
+        chain.insert(0, _MT_STATE["working"])
+
+    errors: List[str] = []
+    async with _http_client(timeout=10.0, use_proxy=False) as direct_client:
+        async with _http_client(timeout=10.0) as client:
+            for name in chain:
+                try:
+                    if name == "baidu":
+                        zh = await _mt_baidu(direct_client, src, appid, bkey)
+                    elif name == "google":
+                        zh = await _mt_google(client, src)
+                    else:
+                        # MyMemory 国内直连可用，走代理反而被死节点拖死
+                        zh = await _mt_mymemory(direct_client, src)
+                    if not zh:
+                        raise RuntimeError("空译文")
+                    _MT_STATE["working"] = name
+                    _trans_store(src, zh, name)
+                    return {"src": src, "zh": zh, "provider": name, "cached": False}
+                except Exception as exc:
+                    errors.append(f"{name}: {type(exc).__name__}")
+    return {"src": src, "zh": "", "provider": "none", "error": "; ".join(errors)}
+
+
+async def _translate_many(texts: List[str], ai_chunk: int = 10) -> List[Dict[str, str]]:
+    """批量翻译：先用 AI 一次翻一批（质量最好、也最快），再用机器翻译兜底。
+
+    trans_cache 里已有的句子直接复用，所以同一句永远只花钱/花时间一次。
+    """
+    out: List[Optional[Dict[str, str]]] = [None] * len(texts)
+    todo: List[Any] = []
+    for i, t in enumerate(texts):
+        src = (t or "").strip()
+        if not src:
+            out[i] = {"src": t, "zh": "", "provider": "empty"}
+            continue
+        cached = _trans_cached(src)
+        if cached and cached.get("zh"):
+            out[i] = {"src": src, "zh": cached["zh"], "provider": cached["provider"], "cached": True}
+        else:
+            todo.append((i, src))
+
+    ai = _ai_cfg()
+    use_ai = ai["engine"] in ("auto", "ai", "vendor", "local") and bool(ai["base"] and ai["model"])
+    if use_ai and todo:
+        for start in range(0, len(todo), ai_chunk):
+            chunk = todo[start:start + ai_chunk]
+            try:
+                zhs = await _ai_batch_split([s for _, s in chunk])
+            except Exception as exc:
+                _MT_STATE["last_error"] = f"ai: {type(exc).__name__}: {str(exc)[:160]}"
+                continue  # 这一批交给机器翻译兜底，下一批照旧走 AI
+            for (i, src), zh in zip(chunk, zhs):
+                zh = (zh or "").strip()
+                if zh:
+                    _trans_store(src, zh, "ai")
+                    _MT_STATE["working"] = "ai"
+                    out[i] = {"src": src, "zh": zh, "provider": "ai", "cached": False}
+        todo = [(i, s) for i, s in todo if out[i] is None]
+
+    if todo:
+        sem = asyncio.Semaphore(6)
+
+        async def one(i: int, src: str):
+            async with sem:
+                return i, await _translate_one(src)
+
+        for i, got in await asyncio.gather(*[one(i, s) for i, s in todo]):
+            out[i] = got
+
+    return [x if x is not None else {"src": t, "zh": "", "provider": "none"} for x, t in zip(out, texts)]
+
+
+@app.post("/api/translate")
+async def translate_texts(payload: TranslatePayload):
+    texts = [t for t in (payload.texts or []) if (t or "").strip()][:60]
+    if not texts:
+        return {"items": [], "proxy": _resolve_proxy()["url"]}
+    items = await _translate_many([t[:800] for t in texts])
+    return {"items": items, "proxy": _resolve_proxy()["url"], "provider": _MT_STATE["working"],
+            "engine": _ai_cfg()["engine"]}
+
+
+@app.get("/api/translate/engines")
+async def translate_engines():
+    ai = _ai_cfg()
+    return {
+        "engine": ai["engine"],
+        "ai_base_url": ai["base"],
+        "ai_model": ai["model"],
+        "ai_configured": bool(ai["base"] and ai["model"]),
+        "last_error": _MT_STATE.get("last_error") or "",
+        "working": _MT_STATE["working"],
+        "proxy": _resolve_proxy()["url"],
+    }
+
+
+# 一套“专用翻译接口”的厂商预设（都是 OpenAI 兼容端点，填 Key 就能用）
+TRANSLATE_PRESETS = [
+    {"id": "siliconflow", "name": "硅基流动 SiliconFlow",
+     "base_url": "https://api.siliconflow.cn/v1", "default_model": "Qwen/Qwen2.5-7B-Instruct",
+     "models": ["Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen3-8B", "deepseek-ai/DeepSeek-V3"],
+     "note": "国内直连，注册送额度，最省事"},
+    {"id": "deepseek", "name": "DeepSeek 开放平台",
+     "base_url": "https://api.deepseek.com/v1", "default_model": "deepseek-chat",
+     "models": ["deepseek-chat"], "note": "便宜、翻译稳"},
+    {"id": "ark", "name": "火山方舟（豆包）",
+     "base_url": "https://ark.cn-beijing.volces.com/api/v3", "default_model": "doubao-seed-1-6-flash-250715",
+     "models": ["doubao-seed-1-6-flash-250715", "doubao-seed-1-6-250615"],
+     "note": "填你在方舟创建的推理接入点 ID 也可以"},
+    {"id": "dashscope", "name": "阿里通义千问",
+     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "default_model": "qwen-plus",
+     "models": ["qwen-plus", "qwen-flash", "qwen-turbo"], "note": "DashScope OpenAI 兼容模式"},
+    {"id": "zhipu", "name": "智谱 GLM",
+     "base_url": "https://open.bigmodel.cn/api/paas/v4", "default_model": "glm-4-flash",
+     "models": ["glm-4-flash", "glm-4-air"], "note": "glm-4-flash 有免费额度"},
+    {"id": "moonshot", "name": "Moonshot Kimi",
+     "base_url": "https://api.moonshot.cn/v1", "default_model": "moonshot-v1-8k",
+     "models": ["moonshot-v1-8k", "moonshot-v1-32k"], "note": ""},
+    {"id": "openai", "name": "OpenAI",
+     "base_url": "https://api.openai.com/v1", "default_model": "gpt-4o-mini",
+     "models": ["gpt-4o-mini", "gpt-4.1-mini"], "note": "需要能出国的网络"},
+    {"id": "custom", "name": "自定义（OpenAI 兼容）",
+     "base_url": "", "default_model": "", "models": [], "note": "任何 /v1/chat/completions 都能接"},
+]
+
+
+@app.get("/api/translate/presets")
+async def translate_presets():
+    """翻译接口面板用：厂商预设 + 本机 Ollama 模型列表。"""
+    ai = _ai_cfg()
+    local_models: List[str] = []
+    root = "http://127.0.0.1:11434"
+    try:
+        async with _http_client(timeout=4.0, use_proxy=False) as client:
+            resp = await client.get(root + "/api/tags")
+        for m in (resp.json().get("models") or []):
+            name = (m.get("name") or "").strip()
+            if name and ":" in name and not name.startswith("llamacpp:") and name not in local_models:
+                local_models.append(name)
+    except Exception:
+        pass
+    return {
+        "engine": ai["engine"],
+        "vendor": ai["vendor"],
+        "presets": TRANSLATE_PRESETS,
+        "local": {"root": root, "models": local_models, "online": bool(local_models)},
+        "current": {"base": ai["base"], "model": ai["model"], "key_set": bool(ai["key"])},
+    }
+
+
+@app.get("/api/ollama/models")
+async def ollama_models():
+    """看看本机 Ollama 有哪些模型，方便设置面板一键填。"""
+    base = _ai_cfg()["base"] or "http://127.0.0.1:11434/v1"
+    root = base.split("/v1")[0].rstrip("/")
+    try:
+        async with _http_client(timeout=6.0, use_proxy=False) as client:
+            resp = await client.get(root + "/api/tags")
+        data = resp.json()
+        names = []
+        for m in (data.get("models") or []):
+            name = (m.get("name") or "").strip()
+            if not name or name.startswith("llamacpp:") or ":" not in name:
+                continue
+            if name not in names:
+                names.append(name)
+        return {"ok": True, "root": root, "models": names}
+    except Exception as exc:
+        return {"ok": False, "root": root, "models": [],
+                "error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+class TranslateTestPayload(BaseModel):
+    text: str = "The quick brown fox jumps over the lazy dog."
+@app.post("/api/translate/test")
+async def translate_test(payload: TranslateTestPayload):
+    """设置面板里的“测一句”：优先走 AI，失败再走兜底链，把过程讲清楚。"""
+    text = (payload.text or "").strip()[:400]
+    cfg = _ai_cfg()
+    ai_ok, ai_err, ai_out = False, "", ""
+    if cfg["engine"] in ("vendor", "local", "auto", "ai") and cfg["base"] and cfg["model"]:
+        try:
+            got = await _mt_ai_batch([text])
+            ai_out = got[0] if got else ""
+            ai_ok = bool(ai_out)
+        except Exception as exc:
+            ai_err = f"{type(exc).__name__}: {str(exc)[:180]}"
+    backup = None
+    if not ai_ok:
+        backup = await _translate_one(text)
+    return {"text": text, "ai_ok": ai_ok, "ai_error": ai_err, "ai_text": ai_out,
+            "fallback": backup, "engine": cfg["engine"]}
+
+
+@app.post("/api/passage/translate")
+async def translate_passage(payload: PassageTranslatePayload):
+    """把某个篇目缺中文的句子补齐，写进 state 后返回 {idx: 中文}。"""
+    state = _load_state()
+    target = None
+    for p in state.get("customPassages") or []:
+        if p.get("id") == payload.pid:
+            target = p
+            break
+    if target is None:
+        raise HTTPException(status_code=404, detail="找不到这个篇目")
+
+    sentences = target.get("sentences") or []
+    want = payload.idxs if payload.idxs is not None else range(len(sentences))
+    result: Dict[str, str] = {}
+    providers: Dict[str, int] = {}
+    changed = False
+
+    pending: List[Any] = []
+    for i in want:
+        if i < 0 or i >= len(sentences):
+            continue
+        sent = sentences[i]
+        if sent.get("cn") and not payload.force:
+            result[str(i)] = sent["cn"]
+            continue
+        en = (sent.get("en") or "").strip()
+        if not en:
+            continue
+        pending.append((i, sent, en))
+
+    zhs: List[Dict[str, str]] = []
+    if pending:
+        zhs = await _translate_many([p[2] for p in pending])
+
+    for (i, sent, _en), got in zip(pending, zhs):
+        if got.get("zh"):
+            sent["cn"] = got["zh"]
+            result[str(i)] = got["zh"]
+            providers[got["provider"]] = providers.get(got["provider"], 0) + 1
+            changed = True
+
+    if changed:
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                """
+                INSERT INTO kv_store (key, value, updated_at)
+                VALUES ('app_state', ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (json.dumps(state, ensure_ascii=False), time.time()),
+            )
+            conn.commit()
+
+    return {"pid": payload.pid, "sentences": result, "providers": providers,
+            "proxy": _resolve_proxy()["url"], "changed": changed}
+
+
+@app.post("/api/rss/fetch")
+async def fetch_rss(req: FetchRSSRequest):
+    rss_url = (req.rss_url or "").strip()
+    parsed_url = urlparse(rss_url)
+    if parsed_url.scheme not in ("http", "https"):
+        raise HTTPException(status_code=400, detail="请输入合法的 http/https RSS 链接")
+
+    try:
+        async with _http_client(timeout=20.0, follow_redirects=True) as client:
+            resp = await client.get(rss_url)
+            resp.raise_for_status()
+            feed = feedparser.parse(resp.content)
+    except Exception as exc:
+        used = _resolve_proxy()
+        where = f"当前走代理 {used['url']}（{used['source']}）" if used["url"] else f"当前未走代理（{used['source']}）"
+        raise HTTPException(
+            status_code=502,
+            detail=f"拉取 RSS 失败：{type(exc).__name__}: {str(exc) or '连接超时或主机不可达'}。{where}。"
+            "若代理已开仍失败，多半是节点本身连不上（设置 → 网络代理 里点「测一下」能看到代理端口通不通）。",
+        ) from exc
+
+    episodes = []
+    for entry in (feed.entries or [])[: max(1, min(req.limit, 25))]:
+        audio_url = extract_audio_url(entry)
+        if not audio_url:
+            continue
+        raw_summary = BeautifulSoup(entry.get("summary") or "", "html.parser").get_text(" ", strip=True)
+        episodes.append(
+            {
+                "title": entry.get("title") or "Untitled Episode",
+                "published": entry.get("published") or "",
+                "duration": entry.get("itunes_duration") or "",
+                "summary": raw_summary[:320],
+                "audio_url": audio_url,
+                "episode_url": extract_webpage_link(entry) or "",
+            }
+        )
+
+    return {
+        "feed_title": feed.feed.get("title") if getattr(feed, "feed", None) else "Custom RSS",
+        "episodes": episodes,
+    }
+
+
+@app.post("/api/audio/transcribe")
+async def transcribe_cached_audio(req: TranscribeRequest):
+    filename = os.path.basename(urlparse(req.audio_url.strip()).path)
+    audio_path = AUDIO_DIR / filename
+    if not audio_path.exists():
+        raise HTTPException(status_code=404, detail="未在本地缓存中找到该原生音频文件，请先上传或导入音频")
+
+    try:
+        sentences = await run_in_threadpool(transcribe_audio_to_sentences, audio_path, req.model_size)
+    except RuntimeError as exc:  # missing package / model download failure
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"音频转文本失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+    if not sentences:
+        raise HTTPException(status_code=422, detail="未识别出有效英文语音内容")
+
+    return {"sentences": sentences, "count": len(sentences), "model_size": req.model_size}
+
+
+@app.post("/api/episodes/import")
+async def import_episode(req: ImportEpisodeRequest):
+    if not req.audio_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="无效的官方音频链接")
+
+    ep_hash = hashlib.md5(req.audio_url.encode("utf-8")).hexdigest()[:12]
+    local_filename = f"ep_{ep_hash}{_guess_ext(req.audio_url)}"
+    local_audio_path = AUDIO_DIR / local_filename
+
+    if not local_audio_path.exists():
+        await download_audio(req.audio_url, local_audio_path)
+
+    sentences: List[Dict[str, Any]] = []
+    transcript_source = "summary"
+    whisper_error = ""
+
+    if req.manual_transcript and req.manual_transcript.strip():
+        sentences = split_into_sentences(req.manual_transcript)
+        transcript_source = "manual"
+    elif req.use_whisper:
+        try:
+            sentences = await run_in_threadpool(
+                transcribe_audio_to_sentences, local_audio_path, req.model_size
+            )
+            if sentences:
+                transcript_source = f"whisper ({req.model_size})"
+        except Exception as exc:
+            whisper_error = f"{type(exc).__name__}: {exc}"
+            sentences = []
+
+    if not sentences and req.episode_url:
+        scraped = await try_scrape_transcript(req.episode_url)
+        if scraped:
+            sentences = split_into_sentences(scraped)[:45]
+            transcript_source = "official_webpage"
+
+    if not sentences:
+        fallback_text = (req.summary or "").strip() or f"{req.title}."
+        sentences = split_into_sentences(fallback_text)
+        transcript_source = "summary"
+
+    passage = {
+        "id": f"rss_{ep_hash}",
+        "title": req.title,
+        "subtitle": f"原生音频已缓存本地 · 文本库来源：{transcript_source}",
+        "category": req.category,
+        "difficulty": "原生音频",
+        "audioUrl": f"/audio/{local_filename}",
+        "sourceUrl": req.episode_url or req.audio_url,
+        "sentences": sentences,
+        "expressions": [],
+    }
+    if whisper_error:
+        passage["subtitle"] += f"（Whisper 未生效：{whisper_error[:120]}）"
+    return {"passage": passage, "transcript_source": transcript_source, "whisper_error": whisper_error}
+
+
+@app.post("/api/audio/upload")
+async def upload_audio(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "audio.mp3").suffix.lower()
+    if suffix not in (".mp3", ".wav", ".m4a", ".ogg", ".webm", ".aac"):
+        raise HTTPException(status_code=400, detail="仅支持 mp3/wav/m4a/ogg/webm/aac 音频文件")
+    safe_name = f"upload_{int(time.time())}_{hashlib.md5((file.filename or '').encode()).hexdigest()[:6]}{suffix}"
+    dest = AUDIO_DIR / safe_name
+
+    written = 0
+    try:
+        with open(dest, "wb") as f:
+            while True:
+                chunk = await file.read(1024 * 1024)  # 1MB per chunk, never the whole file in RAM
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"音频超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限",
+                    )
+                f.write(chunk)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"保存音频失败：{type(exc).__name__}: {exc}") from exc
+
+    if written == 0:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="上传的音频是空文件")
+
+    return {"audioUrl": f"/audio/{safe_name}", "filename": file.filename, "bytes": written}
+
+
+@app.get("/audio/{filename}")
+async def serve_audio(filename: str):
+    safe_name = os.path.basename(filename)
+    path = AUDIO_DIR / safe_name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    return FileResponse(path)
+
+
+@app.delete("/api/audio/{filename}")
+async def delete_audio(filename: str):
+    safe_name = os.path.basename(filename)
+    path = AUDIO_DIR / safe_name
+    if path.exists():
+        path.unlink(missing_ok=True)
+        return {"ok": True, "deleted": safe_name}
+    return {"ok": False, "deleted": None}
+
+
+@app.get("/api/state")
+async def get_state():
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT value, updated_at FROM kv_store WHERE key = 'app_state'").fetchone()
+    if not row:
+        return {"state": None, "updated_at": None}
+    return {"state": json.loads(row[0]), "updated_at": row[1]}
+
+
+@app.post("/api/state")
+async def save_state(payload: StatePayload, force: bool = False):
+    incoming = payload.state or {}
+    incoming_passages = incoming.get("customPassages") or []
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT value FROM kv_store WHERE key = 'app_state'").fetchone()
+        old_state: Dict[str, Any] = {}
+        if row:
+            try:
+                old_state = json.loads(row[0])
+            except Exception:
+                old_state = {}
+        if not force and not incoming_passages and row:
+            old_passages = old_state.get("customPassages") or []
+            # 空库覆盖有库 = 十有八九是另一个（没数据的）浏览器把库冲了，直接拒绝
+            if old_passages:
+                return {
+                    "ok": False,
+                    "guarded": True,
+                    "detail": f"服务端已有 {len(old_passages)} 个篇目，拒绝用空状态覆盖；确实要清空请带 ?force=1",
+                }
+        # 译文兜底：浏览器手里可能还是没翻译的旧副本，别让它把服务端刚翻好的中文擦掉
+        old_cn: Dict[str, Dict[str, str]] = {}
+        for p in old_state.get("customPassages") or []:
+            mp = {}
+            for i, sent in enumerate(p.get("sentences") or []):
+                if sent.get("cn"):
+                    mp[str(i)] = sent["cn"]
+            if mp:
+                old_cn[str(p.get("id"))] = mp
+        if old_cn:
+            for p in incoming_passages:
+                mp = old_cn.get(str(p.get("id"))) or {}
+                if not mp:
+                    continue
+                for i, sent in enumerate(p.get("sentences") or []):
+                    if not sent.get("cn") and str(i) in mp:
+                        sent["cn"] = mp[str(i)]
+        conn.execute(
+            """
+            INSERT INTO kv_store (key, value, updated_at)
+            VALUES ('app_state', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (json.dumps(payload.state, ensure_ascii=False), time.time()),
+        )
+        conn.commit()
+    return {"ok": True, "updated_at": time.time()}

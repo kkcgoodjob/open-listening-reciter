@@ -1,0 +1,151 @@
+# Open Listening Reciter
+
+电脑端优先的本地英语精听与背诵工作台，面向 IELTS 备考中的听写、逐句精听、影子跟读、词汇复习和长时间自主练习。
+
+当前应用版本：`2.6.3`
+
+首个开源发布：`v0.1.0`
+
+> 本项目是独立开源软件，与 IELTS、British Council、IDP、Cambridge University Press & Assessment 及其关联机构没有隶属、授权或背书关系。详见 [`docs/TRADEMARKS.md`](docs/TRADEMARKS.md)。
+
+## 为什么是本地版
+
+Open Listening Reciter 不要求账号、运营后台或云端服务：
+
+- FastAPI 只监听 `127.0.0.1`，浏览器界面也由本机启动。
+- 学习记录保存在本机 SQLite 数据库。
+- 音频、Whisper 模型、词典缓存和翻译缓存都在本地。
+- 关闭程序后不会向项目服务器上传学习数据；项目本身不运行远端用户服务器。
+- AI 翻译和词典功能只有在用户主动配置或使用时才访问相应第三方服务。
+
+这适合个人电脑上的离线精听、背诵和隐私敏感场景。若未来增加账号、跨设备同步、教师管理或订阅，再单独引入云端服务。
+
+## 下载与运行
+
+请从 GitHub Releases 下载：
+
+- `OpenListeningReciter-portable-v0.1.0.zip`：轻量便携版，首次使用可选安装本地 Whisper。
+- `OpenListeningReciter-offline-v0.1.0.zip`：大包离线版，内含基于 CPU 的 `faster-whisper-base.en` 模型和转写依赖，解压后可直接离线转写。
+
+Windows 使用步骤：
+
+1. 解压整个 ZIP，不要只把 EXE 拖出来。
+2. 双击 `IELTSRecite.exe`。
+3. 程序启动本地服务后会自动打开浏览器。
+4. 首次启动会生成空的 `data/`，不包含作者或其他用户的学习记录、音频或密钥。
+5. 退出时关闭程序窗口；数据位于 EXE 同级的 `data/`。
+
+发布包使用 SHA-256 校验。下载后可在 PowerShell 中运行：
+
+```powershell
+Get-FileHash .\OpenListeningReciter-offline-v0.1.0.zip -Algorithm SHA256
+```
+
+## 核心能力
+
+- RSS、本地音频上传和 21 个英语播客素材源。
+- 本地 Whisper 转写、逐句时间戳和可选离线模型。
+- 听写批改、逐句精听、整段阅读、句子翻译和段落翻译。
+- Blur 模糊、四级挖空、全盲背诵和影子跟读录音。
+- 难句本、Anki 导出、艾宾浩斯复习和 SM-2 词汇复习。
+- 本地词典缓存、词频分档、生词本和语料内出现次数。
+- MyMemory、本地 Ollama、OpenAI-compatible 厂商翻译接入。
+- 本地持久化、备份导入导出、网络代理识别和数据目录迁移。
+- Tailwind 与 Lucide 静态资源已本地化，不依赖页面 CDN。
+
+## 当前边界
+
+`v0.1.0` 首先是可用的电脑端精听与背诵工具，不等同于完整 IELTS 模拟考试系统。尚未包含：
+
+- Listening / Reading 标准 40 题答题卡与整套模考计时；
+- Writing Task 1 / 2 的四项评分与教师反馈流程；
+- Speaking 发音、流利度、词汇和语法四项自动评估；
+- 账号、多设备云同步、运营后台、订阅和客服系统。
+
+这些能力适合在后续版本按独立模块逐步加入。
+
+## 从源码启动
+
+环境要求：Python 3.10-3.13，Windows 推荐使用 Python 3.12。
+
+Windows：
+
+```bat
+start.bat
+```
+
+macOS / Linux：
+
+```bash
+bash start.sh
+```
+
+手动启动：
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+可选本地转写依赖：
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-whisper.txt
+```
+
+## 测试
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pytest -q
+```
+
+CI 在 Windows 上执行后端 API 冒烟测试与 Python 编译检查。
+
+## 构建 Windows 便携包
+
+```bat
+build_app.bat
+```
+
+产物位于 `dist\IELTSRecite\`。PyInstaller 配置保存在 `IELTSRecite.spec`，可复现本地浏览器式桌面启动、内置 pip 和可选组件目录。
+
+离线转写依赖可用 `make_wheels.bat` 生成，但 `wheels/` 与模型缓存不进入 Git 仓库。
+
+## 数据、隐私与备份
+
+- 默认数据目录：程序同级的 `data/`。
+- 主数据库：`data/recite.db`。
+- 音频缓存：`data/audio/`。
+- 模型缓存：`data/models/`。
+- 可用环境变量 `IELTS_DATA_DIR` 指定其他数据目录。
+- 页面内的导出备份适合迁移个人学习记录。
+
+公开仓库和 Release 资产不得包含 `recite.db`、个人音频、API Key、日志、模型缓存或诊断包。提交前请阅读 [`SECURITY.md`](SECURITY.md) 与 [`docs/CONTENT_POLICY.md`](docs/CONTENT_POLICY.md)。
+
+## 贡献
+
+欢迎提交问题、文档修正、测试、可复现 bug 修复和明确授权的原创练习素材。开始前请阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。
+
+## 许可证
+
+- 应用源代码：Apache License 2.0。
+- 本仓库原创文档：CC BY 4.0。
+- 第三方依赖、模型、名称和素材：遵循各自的许可证或权利声明。
+- 未经明确授权的 IELTS 官方题目、音频、PDF、书籍和商标素材不随本项目分发。
+
+完整说明见 [`LICENSE`](LICENSE)、[`NOTICE`](NOTICE) 和 [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md)。
+
+## 目录结构
+
+```text
+backend/                 FastAPI API、本地数据、RSS、转写和翻译
+static/                  浏览器界面与本地化前端资源
+tests/                   API 与首次启动冒烟测试
+docs/                    发布、商标、内容和第三方说明
+.github/workflows/       Windows CI
+desktop_launcher.py      PyInstaller 桌面启动入口
+IELTSRecite.spec         Windows 构建配置
+requirements*.txt        运行、转写和测试依赖
+```

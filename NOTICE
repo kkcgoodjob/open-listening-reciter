@@ -1,0 +1,21 @@
+Open Listening Reciter
+Copyright 2026 kkcgoodjob
+
+The application source code is licensed under the Apache License, Version 2.0.
+
+Original project documentation written for this repository is licensed under
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+This repository does not grant rights to:
+- IELTS, British Council, IDP, Cambridge University Press & Assessment, or
+  other third-party trademarks, logos, question banks, audio, PDFs, or books;
+- imported user audio, learning records, API keys, model caches, or logs;
+- third-party dependencies, which remain under their respective licenses.
+
+"IELTS" and related marks belong to their respective owners. This project is
+an independent learning tool and is not affiliated with or endorsed by the
+IELTS test owners.
+
+The legacy executable name "IELTSRecite" is retained for compatibility with
+the 2.6.3 release artifacts. It does not imply affiliation or endorsement.

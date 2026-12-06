@@ -1,0 +1,11 @@
+# 可选依赖：本地语音识别（AI 转文本 / 自动时间轴）
+# 不装也能正常使用听写、挖空、模糊跟读、艾宾浩斯等全部功能。
+# 安装：.venv\Scripts\python.exe -m pip install -r requirements-whisper.txt
+faster-whisper>=1.0.3
+
+# 必须锁死 PyAV < 19：
+# faster-whisper 打开音频时调用 av.open(..., metadata_errors="ignore")，
+# 而 PyAV 19 把这个参数删了，装成 19.x 会直接报
+#   TypeError: open() got an unexpected keyword argument 'metadata_errors'
+# 实测 18.1.1 正常（解码 + 转写链路已验证）。
+av>=11,<19
