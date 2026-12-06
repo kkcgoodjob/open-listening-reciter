@@ -101,6 +101,11 @@
           <span class="hidden sm:inline">错词本</span>
           <span id="mistakeCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-rose-600 text-white font-bold">0</span>
         </button>
+        <button id="btnOpenVocab" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 text-xs sm:text-sm font-semibold transition" title="生词本：认识 / 模糊 / 不认识三色">
+          <i data-lucide="library" class="w-3.5 h-3.5"></i>
+          生词本
+          <span id="vocabBadge" class="hidden ml-0.5 px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">0</span>
+        </button>
         <button id="btnOpenReport" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-900 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
           <span class="hidden sm:inline">自检报告</span>
@@ -681,6 +686,35 @@
           <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 生词本 Modal -->
+  <div id="vocabModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="library" class="w-4 h-4 text-teal-600"></i>
+            生词本
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">三色状态来自你自己的判断：不认识 / 模糊 / 认识。评一次就按间隔重复排下一次。</p>
+        </div>
+        <button id="btnCloseVocab" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-5 pt-3 flex flex-wrap items-center gap-2">
+        <div id="vocabFilters" class="inline-flex rounded-xl border border-slate-200 overflow-hidden text-[11px] font-semibold">
+          <button data-vf="all" class="px-2.5 py-1.5 bg-teal-600 text-white">全部</button>
+          <button data-vf="new" class="px-2.5 py-1.5 bg-white text-slate-600 border-l border-slate-200">不认识</button>
+          <button data-vf="fuzzy" class="px-2.5 py-1.5 bg-white text-slate-600 border-l border-slate-200">模糊</button>
+          <button data-vf="known" class="px-2.5 py-1.5 bg-white text-slate-600 border-l border-slate-200">认识</button>
+        </div>
+        <span id="vocabStats" class="text-[11px] text-slate-500"></span>
+        <span id="vocabMsg" class="text-[11px] text-slate-400"></span>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-2">
+        <div id="vocabList"></div>
       </div>
     </div>
   </div>
@@ -2345,6 +2379,102 @@
         </div>`;
       }).join('');
       if (window.lucide) lucide.createIcons();
+    }
+
+    // ---------- 生词本（三色 + 间隔重复） ----------
+    let vocabItems = [];
+    let vocabFilter = 'all';
+
+    function vocabStateOf(item) {
+      if (item.last_grade === 2) return 'known';
+      if (item.last_grade === 1) return 'fuzzy';
+      if (item.last_grade === 0) return 'new';
+      return 'unrated';
+    }
+
+    async function loadVocab() {
+      const list = document.getElementById('vocabList');
+      if (!(ENABLE_BACKEND_API && backendOnline)) {
+        if (list) list.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">生词本存在本地后端里，离线时看不了</div>';
+        return;
+      }
+      try {
+        const res = await fetch('/api/vocab');
+        const data = await res.json();
+        vocabItems = data.items || [];
+        renderVocab();
+        refreshVocabBadge(data.due || 0);
+      } catch (err) {
+        if (list) list.innerHTML = '<div class="text-xs text-rose-500 py-6 text-center">读取失败：确认本地后端在线</div>';
+      }
+    }
+
+    function refreshVocabBadge(dueCount) {
+      const badge = document.getElementById('vocabBadge');
+      if (!badge) return;
+      if (typeof dueCount === 'number') {
+        badge.textContent = dueCount > 99 ? '99+' : String(dueCount);
+        badge.classList.toggle('hidden', dueCount <= 0);
+        return;
+      }
+      if (!(ENABLE_BACKEND_API && backendOnline)) return;
+      fetch('/api/vocab').then(r => r.json()).then(d => {
+        const n = d.due || 0;
+        badge.textContent = n > 99 ? '99+' : String(n);
+        badge.classList.toggle('hidden', n <= 0);
+      }).catch(() => {});
+    }
+
+    function renderVocab() {
+      const list = document.getElementById('vocabList');
+      const stats = document.getElementById('vocabStats');
+      if (!list) return;
+      const counts = { known: 0, fuzzy: 0, new: 0, unrated: 0 };
+      vocabItems.forEach(i => { counts[vocabStateOf(i)] += 1; });
+      if (stats) {
+        stats.textContent = `认识 ${counts.known} · 模糊 ${counts.fuzzy} · 不认识 ${counts.new} · 待评 ${counts.unrated}`;
+      }
+      const shown = vocabItems.filter(i => {
+        if (vocabFilter === 'all') return true;
+        const st = vocabStateOf(i);
+        if (vocabFilter === 'new') return st === 'new' || st === 'unrated';
+        return st === vocabFilter;
+      });
+      if (!shown.length) {
+        list.innerHTML = `<div class="text-center py-10 text-xs text-slate-400">${vocabItems.length ? '这个状态下还没有词' : '生词本还是空的：在错词本里点「加入词汇工作台」，或在精读里查词后加入'}</div>`;
+        return;
+      }
+      const dot = { known: 'bg-emerald-500', fuzzy: 'bg-amber-400', new: 'bg-rose-500', unrated: 'bg-slate-300' };
+      const label = { known: '认识', fuzzy: '模糊', new: '不认识', unrated: '待评' };
+      const btnCls = (active, tone) => active
+        ? `px-2 py-0.5 rounded-lg text-[11px] font-bold ${tone}`
+        : 'px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-500 hover:bg-slate-50';
+      list.innerHTML = shown.map(i => {
+        const st = vocabStateOf(i);
+        const due = i.due_now ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold">到期</span>' : '';
+        return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full ${dot[st]}"></span>
+              <span class="text-sm font-semibold text-slate-900">${escapeHtml(i.word)}</span>
+              ${i.phonetic ? `<span class="text-[11px] text-slate-500">${escapeHtml(i.phonetic)}</span>` : ''}
+              ${i.band ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">${escapeHtml(i.band)}</span>` : ''}
+              ${due}
+              <span class="text-[10px] text-slate-400">${label[st]}</span>
+            </div>
+            <div class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(i.meaning || '（还没有释义）')}</div>
+            ${i.source_text ? `<div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(i.source_text)}</div>` : ''}
+          </div>
+          <div class="shrink-0 flex flex-col items-end gap-1">
+            <div class="flex items-center gap-1">
+              <button data-vgrade="0" data-word="${escapeHtml(i.word)}" class="${btnCls(i.last_grade === 0, 'text-rose-700 bg-rose-100')}">不认识</button>
+              <button data-vgrade="1" data-word="${escapeHtml(i.word)}" class="${btnCls(i.last_grade === 1, 'text-amber-700 bg-amber-100')}">模糊</button>
+              <button data-vgrade="2" data-word="${escapeHtml(i.word)}" class="${btnCls(i.last_grade === 2, 'text-emerald-700 bg-emerald-100')}">认识</button>
+            </div>
+            <button data-vdel="${escapeHtml(i.word)}" class="text-[10px] text-slate-400 hover:text-rose-600">移出生词本</button>
+          </div>
+        </div>`;
+      }).join('');
     }
 
     // ---------- 录音留存（默认临时，可开启自动保存） ----------
@@ -7798,6 +7928,66 @@
       document.getElementById('btnCloseHardModal').addEventListener('click', () => document.getElementById('hardSentencesModal').classList.add('hidden'));
       document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
 
+      // 生词本：三色状态（不认识 / 模糊 / 认识）+ 间隔重复评分
+      document.getElementById('btnOpenVocab').addEventListener('click', async () => {
+        document.getElementById('vocabModal').classList.remove('hidden');
+        await loadVocab();
+      });
+      document.getElementById('btnCloseVocab').addEventListener('click', () => document.getElementById('vocabModal').classList.add('hidden'));
+      document.getElementById('vocabFilters').addEventListener('click', e => {
+        const btn = e.target.closest('[data-vf]');
+        if (!btn) return;
+        vocabFilter = btn.dataset.vf;
+        document.querySelectorAll('#vocabFilters [data-vf]').forEach(b => {
+          const on = b === btn;
+          b.className = on
+            ? 'px-2.5 py-1.5 bg-teal-600 text-white' + (b.dataset.vf === 'all' ? '' : ' border-l border-teal-600')
+            : 'px-2.5 py-1.5 bg-white text-slate-600' + (b.dataset.vf === 'all' ? '' : ' border-l border-slate-200');
+        });
+        renderVocab();
+      });
+      document.getElementById('vocabList').addEventListener('click', async e => {
+        const gradeBtn = e.target.closest('[data-vgrade]');
+        if (gradeBtn) {
+          const word = gradeBtn.dataset.word;
+          gradeBtn.disabled = true;
+          try {
+            const res = await fetch('/api/vocab/review', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ word, grade: parseInt(gradeBtn.dataset.vgrade, 10) })
+            });
+            if (!res.ok) throw new Error('review failed');
+            const data = await res.json();
+            const item = vocabItems.find(i => i.word === word);
+            if (item) {
+              item.last_grade = parseInt(gradeBtn.dataset.vgrade, 10);
+              item.due = data.due;
+              item.interval = data.interval_days;
+              item.reps = data.reps;
+              item.due_now = false;
+            }
+            document.getElementById('vocabMsg').textContent = `${word}：下次约 ${data.in_minutes} 分钟后（间隔 ${data.interval_days} 天）`;
+            renderVocab();
+            refreshVocabBadge();
+          } catch (err) {
+            document.getElementById('vocabMsg').textContent = '评分失败：确认本地后端在线';
+          } finally {
+            gradeBtn.disabled = false;
+          }
+          return;
+        }
+        const delBtn = e.target.closest('[data-vdel]');
+        if (delBtn) {
+          try {
+            await fetch('/api/vocab/' + encodeURIComponent(delBtn.dataset.vdel), { method: 'DELETE' });
+            vocabItems = vocabItems.filter(i => i.word !== delBtn.dataset.vdel);
+            renderVocab();
+            refreshVocabBadge();
+          } catch (err) {}
+        }
+      });
+
       // 错词本
       document.getElementById('btnOpenMistakes').addEventListener('click', () => {
         renderMistakesModal();
@@ -7849,6 +8039,7 @@
             });
             const data = await res.json();
             btn.textContent = data.added ? '已加入' : '已在生词本';
+            refreshVocabBadge();
           } else {
             btn.textContent = '需本地后端';
           }
@@ -8096,6 +8287,7 @@
     bindPhoneme();
     bindHints();
     paintAutoGapButton();
+    refreshVocabBadge();
     bindLearning();
     bindCachePanel();
     renderSavedLinks();

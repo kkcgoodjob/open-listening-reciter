@@ -28,6 +28,7 @@
 | 复述提示脚手架 | `static/index.html` | `hintContent` / `renderHintPanel` / `skeletonOf` / `bindHints`（`state.hintLevel` / `state.hintUse`） | 在用 |
 | 自动留白 | `static/index.html` | `scheduleAutoGap` / `cancelAutoGap` / `paintAutoGapButton`（`state.autoGap`，`AUTO_GAP_STEPS`） | 在用 |
 | 多 take 回听 | `static/index.html` | `pushTake` / `renderTakes` / `markTakeScore`（`sessionRecordings[key].takes`） | 在用 |
+| 生词本三色 | `static/index.html` | `loadVocab` / `renderVocab` / `vocabStateOf` / `refreshVocabBadge`（徽标 `#vocabBadge`，评分走 `POST /api/vocab/review`） | 在用 |
 | 脱稿率 | `static/report.js` | `buildReport` 的 `stats.hintFree` / `hintFreeRate`、`toMarkdown` 的「提示」列 | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。

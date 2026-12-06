@@ -1344,3 +1344,39 @@ test('多 take：同一句保留最近几次录音，能点着回听', async () 
     page.close();
   }
 });
+
+test('生词本：三色状态、筛选、评分后写入下次复习时间', async () => {
+  const items = [
+    { word: 'reluctant', phonetic: '/rɪˈlʌktənt/', meaning: '不情愿的', band: '中频', last_grade: 0, due_now: true, due: 0, interval: 0.5, reps: 1, source_text: 'were reluctant to admit' },
+    { word: 'funding', phonetic: '', meaning: '资金', band: '高频', last_grade: 1, due_now: false, due: 1, interval: 1, reps: 2, source_text: '' },
+    { word: 'restore', phonetic: '', meaning: '恢复', band: '中频', last_grade: 2, due_now: false, due: 2, interval: 3, reps: 3, source_text: '' }
+  ];
+  const page = await mountPage({
+    routes: {
+      '/api/vocab': () => ({ ok: true, status: 200, json: async () => ({ total: 3, due: 1, items }) }),
+      '/api/vocab/review': () => ({ ok: true, status: 200, json: async () => ({ word: 'reluctant', interval_days: 1, due: Date.now() + 86400000, in_minutes: 1440, reps: 2, lapses: 1, ease: 2.1 }) })
+    }
+  });
+  try {
+    page.click('#btnOpenVocab');
+    await page.settle(6);
+    assert.equal(page.isHidden('#vocabModal'), false);
+    assert.match(page.text('#vocabStats'), /认识 1 · 模糊 1 · 不认识 1/);
+    assert.ok(page.text('#vocabList').includes('reluctant'));
+    // 筛选「认识」只剩 restore
+    page.eval("document.querySelector('#vocabFilters [data-vf=\"known\"]').click()");
+    assert.ok(page.text('#vocabList').includes('restore'));
+    assert.ok(!page.text('#vocabList').includes('reluctant'));
+    // 回到全部，给 reluctant 评「认识」，提示下次时间
+    page.eval("document.querySelector('#vocabFilters [data-vf=\"all\"]').click()");
+    page.eval("document.querySelector('#vocabList [data-vgrade=\"2\"][data-word=\"reluctant\"]').click()");
+    await page.settle(6);
+    assert.match(page.text('#vocabMsg'), /下次约/);
+    const item = page.eval("vocabItems.find(i => i.word === 'reluctant')");
+    assert.equal(item.last_grade, 2);
+    assert.equal(item.due_now, false);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
