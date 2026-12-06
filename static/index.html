@@ -330,6 +330,8 @@
                 <button id="btnSetA" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设 A 点</button>
                 <button id="btnSetB" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-medium">设 B 点</button>
                 <button id="btnClearAB" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-rose-50 text-slate-500">清除区间</button>
+                <button id="btnExportClip" class="px-2 py-1 rounded-md bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 font-medium" title="把当前这句切成 wav 下载">导出本句</button>
+                <button id="btnExportAllClips" class="px-2 py-1 rounded-md bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 font-medium" title="逐句切成 wav，句间留 0.3 秒">导出整篇</button>
               </div>
             </div>
           </div>
@@ -337,7 +339,9 @@
       </div>
 
       <!-- 4-Step Mode Tabs -->
-      <div class="bg-white rounded-2xl border border-slate-200 p-1.5 shadow-sm grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+      <div class="flex items-center gap-1.5">
+        <button id="btnPrevStep" class="shrink-0 px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-500 hover:bg-slate-50" title="回到上一步">←</button>
+        <div class="flex-1 bg-white rounded-2xl border border-slate-200 p-1.5 shadow-sm grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         <button data-step="1" class="step-tab tab-active flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition">
           <span>1. 精听听写</span>
         </button>
@@ -350,6 +354,8 @@
         <button data-step="4" class="step-tab flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
           <span>4. 原速与录音</span>
         </button>
+        </div>
+        <button id="btnNextStep" class="shrink-0 px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100" title="推进到下一步">下一步 →</button>
       </div>
 
       <!-- Sentence Navigator -->
@@ -368,6 +374,10 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btnFlashcards" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-amber-50 hover:text-amber-700 transition" title="用错词做语境闪卡">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+            <span>闪卡</span>
+          </button>
           <button id="btnBookmarks" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-amber-50 hover:text-amber-700 transition" title="书签与句子状态">
             <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
             <span>书签</span>
@@ -636,6 +646,30 @@
           <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 语境化闪卡 Modal -->
+  <div id="flashcardModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="layers" class="w-4 h-4 text-amber-600"></i>语境闪卡
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">正面是词，点卡片翻到原句；「跳过去听」直接播那一句</p>
+        </div>
+        <button id="btnCloseFlashcard" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="flashCard" class="px-5 py-4 min-h-[180px] cursor-pointer select-none"></div>
+      <div class="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="btnFlashPrev" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">←</button>
+          <span id="flashProgress" class="text-[11px] text-slate-500">0 / 0</span>
+          <button id="btnFlashNext" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">→</button>
+        </div>
+        <button id="btnFlashKnow" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">记住了，下一张</button>
       </div>
     </div>
   </div>
@@ -1163,6 +1197,7 @@
       activeId: null,
       activeCategory: 'all',
       activeStep: 1,
+      stepByPassage: {},             // { pid: step } 每篇上次停在那一步
       sentenceIdx: 0,
       mastered: {},
       hardSentences: [], // [{ key: "pid::idx", pid, idx, title, en, cn }]
@@ -1230,6 +1265,7 @@
         reviews: state.reviews,
         archived: state.archived || {},
         sentenceReviews: state.sentenceReviews || {},
+        stepByPassage: state.stepByPassage || {},
         recRetention: state.recRetention || 'keep',
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
@@ -2043,6 +2079,8 @@
         rec.count++;
         rec[kind] = (rec[kind] || 0) + 1;
         rec.lastAt = Date.now();
+        rec.pid = p.id;    // 记住最近一次出错的那句，闪卡能跳回语境
+        rec.idx = idx;
         state.mistakes[word] = rec;
         added.push(word);
       });
@@ -3169,6 +3207,258 @@
       });
     }
 
+    // ---------- 素材难度分级（A10，纯启发式，界面标"估算"） ----------
+    function passageDifficulty(p) {
+      const sents = (p && p.sentences) || [];
+      const words = sents.map(x => x.en || '').join(' ').toLowerCase().match(/[a-z']+/g) || [];
+      if (!words.length) return { score: 0, band: '—', avgSentenceWords: 0, avgWordLen: 0, longRatio: 0, uniqueRatio: 0 };
+      const uniq = new Set(words);
+      const lens = words.map(w => w.replace(/'/g, '').length);
+      const avgWordLen = lens.reduce((a, b) => a + b, 0) / lens.length;
+      const longRatio = lens.filter(n => n >= 8).length / lens.length;
+      const avgSentenceWords = words.length / Math.max(1, sents.length);
+      const uniqueRatio = uniq.size / words.length;
+      // 句子越长、词越长、长词越多，越接近 C1；唯一词比例高说明信息密度大
+      const raw = avgSentenceWords * 1.7 + avgWordLen * 5.5 + longRatio * 32 + (1 - uniqueRatio) * 18 + uniqueRatio * 8;
+      const score = Math.max(0, Math.min(100, Math.round(raw)));
+      const band = score < 32 ? 'A2' : score < 46 ? 'B1' : score < 62 ? 'B2' : 'C1';
+      return { score, band, avgSentenceWords, avgWordLen, longRatio, uniqueRatio };
+    }
+
+    function difficultyTone(band) {
+      return band === 'A2' ? 'bg-emerald-100 text-emerald-700'
+        : band === 'B1' ? 'bg-sky-100 text-sky-700'
+        : band === 'B2' ? 'bg-amber-100 text-amber-700'
+        : band === 'C1' ? 'bg-rose-100 text-rose-700'
+        : 'bg-slate-100 text-slate-500';
+    }
+
+    // ---------- 句子片段导出（A9，前端切 wav，不依赖 ffmpeg） ----------
+    function floatToWavBlob(channel, sampleRate) {
+      const n = channel.length;
+      const buffer = new ArrayBuffer(44 + n * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + n * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);          // PCM
+      view.setUint16(22, 1, true);          // 单声道
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, n * 2, true);
+      let off = 44;
+      for (let i = 0; i < n; i++) {
+        const v = Math.max(-1, Math.min(1, channel[i]));
+        view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+        off += 2;
+      }
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    function concatSegments(buffer, ranges, gapSec) {
+      const rate = buffer.sampleRate;
+      const gap = Math.floor((gapSec || 0) * rate);
+      const parts = ranges.map(r => {
+        const from = Math.max(0, Math.floor(r.start * rate));
+        const to = Math.min(buffer.length, Math.floor(r.end * rate));
+        return { from, to: Math.max(from, to) };
+      });
+      const total = parts.reduce((a, p) => a + (p.to - p.from), 0) + gap * Math.max(0, parts.length - 1);
+      const out = new Float32Array(total);
+      let cursor = 0;
+      const src = buffer.getChannelData(0);
+      parts.forEach((p, i) => {
+        out.set(src.subarray(p.from, p.to), cursor);
+        cursor += p.to - p.from;
+        if (i < parts.length - 1) cursor += gap;
+      });
+      return { channel: out, sampleRate: rate };
+    }
+
+    function downloadBlob(blob, filename) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+
+    function clipRangesFor(p, onlyIdx) {
+      const list = [];
+      const idxs = onlyIdx === null || onlyIdx === undefined ? p.sentences.map((_, i) => i) : [onlyIdx];
+      idxs.forEach(i => {
+        const ts = getSentenceTimestamp(p, i);
+        if (ts.start === null || ts.end === null || ts.end <= ts.start) return;
+        list.push({ idx: i, start: ts.start, end: ts.end });
+      });
+      return list;
+    }
+
+    async function exportClips(onlyIdx) {
+      const p = getActivePassage();
+      if (!p) return;
+      const src = sessionAudioUrls[p.id] || p.audioUrl;
+      if (!src) { showToast('当前篇目还没挂音频，先拉取或挂载本地 MP3'); return; }
+      const ranges = clipRangesFor(p, onlyIdx);
+      if (!ranges.length) { showToast('这些句子还没有时间轴：先跑一次「原生音频转文本」或手动打点'); return; }
+      try {
+        showToast('正在解码音频…');
+        const res = await fetch(src);
+        const raw = await res.arrayBuffer();
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const buffer = await ctx.decodeAudioData(raw);
+        if (ctx.close) ctx.close();
+        const isSingle = onlyIdx !== null && onlyIdx !== undefined;
+        const merged = concatSegments(buffer, ranges, isSingle ? 0 : 0.3);
+        const blob = floatToWavBlob(merged.channel, merged.sampleRate);
+        const safe = (p.title || 'clip').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+        const name = isSingle ? `${safe}_第${onlyIdx + 1}句.wav` : `${safe}_逐句合集.wav`;
+        downloadBlob(blob, name);
+        showToast(`已导出 ${name}（${ranges.length} 句，${(merged.channel.length / merged.sampleRate).toFixed(1)} 秒）`);
+      } catch (err) {
+        showToast('导出失败：' + (err && err.message ? err.message : '音频解码不了'));
+      }
+    }
+
+    // ---------- 语境化闪卡（D3：正面词 / 背面原句 + 音频跳转） ----------
+    let flashDeck = [];
+    let flashIdx = 0;
+    let flashFlipped = false;
+
+    function contextForWord(word, rec) {
+      if (rec && rec.pid) {
+        const p = getAllPassages().find(x => x.id === rec.pid);
+        if (p && p.sentences[rec.idx]) return { pid: p.id, idx: rec.idx, sentence: p.sentences[rec.idx], title: p.title };
+      }
+      const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+      for (const p of getAllPassages()) {
+        const idx = (p.sentences || []).findIndex(x => re.test(x.en || ''));
+        if (idx >= 0) return { pid: p.id, idx, sentence: p.sentences[idx], title: p.title };
+      }
+      return null;
+    }
+
+    function buildFlashDeck() {
+      const m = state.mistakes || {};
+      return Object.keys(m)
+        .map(w => ({ word: w, rec: m[w] || {}, ctx: contextForWord(w, m[w]) }))
+        .sort((a, b) => (b.rec.count || 0) - (a.rec.count || 0));
+    }
+
+    function highlightWord(sentence, word) {
+      const re = new RegExp('(' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i');
+      return escapeHtml(sentence || '').replace(re, '<mark class="bg-amber-100 text-amber-900 px-0.5 rounded">$1</mark>');
+    }
+
+    function renderFlashcard() {
+      const box = document.getElementById('flashCard');
+      if (!box) return;
+      if (!flashDeck.length) {
+        box.innerHTML = `<div class="text-center py-10 text-xs text-slate-400">还没有卡片。做完一次听写批改，写错/写漏的词会自动进这里。</div>`;
+        document.getElementById('flashProgress').textContent = '0 / 0';
+        return;
+      }
+      const card = flashDeck[flashIdx];
+      document.getElementById('flashProgress').textContent = `${flashIdx + 1} / ${flashDeck.length}`;
+      if (!flashFlipped) {
+        box.innerHTML = `
+          <div class="text-center py-8">
+            <div class="text-2xl font-bold text-slate-900">${escapeHtml(card.word)}</div>
+            <div class="text-[11px] text-slate-400 mt-2">错 ${card.rec.count || 0} 次 · 点卡片看原句</div>
+          </div>`;
+      } else {
+        const ctx = card.ctx;
+        box.innerHTML = `
+          <div class="py-4 space-y-2.5">
+            <div class="text-xl font-bold text-slate-900">${escapeHtml(card.word)}</div>
+            <div class="text-sm text-slate-700 leading-relaxed">${ctx ? highlightWord(ctx.sentence.en, card.word) : '（这一篇里没找到原句）'}</div>
+            ${ctx && ctx.sentence.cn ? `<div class="text-xs text-slate-500">${escapeHtml(ctx.sentence.cn)}</div>` : ''}
+            ${ctx ? `<button id="btnFlashJump" class="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-semibold" data-pid="${ctx.pid}" data-idx="${ctx.idx}">跳到这句听 → ${escapeHtml(ctx.title || '')}</button>` : ''}
+          </div>`;
+      }
+      const jump = document.getElementById('btnFlashJump');
+      if (jump) jump.addEventListener('click', () => {
+        state.activeId = jump.dataset.pid;
+        state.sentenceIdx = Number(jump.dataset.idx);
+        saveState();
+        document.getElementById('flashcardModal').classList.add('hidden');
+        renderAll();
+        playSentenceAt(state.sentenceIdx);
+      });
+    }
+
+    function openFlashcards() {
+      flashDeck = buildFlashDeck();
+      flashIdx = 0;
+      flashFlipped = false;
+      renderFlashcard();
+      document.getElementById('flashcardModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function flashMove(delta) {
+      if (!flashDeck.length) return;
+      flashIdx = (flashIdx + delta + flashDeck.length) % flashDeck.length;
+      flashFlipped = false;
+      renderFlashcard();
+    }
+
+    function bindFlashcards() {
+      const btnOpen = document.getElementById('btnFlashcards');
+      if (btnOpen) btnOpen.addEventListener('click', openFlashcards);
+      const close = document.getElementById('btnCloseFlashcard');
+      if (close) close.addEventListener('click', () => document.getElementById('flashcardModal').classList.add('hidden'));
+      const card = document.getElementById('flashCard');
+      if (card) card.addEventListener('click', e => {
+        if (e.target.closest('#btnFlashJump')) return;
+        flashFlipped = !flashFlipped;
+        renderFlashcard();
+      });
+      const prev = document.getElementById('btnFlashPrev');
+      if (prev) prev.addEventListener('click', () => flashMove(-1));
+      const next = document.getElementById('btnFlashNext');
+      if (next) next.addEventListener('click', () => flashMove(1));
+      const know = document.getElementById('btnFlashKnow');
+      if (know) know.addEventListener('click', () => {
+        const cardNow = flashDeck[flashIdx];
+        if (cardNow) { cardNow.rec.count = Math.max(0, (cardNow.rec.count || 0) - 1); state.mistakes[cardNow.word] = cardNow.rec; saveState(); }
+        flashMove(1);
+      });
+      // 导出
+      const expOne = document.getElementById('btnExportClip');
+      if (expOne) expOne.addEventListener('click', () => exportClips(state.sentenceIdx || 0));
+      const expAll = document.getElementById('btnExportAllClips');
+      if (expAll) expAll.addEventListener('click', () => exportClips(null));
+      // 步进
+      const prevStep = document.getElementById('btnPrevStep');
+      if (prevStep) prevStep.addEventListener('click', () => gotoStep(state.activeStep - 1));
+      const nextStep = document.getElementById('btnNextStep');
+      if (nextStep) nextStep.addEventListener('click', () => gotoStep(state.activeStep + 1));
+    }
+
+    function gotoStep(step) {
+      const p = getActivePassage();
+      const n = Math.max(1, Math.min(4, step));
+      if (n === state.activeStep) return;
+      state.activeStep = n;
+      if (p) {
+        state.stepByPassage = state.stepByPassage || {};
+        state.stepByPassage[p.id] = n;
+      }
+      saveState();
+      renderActiveStep();
+      const names = { 1: '精听听写', 2: '精读与时间轴', 3: '默写填空', 4: '复述与复盘' };
+      showToast(`第 ${n} 步：${names[n]}`);
+    }
+
     function renderStats() {
       let totalMastered = 0;
       Object.values(state.mastered).forEach(arr => { if (Array.isArray(arr)) totalMastered += arr.length; });
@@ -3975,6 +4265,7 @@
                   <div class="flex items-center gap-1.5">
                     <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(p.category)}</span>
                     ${hasAudio ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">原声</span>' : ''}
+                    ${(() => { const d = passageDifficulty(p); return `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${difficultyTone(d.band)}" title="难度估算 ${d.score}/100（句均 ${d.avgSentenceWords.toFixed(1)} 词、长词占比 ${Math.round(d.longRatio * 100)}%）">${d.band}</span>`; })()}
                   </div>
                   <span class="text-[11px] font-semibold ${pct === 100 ? 'text-emerald-600' : 'text-slate-400'}">${masteredArr.length}/${p.sentences.length} 句</span>
                 </div>
@@ -5505,6 +5796,8 @@
         stopSyncChallenge();
         state.activeId = btn.dataset.pid;
         state.sentenceIdx = 0;
+        const remembered = (state.stepByPassage || {})[btn.dataset.pid];
+        if (remembered) state.activeStep = remembered;
         saveState();
         document.getElementById('mobileLibraryModal').classList.add('hidden');
         renderAll();
@@ -6308,6 +6601,7 @@
     bindRecite();
     bindSubEditor();
     bindBookmarks();
+    bindFlashcards();
     bindLearning();
     bindCachePanel();
     renderSavedLinks();

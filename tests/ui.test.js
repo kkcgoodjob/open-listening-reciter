@@ -887,3 +887,127 @@ test('批量导入：多文件排队、逐个转写、失败可重试', async ()
     page.close();
   }
 });
+
+test('四步推进：上一步/下一步会换面板，并按篇记住进度', async () => {
+  const page = await mountPage();
+  try {
+    page.eval('state.activeStep = 1; renderActiveStep();');
+    page.click('#btnNextStep');
+    assert.equal(page.eval('state.activeStep'), 2);
+    assert.equal(page.isHidden('#panelStep2'), false);
+    assert.equal(page.isHidden('#panelStep1'), true);
+    assert.equal(page.eval('(state.stepByPassage || {})[state.activeId]'), 2);
+    page.click('#btnNextStep');
+    page.click('#btnNextStep');
+    assert.equal(page.eval('state.activeStep'), 4);
+    page.click('#btnNextStep'); // 到底不越界
+    assert.equal(page.eval('state.activeStep'), 4);
+    page.click('#btnPrevStep');
+    assert.equal(page.eval('state.activeStep'), 3);
+    // 换一篇再切回来，应该回到各自那一步
+    const otherId = page.eval(`(() => {
+      const p = JSON.parse(JSON.stringify(getActivePassage()));
+      p.id = 'p-other'; p.title = '另一篇';
+      state.customPassages.push(p);
+      return p.id;
+    })()`);
+    page.eval("state.activeStep = 1; state.activeId = 'p-test'; renderAll();");
+    page.eval(`state.activeId = '${otherId}'; state.activeStep = (state.stepByPassage['${otherId}'] || 1); renderAll();`);
+    assert.equal(page.eval('state.activeStep'), 1, '新篇目回到第 1 步');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('难度分级：同一篇算出来的分数是稳定值，且分档落在 A2~C1', async () => {
+  const page = await mountPage();
+  try {
+    const d = page.eval('passageDifficulty(getActivePassage())');
+    assert.ok(d.score >= 0 && d.score <= 100, '分数要落在 0~100');
+    assert.ok(['A2', 'B1', 'B2', 'C1'].includes(d.band), '分档只能是 A2/B1/B2/C1');
+    const again = page.eval('passageDifficulty(getActivePassage()).score');
+    assert.equal(again, d.score, '同一篇重复算结果要一致');
+    // 长句长词那篇分数应该更高
+    const easy = page.eval(`passageDifficulty({ id: 'x', title: 'easy', sentences: [{ en: 'I go home.' }, { en: 'He is a boy.' }] }).score`);
+    const hard = page.eval(`passageDifficulty({ id: 'y', title: 'hard', sentences: [
+      { en: 'Contemporary urbanisation has fundamentally reconfigured the socioeconomic geography of metropolitan regions.' },
+      { en: 'Consequently, policymakers confront unprecedented challenges in reconciling infrastructural investment with environmental sustainability.' }
+    ] }).score`);
+    assert.ok(hard > easy, '长句长词的分数要更高');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('语境闪卡：错词进卡片，翻面出原句并能跳句', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakes = {};
+      state.mistakeSentences = {};
+      const p = getActivePassage();
+      recordMistakes(p, 1, [{ type: 'sub', ref: 'underestimated', hyp: 'underestimated' }]);
+    })()`);
+    const rec = page.eval("state.mistakes.underestimated");
+    assert.equal(rec.count, 1);
+    assert.equal(rec.pid, page.eval('getActivePassage().id'), '错词要记住篇目');
+    assert.equal(rec.idx, 1, '错词要记住句号');
+    page.click('#btnFlashcards');
+    assert.equal(page.isHidden('#flashcardModal'), false);
+    assert.equal(page.text('#flashProgress'), '1 / 1');
+    const card = page.document.querySelector('#flashCard');
+    assert.match(card.textContent, /underestimated/, '正面显示单词');
+    card.click(); // 翻面
+    const back = page.document.querySelector('#flashCard');
+    assert.ok(back.querySelector('mark'), '背面要把目标词高亮在原句里');
+    const jump = page.document.querySelector('#btnFlashJump');
+    assert.ok(jump, '背面要有跳句按钮');
+    assert.equal(jump.dataset.idx, '1');
+    page.click('#btnFlashKnow');
+    assert.equal(page.eval('state.mistakes.underestimated.count'), 0, '点“记住了”要减一次错');
+    page.click('#btnCloseFlashcard');
+    assert.equal(page.isHidden('#flashcardModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('句子导出：切出来的 wav 是合法 PCM 头，坏时间轴会被跳过', async () => {
+  const page = await mountPage();
+  try {
+    const size = page.eval(`(() => {
+      const ch = new Float32Array(1000);
+      for (let i = 0; i < 1000; i++) ch[i] = Math.sin(i / 10) * 0.5;
+      const blob = floatToWavBlob(ch, 16000);
+      window.__wavSize = blob.size;
+      return blob.size;
+    })()`);
+    assert.equal(size, 44 + 1000 * 2, '44 字节头 + 16bit 单声道采样');
+    const head = await page.eval(`(async () => {
+      const ch = new Float32Array(10);
+      const buf = await floatToWavBlob(ch, 16000).arrayBuffer();
+      const v = new DataView(buf);
+      return [v.getUint8(0), v.getUint8(1), v.getUint32(24, true), v.getUint16(22, true)];
+    })()`);
+    assert.equal(head[0], 82); // R
+    assert.equal(head[1], 73); // I
+    assert.equal(head[2], 16000, '采样率要写对');
+    assert.equal(head[3], 1, '单声道');
+    // 时间轴缺一半的句子不该被导出
+    const kept = page.eval(`(() => {
+      const p = JSON.parse(JSON.stringify(getActivePassage()));
+      p.sentences[0].start = 1; p.sentences[0].end = 2;
+      p.sentences[1].start = null; p.sentences[1].end = null;
+      p.sentences[2].start = 5; p.sentences[2].end = 4; // 倒挂
+      state.customPassages[0] = p;
+      return clipRangesFor(p, null).map(r => r.idx);
+    })()`);
+    assert.deepEqual(kept, [0], '只有时间轴完整的那句留下');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
