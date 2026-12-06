@@ -193,6 +193,17 @@
     return prev[m];
   }
 
+  /** 两段文本共有的词数（按多重集合计），用于给语序一致性做分母 */
+  function commonTokenCount(a, b) {
+    var bag = Object.create(null);
+    a.forEach(function (w) { bag[w] = (bag[w] || 0) + 1; });
+    var common = 0;
+    b.forEach(function (w) {
+      if (bag[w] > 0) { bag[w]--; common++; }
+    });
+    return common;
+  }
+
   /** 错误分类：weak 弱读漏词 / missing 实词漏写 / extra 多词 / spelling 拼错 / wrongWord 写成别的词 */
   function classify(ops) {
     var counts = { weak: 0, missing: 0, extra: 0, spelling: 0, wrongWord: 0 };
@@ -221,7 +232,10 @@
 
     var wer = refLength === 0 ? (hyp.tokens.length === 0 ? 0 : 1) : distance / refLength;
     var accuracy = Math.max(0, Math.min(100, Math.round((1 - wer) * 100)));
-    var orderConsistency = refLength === 0 ? 1 : lcsLength(ref.tokens, hyp.tokens) / refLength;
+    // 语序一致性：只看两句话都有的词，它们的先后顺序是否被打乱。
+    // 分母用"共有词数"而不是原文词数，否则少写几个词就会被误判成语序乱。
+    var common = commonTokenCount(ref.tokens, hyp.tokens);
+    var orderConsistency = common === 0 ? 1 : Math.min(1, lcsLength(ref.tokens, hyp.tokens) / common);
 
     return {
       result: aligned.ops,
@@ -266,6 +280,7 @@
     wordDistance: wordDistance,
     alignTokens: alignTokens,
     lcsLength: lcsLength,
+    commonTokenCount: commonTokenCount,
     classify: classify,
     diffText: diffText,
     diffSentences: diffSentences,

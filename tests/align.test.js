@@ -72,6 +72,12 @@ test('词都对但顺序串了：orderConsistency 明显低于 1', () => {
   assert.ok(d.accuracy < 40, `accuracy=${d.accuracy}`);
 });
 
+test('只是漏词不应被误判成语序乱', () => {
+  const d = A.diffText('The majority of the participants were reluctant to admit it.', 'The majority of participants were reluctant to admit it.');
+  assert.strictEqual(d.counts.weak, 1);
+  assert.ok(d.orderConsistency > 0.99, `orderConsistency=${d.orderConsistency}`);
+});
+
 test('空输入：正确率 0，不崩', () => {
   const d = A.diffText('Some reference text.', '');
   assert.strictEqual(d.accuracy, 0);
