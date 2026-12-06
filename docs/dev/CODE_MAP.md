@@ -122,6 +122,8 @@
 
 ### 3.5 句子切分（决定「一句」的边界，影响所有逐句功能）
 
+> 时间轴口径（2026-12-06 起）：转写开 `word_timestamps=True`，由 `sentences_from_words()` 按词尾标点拼句并留白（`PAD_HEAD=0.18` / `PAD_TAIL=0.30`）；前一句 `end` 不超过后一句首词起点。段级 `merge_segments_into_sentences()` 只在模型没给词级时间时兜底。
+
 | 功能 | 函数 | 行号 | 备注 |
 | --- | --- | --- | --- |
 | 文本切句 | `split_into_sentences` | 571 | 缩写保护表 `_ABBREV` 在 560 附近；小数点保护 `_protect_multi_dot_token` 560 |
@@ -432,6 +434,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
+| 断句时间轴差半个词、句尾被切 | `backend/main.py`·`sentences_from_words` / `PAD_HEAD` / `PAD_TAIL` + 字幕编辑器「整篇微调」 |
 | 字幕编辑器 / 波形 / 时间轴校对 | `static/waveform.js` + `index.html`·`bindSubEditor` / `prepareWave` / `drawWave` |
 | 数据集导出字段 | `static/dataset.js`（`COLUMNS` / `buildRows` / `dataCard`） |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |

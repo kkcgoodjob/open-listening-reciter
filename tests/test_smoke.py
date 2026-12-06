@@ -115,3 +115,48 @@ def test_asr_transcribes_user_recording(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json()["text"] == " hello world "
+
+
+def test_sentences_from_words_pads_head_and_tail():
+    """词级时间戳拼句：句首留白、句尾留白，且不越界到下一句。"""
+    from types import SimpleNamespace
+    from backend.main import sentences_from_words, PAD_HEAD, PAD_TAIL
+
+    words = [
+        SimpleNamespace(word=" The", start=1.00, end=1.15),
+        SimpleNamespace(word=" majority", start=1.15, end=1.55),
+        SimpleNamespace(word=" procrastinates.", start=1.55, end=2.30),
+        SimpleNamespace(word=" They", start=2.60, end=2.75),
+        SimpleNamespace(word=" delay", start=2.75, end=3.00),
+        SimpleNamespace(word=" it.", start=3.00, end=3.40),
+    ]
+    out = sentences_from_words(words)
+    assert len(out) == 2
+    assert out[0]["en"] == "The majority procrastinates."
+    assert out[1]["en"] == "They delay it."
+    assert abs(out[0]["start"] - (1.00 - PAD_HEAD)) < 0.011
+    assert out[0]["end"] <= 2.60 - 0.019, "前一句不能压到后一句第一个词"
+    assert abs(out[1]["end"] - (3.40 + PAD_TAIL)) < 0.011
+
+
+def test_sentences_from_words_single_word_and_empty():
+    from types import SimpleNamespace
+    from backend.main import sentences_from_words
+
+    assert sentences_from_words([]) == []
+    one = sentences_from_words([SimpleNamespace(word=" Hi.", start=0.5, end=0.7)])
+    assert len(one) == 1 and one[0]["start"] == 0.32 and one[0]["end"] == 1.0
+
+
+def test_sentences_from_words_keeps_min_duration():
+    """两个词贴得极近时也不能出现零长度区间。"""
+    from types import SimpleNamespace
+    from backend.main import sentences_from_words
+
+    out = sentences_from_words([
+        SimpleNamespace(word=" A.", start=1.00, end=1.01),
+        SimpleNamespace(word=" B.", start=1.02, end=1.03),
+    ])
+    assert len(out) == 2
+    for s in out:
+        assert s["end"] - s["start"] >= 0.2

@@ -730,15 +730,85 @@ def _ensure_whisper_deps() -> None:
     )
 
 
+_SENT_END_RE = re.compile(r"[.!?][\"'\u201d\u2019)]*$")
+
+# 句首/句尾留白：Whisper 的段级时间戳天生"抠得太紧"，
+# 起点常常落在一句话第一个词的中间，终点又常常在最后一个词的爆破音之前，
+# 所以播放时会出现"少一个词 / 念到一半就断了"的错觉。
+# 这里按词级时间戳给两头各留一点余量，同时不允许压到相邻句的实际词。
+PAD_HEAD = 0.18
+PAD_TAIL = 0.30
+
+
+def sentences_from_words(words: List[Any]) -> List[Dict[str, Any]]:
+    """把 whisper 的词级时间戳拼成句子，并按词边界前后留白。
+
+    行内不做任何语音判断：只按词尾标点切句，再用真实词时间做 padding，
+    并且保证前一句的 end 不会越过后一句第一个词的起点。
+    """
+    units: List[List[Any]] = []
+    buf: List[Any] = []
+    for w in words or []:
+        text = (getattr(w, "word", "") or "").strip()
+        if not text:
+            continue
+        buf.append(w)
+        if _SENT_END_RE.search(text):
+            units.append(buf)
+            buf = []
+    if buf:
+        units.append(buf)
+
+    raw = []
+    for unit in units:
+        text = " ".join((getattr(x, "word", "") or "").strip() for x in unit).strip()
+        text = re.sub(r"\s+", " ", text)
+        text = re.sub(r"\s+([,.!?;:])", r"\1", text)   # "word ," -> "word,"
+        if len(text) <= 1:
+            continue
+        raw.append(
+            {
+                "en": text,
+                "cn": "",
+                "word_start": float(unit[0].start),
+                "word_end": float(unit[-1].end),
+            }
+        )
+
+    out: List[Dict[str, Any]] = []
+    for i, item in enumerate(raw):
+        start = max(0.0, item["word_start"] - PAD_HEAD)
+        end = item["word_end"] + PAD_TAIL
+        if i + 1 < len(raw):
+            end = min(end, raw[i + 1]["word_start"] - 0.02)
+        if i > 0:
+            start = max(start, raw[i - 1]["word_end"] + 0.02)
+        out.append(
+            {
+                "en": item["en"],
+                "cn": "",
+                "start": round(start, 2),
+                "end": round(max(end, start + 0.2), 2),
+            }
+        )
+    return out
+
+
 def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en") -> List[Dict[str, Any]]:
     """Blocking CPU work -- always call it through run_in_threadpool."""
     _ensure_whisper_deps()
     model = get_whisper_model(model_size)
     segments, _info = model.transcribe(
-        str(audio_path), beam_size=3, vad_filter=True, condition_on_previous_text=False
+        str(audio_path),
+        beam_size=3,
+        vad_filter=True,
+        condition_on_previous_text=False,
+        word_timestamps=True,
     )
+    words: List[Any] = []
     raw_items: List[Dict[str, Any]] = []
     for seg in segments:
+        words.extend(getattr(seg, "words", []) or [])
         text = re.sub(r"\s+", " ", seg.text or "").strip()
         if text:
             raw_items.append(
@@ -749,6 +819,11 @@ def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en")
                     "end": round(float(seg.end), 2),
                 }
             )
+    # 优先用词级时间戳拼句：这条路径不存在"段级时间戳挪半个词"的问题
+    by_words = sentences_from_words(words)
+    if by_words:
+        return by_words
+    # 模型没吐词级时间戳时退回段级合并（边界会略松，但不会崩）
     return merge_segments_into_sentences(raw_items)
 
 
