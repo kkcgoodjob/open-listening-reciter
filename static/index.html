@@ -506,6 +506,14 @@
           <audio id="recordedAudioPlayer" controls class="hidden h-9 max-w-full"></audio>
         </div>
 
+        <div id="recordingActions" class="hidden flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span id="recordingHint" class="text-slate-500"></span>
+          <div class="flex items-center gap-2">
+            <button id="btnSaveRecording" class="hidden px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">保存这段录音</button>
+            <button id="btnDeleteRecording" class="hidden px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 font-semibold">删除录音</button>
+          </div>
+        </div>
+
         <div id="recitationCard" class="hidden"></div>
       </div>
 
@@ -729,6 +737,17 @@
         </section>
 
         <section class="space-y-2">
+          <h4 class="text-sm font-bold text-slate-900">录音</h4>
+          <label class="flex items-start gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer">
+            <input id="chkAutoSaveRecording" type="checkbox" class="mt-0.5 rounded accent-emerald-600" />
+            <span class="space-y-0.5">
+              <span class="block text-xs font-semibold text-slate-800">自动保存每次复述录音</span>
+              <span class="block text-[11px] text-slate-500">默认关闭：录音只在本次会话里临时保留，关掉页面即释放。打开后每段录音写进本地 <code>data/audio</code>，以后随时能回听对比（会占磁盘）。</span>
+            </span>
+          </label>
+        </section>
+
+        <section class="space-y-2">
           <h4 class="text-sm font-bold text-slate-900">缓存与数据目录</h4>
           <p class="text-[11px] text-slate-500">音频、Whisper 模型和进度库都放在这里。默认是程序目录下的 <code>data</code>；换到别的盘后<strong>重启服务生效</strong>，旧进度和音频会自动复制过去。</p>
           <div class="flex flex-col sm:flex-row gap-2">
@@ -888,7 +907,8 @@
       reviews: {},
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
-      speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, at } } 复述量化战绩
+      speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
+      autoSaveRecording: false,  // 默认只临时保留录音，打开后写入本地 data/audio
       studySeconds: 0,
       studyDay: new Date().toISOString().slice(0, 10),
       savedAt: 0,
@@ -934,6 +954,7 @@
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
         speech: state.speech,
+        autoSaveRecording: Boolean(state.autoSaveRecording),
         studySeconds: state.studySeconds,
         studyDay: state.studyDay,
         savedAt: state.savedAt || 0
@@ -1573,6 +1594,93 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    // ---------- 录音留存（默认临时，可开启自动保存） ----------
+    const sessionRecordings = {};   // key -> { url, blob }，只活在本次会话内存里
+
+    function recordingKey() {
+      const p = getActivePassage();
+      return p ? tsKey(p.id, state.sentenceIdx) : null;
+    }
+
+    function paintRecordingRow() {
+      const p = getActivePassage();
+      const row = document.getElementById('recordingActions');
+      if (!p || !row) return;
+      const key = tsKey(p.id, state.sentenceIdx);
+      const rec = state.speech[key] || {};
+      const sess = sessionRecordings[key];
+      const hint = document.getElementById('recordingHint');
+      const btnSave = document.getElementById('btnSaveRecording');
+      const btnDel = document.getElementById('btnDeleteRecording');
+      const player = document.getElementById('recordedAudioPlayer');
+      row.classList.remove('hidden');
+
+      if (rec.recUrl) {
+        const at = rec.recAt ? new Date(rec.recAt).toLocaleString('zh-CN', { hour12: false }) : '';
+        hint.textContent = `已保存到本地${at ? ' · ' + at : ''}，可以随时回听对比`;
+        btnSave.classList.add('hidden');
+        btnDel.classList.remove('hidden');
+        if (!player.src.includes(rec.recUrl)) player.src = rec.recUrl;
+        player.classList.remove('hidden');
+        return;
+      }
+      if (sess) {
+        hint.textContent = state.autoSaveRecording
+          ? '本次录音已按设置自动保存'
+          : '本次录音仅临时保留：刷新或换句会释放，要留档请点右边保存';
+        btnSave.classList.toggle('hidden', Boolean(state.autoSaveRecording));
+        btnDel.classList.add('hidden');
+        if (player.src !== sess.url) player.src = sess.url;
+        player.classList.remove('hidden');
+        return;
+      }
+      hint.textContent = '这句还没有录音';
+      btnSave.classList.add('hidden');
+      btnDel.classList.add('hidden');
+      player.classList.add('hidden');
+      player.removeAttribute('src');
+    }
+
+    async function saveRecording(blob, key) {
+      if (!(ENABLE_BACKEND_API && backendOnline)) {
+        showToast('需要本地后端才能保存录音');
+        return null;
+      }
+      const fd = new FormData();
+      const suffix = (blob.type || '').includes('wav') ? '.wav' : '.webm';
+      fd.append('file', new Blob([blob], { type: blob.type || 'audio/webm' }), `rec_${Date.now()}${suffix}`);
+      const res = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+      if (!res.ok) throw new Error('upload failed');
+      const data = await res.json();
+      const rec = state.speech[key] || {};
+      rec.recUrl = data.audioUrl;
+      rec.recAt = Date.now();
+      state.speech[key] = rec;
+      saveState();
+      return data.audioUrl;
+    }
+
+    async function deleteRecording(key) {
+      const rec = state.speech[key] || {};
+      if (rec.recUrl) {
+        const name = rec.recUrl.split('/').pop();
+        try { await fetch('/api/audio/' + encodeURIComponent(name), { method: 'DELETE' }); } catch (e) {}
+        delete rec.recUrl;
+        delete rec.recAt;
+        state.speech[key] = rec;
+        saveState();
+      }
+      delete sessionRecordings[key];
+      const player = document.getElementById('recordedAudioPlayer');
+      if (player) {
+        try { player.pause(); } catch (e) {}
+        player.removeAttribute('src');
+        player.classList.add('hidden');
+      }
+      paintRecordingRow();
+      showToast('录音已删除');
+    }
+
     // ---------- 同速复述量化 ----------
     async function analyzeRecording(blob) {
       const p = getActivePassage();
@@ -1996,6 +2104,7 @@
         box.innerHTML = words.map((w, i) => `<span class="karaoke-word" data-kidx="${i}">${escapeHtml(w)}</span>`).join(' ');
       }
       renderScoreTimeline();
+      paintRecordingRow();
     }
 
     // 整篇复述分数时间轴：一根柱子 = 一句，点击跳句
@@ -2428,6 +2537,7 @@
       document.getElementById('appLineHeightLabel').textContent = Number(a.lineHeight).toFixed(1);
       document.getElementById('appRadius').value = a.radius;
       document.getElementById('appRadiusLabel').textContent = a.radius;
+      document.getElementById('chkAutoSaveRecording').checked = Boolean(state.autoSaveRecording);
       renderHotkeyRows();
       renderAccentPresets();
       refreshWhisper();
@@ -3208,6 +3318,18 @@
             player.src = URL.createObjectURL(blob);
             player.classList.remove('hidden');
             stream.getTracks().forEach(t => t.stop());
+
+            const key = recordingKey();
+            if (key) sessionRecordings[key] = { url: player.src, blob };
+
+            if (state.autoSaveRecording && key) {
+              saveRecording(blob, key)
+                .then(() => paintRecordingRow())
+                .catch(() => showToast('自动保存录音失败，可点「保存这段录音」重试'));
+            } else {
+              paintRecordingRow();
+            }
+
             status.textContent = '正在算语速与停顿…';
             analyzeRecording(blob).then(() => {
               status.textContent = '已出分：看下方「同速复述自检」，可回听对比';
@@ -3222,6 +3344,29 @@
         } catch (err) {
           showToast('未能获取麦克风权限');
         }
+      });
+
+      document.getElementById('btnSaveRecording').addEventListener('click', async () => {
+        const key = recordingKey();
+        const sess = key && sessionRecordings[key];
+        if (!sess || !sess.blob) { showToast('先录一段再保存'); return; }
+        try {
+          await saveRecording(sess.blob, key);
+          paintRecordingRow();
+          showToast('已保存到本地，之后随时可以回听');
+        } catch (err) {
+          showToast('保存失败：检查本地后端是否在线');
+        }
+      });
+      document.getElementById('btnDeleteRecording').addEventListener('click', () => {
+        const key = recordingKey();
+        if (key) deleteRecording(key);
+      });
+      document.getElementById('chkAutoSaveRecording').addEventListener('change', e => {
+        state.autoSaveRecording = e.target.checked;
+        saveState();
+        paintRecordingRow();
+        showToast(state.autoSaveRecording ? '已开启：每次录音自动存到本地' : '已关闭：录音只在本次会话临时保留');
       });
 
       // Hard Sentences & Anki Modal
