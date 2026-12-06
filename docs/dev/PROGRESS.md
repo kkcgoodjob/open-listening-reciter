@@ -391,7 +391,7 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 1. `recordAttempt(key, rec)`：把这次的全部指标追加进 `attempts[]`（最多留 12 次），和最后一次汇总字段合并写在同一条记录里，老数据自动兼容（没有 `attempts` 就当只有一次）。
 2. 复述卡片底部新增「逐次进步 · 最近 N 次」：每根柱子一次录音，颜色按 85 / 70 分档，右上角显示与第一次的差值（`+17`、`-6`、`持平`），下面一行 `55 → 68 → 72`。少于两次不显示，避免噪音。
 
-**验收**：`node --test` 84 条通过（新增 ui 1 条）；页面实测连录三次后卡片显示趋势与差值。
+**验收**：`node --test` 84 条通过（新增 ui 1 条）；页面实测连录三次后卡片显示趋势与差值（`docs/dev/screenshots/attempts_trend.png`：最近 3 次 `48 → 61 → 72`、`+24`）。
 
 ### 2026-12-06 · #15 录音转写 · 词级对照（C4）
 
@@ -409,12 +409,12 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **做了什么**：`ReportCore.buildMilestones()` 按素材库顺序给每篇判档——录满 80% 的句子 + 掌握 80% + 平均 ≥ 85 才算「已完成」，归档直接算完成；报告弹窗加第四个标签「十篇里程碑」，三档计数 + 均分折线（SVG）+ 每篇明细。
 
-**验收**：`report.test.js` 20 条通过（新增 2 条，含空输入）。
+**验收**：`report.test.js` 20 条通过（新增 2 条，含空输入）；`docs/dev/screenshots/report_milestone.png`：4 篇素材分别为 已完成/进行中/进行中/未开始，均分折线 3 点、总平均 82。
 
 ### 2026-12-06 · #17 字幕导入 srt / vtt / lrc
 
 **做了什么**：新增 `static/subtitle.js`（零依赖）：`parse()` 自动识别三种格式、去内联标签、LRC 用下一句起点补终点；`mergeShort()` 把 0.35s 内、上一句没结束标点、下一句小写开头的碎片合并回整句。导入弹窗加「字幕文件」入口：有字幕就不再需要粘原文，切出来的句子直接写 `state.timestamps[...] = {start,end,source:'subtitle'}`，配合原声即可逐句播放。
 
-**验收**：`subtitle.test.js` 5 条 + `ui.test.js` 1 条（真的喂一个 SRT 进去，断言两句合并成一句、时间轴 1–6s 且 `source=subtitle`）。
+**验收**：`subtitle.test.js` 5 条 + `ui.test.js` 1 条（真的喂一个 SRT 进去，断言两句合并成一句、时间轴 1–6s 且 `source=subtitle`）；真机 `docs/dev/screenshots/subtitle_import_done.png`：SRT 切出 3 句并落到新篇目。
 
 **遗留**：字幕的源语言不做校验（非英文也会照单全收）；双语字幕（同条中英各一行）只取第一行。
