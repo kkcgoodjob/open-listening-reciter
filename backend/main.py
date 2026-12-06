@@ -238,7 +238,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.4.0")
+app = FastAPI(title="Open Listening Reciter", version="3.5.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -2570,6 +2570,7 @@ def _run_cache_job(job: Dict[str, Any]) -> None:
             "category": job.get("category") or "官方实时音频",
             "difficulty": "原生音频",
             "audioUrl": f"/audio/{job['filename']}",
+            "audioSourceUrl": job["audio_url"],
             "sourceUrl": job.get("episode_url") or job["audio_url"],
             "sentences": sentences,
             "expressions": [],
@@ -2746,6 +2747,136 @@ async def delete_audio(filename: str):
         path.unlink(missing_ok=True)
         return {"ok": True, "deleted": safe_name}
     return {"ok": False, "deleted": None}
+
+
+# ---------------------------------------------------------------------------
+# 音频缓存管理：缺文件检测、库存、清理（旧版本 / 无引用 / 手动勾选）
+# ---------------------------------------------------------------------------
+class AudioPruneRequest(BaseModel):
+    names: List[str] = []
+    orphans_only: bool = False
+
+
+def _passages_from_state() -> List[Dict[str, Any]]:
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
+            row = conn.execute("SELECT value FROM kv_store WHERE key = 'app_state'").fetchone()
+        if not row:
+            return []
+        return json.loads(row[0]).get("customPassages") or []
+    except Exception:
+        return []
+
+
+def _audio_ref_map() -> Dict[str, List[Dict[str, Any]]]:
+    refs: Dict[str, List[Dict[str, Any]]] = {}
+    for p in _passages_from_state():
+        url = str(p.get("audioUrl") or "")
+        if not url.startswith("/audio/"):
+            continue
+        name = os.path.basename(url)
+        if not name:
+            continue
+        refs.setdefault(name, []).append({
+            "pid": p.get("id"),
+            "title": p.get("title") or "",
+            "category": p.get("category") or "",
+            "sourceUrl": p.get("audioSourceUrl") or "",
+        })
+    return refs
+
+
+@app.get("/api/audio/inventory")
+async def audio_inventory():
+    """列出 data/audio 里的文件：多大、什么时候下的、谁在用、有没有人引用但其实没文件。"""
+    refs = _audio_ref_map()
+    files = []
+    total = 0
+    for path in sorted(AUDIO_DIR.glob("*")):
+        if not path.is_file() or path.name.endswith(".part"):
+            continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        total += st.st_size
+        files.append({
+            "name": path.name,
+            "bytes": st.st_size,
+            "mtime": st.st_mtime,
+            "refs": refs.get(path.name, []),
+            "orphan": path.name not in refs,
+        })
+    names = {f["name"] for f in files}
+    missing = [
+        {"name": name, "refs": users}
+        for name, users in refs.items()
+        if name not in names
+    ]
+    return {
+        "dir": str(AUDIO_DIR),
+        "total_bytes": total,
+        "count": len(files),
+        "orphan_count": sum(1 for f in files if f["orphan"]),
+        "orphan_bytes": sum(f["bytes"] for f in files if f["orphan"]),
+        "files": files,
+        "missing": missing,
+    }
+
+
+class AudioRefetchRequest(BaseModel):
+    url: str
+    name: Optional[str] = None
+
+
+@app.post("/api/audio/refetch")
+async def audio_refetch(req: AudioRefetchRequest):
+    """音频丢了但有原始直链：按原文件名（或重新算一个）再下一次，覆盖同名文件。"""
+    url = (req.url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="需要一个 http(s) 音频直链")
+    name = os.path.basename((req.name or "").strip())
+    if not name:
+        name = f"ep_{hashlib.md5(url.encode('utf-8')).hexdigest()[:12]}{_guess_ext(url)}"
+    dest = AUDIO_DIR / name
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        await download_audio(url, tmp)
+        tmp.replace(dest)
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail=f"下载失败：{type(exc).__name__}: {exc}") from exc
+    return {"ok": True, "name": name, "audioUrl": f"/audio/{name}", "bytes": dest.stat().st_size}
+
+
+@app.post("/api/audio/prune")
+async def audio_prune(req: AudioPruneRequest):
+    """删除缓存文件。只删文件，不动素材库；前端删完要把对应篇目的 audioUrl 清掉。"""
+    refs = _audio_ref_map()
+    targets: List[str] = []
+    if req.orphans_only:
+        for path in AUDIO_DIR.glob("*"):
+            if path.is_file() and not path.name.endswith(".part") and path.name not in refs:
+                targets.append(path.name)
+    for raw in req.names or []:
+        name = os.path.basename(str(raw))
+        if name and name not in targets:
+            targets.append(name)
+
+    deleted = []
+    freed = 0
+    for name in targets:
+        path = AUDIO_DIR / name
+        if not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+            path.unlink()
+            deleted.append(name)
+            freed += size
+        except OSError:
+            continue
+    return {"ok": True, "deleted": deleted, "freed_bytes": freed, "count": len(deleted)}
 
 
 # ---------------------------------------------------------------------------

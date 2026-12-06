@@ -28,6 +28,9 @@
 | 复述提示脚手架 | `static/index.html` | `hintContent` / `renderHintPanel` / `skeletonOf` / `bindHints`（`state.hintLevel` / `state.hintUse`） | 在用 |
 | 自动留白 | `static/index.html` | `scheduleAutoGap` / `cancelAutoGap` / `paintAutoGapButton`（`state.autoGap`，`AUTO_GAP_STEPS`） | 在用 |
 | 多 take 回听 | `static/index.html` | `pushTake` / `renderTakes` / `markTakeScore`（`sessionRecordings[key].takes`） | 在用 |
+| 音频库存 / 清理 | `backend/main.py` | `audio_inventory` / `audio_prune` / `audio_refetch`、`_audio_ref_map` / `_passages_from_state` | 在用 |
+| 素材库编辑与分类 | `static/index.html` | `openPassageEdit` / `refreshEditAudioStatus` / `ensureEditableCopy` / `deletePassageById`；`paintCategoryChips` / `createCategory` / `deleteCategory` | 在用 |
+| 音频缓存 UI | `static/index.html` | `loadAudioInventory` / `isAudioMissing` / `renderAudioCache` / `pruneAudio`、`saveStateNow` | 在用 |
 | 生词本三色 | `static/index.html` | `loadVocab` / `renderVocab` / `vocabStateOf` / `refreshVocabBadge`（徽标 `#vocabBadge`，评分走 `POST /api/vocab/review`） | 在用 |
 | 脱稿率 | `static/report.js` | `buildReport` 的 `stats.hintFree` / `hintFreeRate`、`toMarkdown` 的「提示」列 | 在用 |
 

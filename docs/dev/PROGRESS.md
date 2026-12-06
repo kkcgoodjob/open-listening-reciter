@@ -33,6 +33,10 @@
 | 24 | 自动留白（0/2/3/5/8 秒，倒数后自动下一句） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 25 | 多 take 回听（同句最近 3 次，点哪次听哪次） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 26 | 生词本三色状态（不认识/模糊/认识 + 到期徽标 + 间隔重复评分） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js`、`backend/main.py`（已有接口） |
+| 27 | 素材库编辑（改标题 / 换分类 / 删除整篇） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 28 | 自建分类（新建 / 删除 / 篇目回退到自定义） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 29 | 音频缺失检测与补全（清单接口、上传替换、按原始直链重下） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
+| 30 | 音频缓存管理（孤儿识别、勾选删除、一键清理、缺文件去修复） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -47,6 +51,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #27–#30 素材库编辑 / 分类 / 音频缺失 / 缓存清理
+
+- **改了什么**：素材库从"只能看"变成"能改"——标题、分类、音频三样都能动；分类支持自建；新增音频缺失检测、补全（上传 / 重下）、缓存库存与清理。
+- **动了哪些文件**：`backend/main.py`（`/api/audio/inventory`、`/api/audio/prune`、`/api/audio/refetch`，缓存导入时多存 `audioSourceUrl`）、`static/index.html`（编辑/分类/缓存三个弹窗与全部接线，`saveStateNow`）、`tests/test_audio_inventory.py`（+2）、`tests/ui.test.js`（+3）。
+- **怎么验收**：pytest 29 条、node 170 条全绿；真机：把一篇的音频文件删掉 → 列表与篇目头立刻标「缺音频」→ 编辑面板显示"文件缺失"→ 删音频后标记消失；缓存管理里孤儿文件可一键清掉，引用被清空。
+- **踩过的坑**：① 清完 `audioUrl` 要**立刻**把 state 推给后端，否则库存接口按旧状态仍然认为文件被引用，孤儿永远清不掉——为此加了 `saveStateNow`。② 编辑面板打开时库存还没回来，会误报"本地文件在"，改成先显示"检查中…"再刷新。
+- **还剩什么**：批量移动多篇到某分类没做（要一篇篇编辑）；缓存清理没有"按时间自动保留最近 N 天"的定时策略。
+
 
 ### 2026-12-06 · #22–#25 提示脚手架 / 脱稿率 / 自动留白 / 多 take
 

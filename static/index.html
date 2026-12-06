@@ -161,6 +161,8 @@
           <button data-cat="科技心理科普" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">科技心理科普</button>
           <button data-cat="有趣的雅思口语" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">雅思口语</button>
           <button data-cat="官方实时音频" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">官方/自选</button>
+          <span id="customCatChips" class="contents"></span>
+          <button data-cat="__new" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50">＋ 分类</button>
         </div>
         <button id="chkShowArchived" class="mt-1.5 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800">
           <span id="archivedDot" class="w-2.5 h-2.5 rounded border border-slate-300 inline-block"></span>
@@ -253,6 +255,7 @@
           <div class="space-y-1 min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <span id="activeCategory" class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">电影美剧</span>
+              <span id="audioHealthBadge" class="hidden px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 text-xs font-semibold">音频缺失</span>
               <span id="activeDifficulty" class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-xs font-medium">雅思 6.5 语料</span>
               <span id="activeWordCount" class="text-xs text-slate-400">115 词</span>
             </div>
@@ -271,6 +274,9 @@
             <button id="btnArchivePassage" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="练完收尾：从素材库收起，数据全部保留">
               <i data-lucide="archive" class="w-3.5 h-3.5"></i>
               <span id="btnArchiveLabel">归档</span>
+            </button>
+            <button id="btnEditPassage" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition" title="改标题 / 换分类 / 补音频">
+              <i data-lucide="pen-line" class="w-3.5 h-3.5"></i>编辑
             </button>
             <button id="btnDeleteCustom" class="hidden p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="删除自定义篇目">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -685,6 +691,96 @@
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑篇目 Modal -->
+  <div id="passageEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">编辑篇目</h3>
+        <button id="btnClosePassageEdit" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-600">标题</span>
+          <input id="editPassageTitle" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+        </label>
+        <div>
+          <span class="text-xs font-semibold text-slate-600">分类</span>
+          <div class="mt-1 flex items-center gap-2">
+            <select id="editPassageCategory" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"></select>
+            <button id="btnEditNewCategory" class="px-2.5 py-2 rounded-xl border border-dashed border-indigo-300 text-indigo-600 text-xs font-semibold">＋ 新建</button>
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-700">本地音频</span>
+            <span id="editAudioStatus" class="text-[11px] text-slate-500">检查中…</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <label class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 font-semibold cursor-pointer">
+              上传新音频
+              <input id="editAudioFile" type="file" accept="audio/*" class="hidden" />
+            </label>
+            <button id="btnEditAudioRefetch" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 font-semibold">从原始链接重下</button>
+            <button id="btnEditAudioDelete" class="px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-semibold">删除本地音频</button>
+          </div>
+          <p class="text-[10px] text-slate-400">删音频只删文件，句子、时间轴、成绩都保留；重新挂上音频即可继续。</p>
+        </div>
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+          <button id="btnEditPassageDelete" class="px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-semibold">删除整篇</button>
+          <div class="flex items-center gap-2">
+            <button id="btnClosePassageEdit2" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">取消</button>
+            <button id="btnSavePassageEdit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建分类 Modal -->
+  <div id="categoryModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">分类</h3>
+        <button id="btnCloseCategory" class="p-1 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="newCategoryName" placeholder="新分类名，例如：剑 18" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        <button id="btnCreateCategory" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">新建</button>
+      </div>
+      <div id="customCategoryList" class="space-y-1 max-h-48 overflow-y-auto"></div>
+      <p class="text-[10px] text-slate-400">删分类不会删篇目，里面的篇目会回到「自定义」。</p>
+    </div>
+  </div>
+
+  <!-- 音频缓存管理 Modal -->
+  <div id="audioCacheModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2"><i data-lucide="hard-drive" class="w-4 h-4 text-amber-600"></i>音频缓存管理</h3>
+          <p class="text-xs text-slate-500 mt-0.5">更新后换了缓存目录、或重下过同一期，旧文件会留在这里变成"没人用"的孤儿；缺文件的篇目也能从这里找到。</p>
+        </div>
+        <button id="btnCloseAudioCache" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-5 pt-3 flex flex-wrap items-center gap-3">
+        <span id="audioCacheStats" class="text-[11px] text-slate-600"></span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600"><input id="chkOrphansOnly" type="checkbox" class="rounded accent-amber-600" />只看无引用</label>
+        <button id="btnPruneOrphans" class="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">清理全部无引用</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div id="audioMissingBlock" class="hidden rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2">
+          <div class="text-xs font-bold text-rose-700">这些篇目有记录但找不到音频文件</div>
+          <div id="audioMissingList" class="space-y-1"></div>
+        </div>
+        <div id="audioCacheList" class="space-y-1.5"></div>
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-400">勾选后可批量删除；被篇目引用的文件也能删，但该篇会变成"音频缺失"。</span>
+          <button id="btnPruneSelected" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">删除选中</button>
         </div>
       </div>
     </div>
@@ -1134,6 +1230,7 @@
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs text-slate-400">支持导出 JSON 备份，换设备不丢记录</span>
           <div class="flex items-center gap-2">
+            <button id="btnOpenAudioCache" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">音频缓存管理</button>
             <button id="btnExportBackup" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">导出备份</button>
             <label class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-medium cursor-pointer">
               导入备份
@@ -1426,6 +1523,7 @@
       activeStep: 1,
       stepByPassage: {},             // { pid: step } 每篇上次停在那一步
       wordReviews: {},               // { word: {stage,lastAt,nextAt} } 错词也走艾宾浩斯
+      customCategories: [],   // 用户自建分类
       examSets: [],                  // 真题库：只有题目框架，题目由用户导入
       examAttempts: {},              // { examId: [{at,total,right,wrong:[no...]}] }
       compact: false,                // 紧凑侧栏
@@ -1490,6 +1588,7 @@
     function persistPayload() {
       return {
         customPassages: state.customPassages,
+        customCategories: state.customCategories || [],
         feedLinks: state.feedLinks || [],
         activeId: state.activeId,
         mastered: state.mastered,
@@ -1557,6 +1656,24 @@
             body: JSON.stringify({ state: payload })
           }).catch(() => {});
         }, 400);
+      }
+    }
+
+    // 音频增删后要马上让后端看到新状态，否则 /api/audio/inventory 会按旧 state 判"还被引用"
+    async function saveStateNow() {
+      const payload = persistPayload();
+      payload.savedAt = Date.now();
+      state.savedAt = payload.savedAt;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (e) {}
+      if (ENABLE_BACKEND_API && backendOnline) {
+        clearTimeout(saveDebounce);
+        try {
+          await fetch('/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: payload })
+          });
+        } catch (e) {}
       }
     }
 
@@ -5690,6 +5807,301 @@
         : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition';
     }
 
+    // ---------- 音频缓存：缺文件检测 / 清理 / 分类 ----------
+    const BASE_CATS = ['电影美剧', '名人访谈 / TED', '科技心理科普', '有趣的雅思口语', '官方实时音频'];
+    let audioInv = { files: [], missing: [] };
+    let audioInvLoadedAt = 0;
+
+    function audioNameOf(p) {
+      const url = String((p && p.audioUrl) || '');
+      if (!url.startsWith('/audio/')) return '';
+      return url.slice('/audio/'.length).split('?')[0];
+    }
+
+    function audioMissingSet() {
+      return new Set((audioInv.missing || []).map(m => m.name));
+    }
+
+    function isAudioMissing(p) {
+      const name = audioNameOf(p);
+      return Boolean(name) && audioMissingSet().has(name);
+    }
+
+    async function loadAudioInventory(force) {
+      if (!(ENABLE_BACKEND_API && backendOnline)) return;
+      if (!force && Date.now() - audioInvLoadedAt < 15000 && audioInv.files.length) return;
+      try {
+        const res = await fetch('/api/audio/inventory');
+        if (!res.ok) return;
+        audioInv = await res.json();
+        audioInvLoadedAt = Date.now();
+        renderPassageList();
+        paintActiveAudioHealth();
+        if (!document.getElementById('audioCacheModal').classList.contains('hidden')) renderAudioCache();
+      } catch (err) {}
+    }
+
+    function paintActiveAudioHealth() {
+      const badge = document.getElementById('audioHealthBadge');
+      const p = getActivePassage();
+      if (!badge) return;
+      const missing = p && isAudioMissing(p);
+      badge.classList.toggle('hidden', !missing);
+    }
+
+    function paintCategoryChips() {
+      const cats = state.customCategories || [];
+      const box = document.getElementById('customCatChips');
+      if (box) {
+        box.innerHTML = cats.map(c =>
+          `<button data-cat="${escapeHtml(c)}" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">${escapeHtml(c)}</button>`
+        ).join('');
+      }
+      const known = new Set(['all', '__new', ...BASE_CATS, ...cats]);
+      if (!known.has(state.activeCategory)) state.activeCategory = 'all';
+      document.querySelectorAll('.cat-chip').forEach(c => {
+        const on = c.dataset.cat === state.activeCategory;
+        const isNew = c.dataset.cat === '__new';
+        c.className = isNew
+          ? 'cat-chip px-2.5 py-1 rounded-full text-xs font-medium border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50'
+          : on
+            ? 'cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-600 text-white'
+            : 'cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200';
+      });
+    }
+
+    function allCategories() {
+      const seen = new Set();
+      const out = [];
+      [...BASE_CATS, ...(state.customCategories || [])].forEach(c => {
+        if (!seen.has(c)) { seen.add(c); out.push(c); }
+      });
+      return out;
+    }
+
+    function renderCategoryManager() {
+      const list = document.getElementById('customCategoryList');
+      if (!list) return;
+      const cats = state.customCategories || [];
+      list.innerHTML = cats.length
+        ? cats.map(c => `<div class="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-50">
+            <span class="text-xs text-slate-700">${escapeHtml(c)}</span>
+            <button data-delcat="${escapeHtml(c)}" class="text-[11px] text-slate-400 hover:text-rose-600">删除</button>
+          </div>`).join('')
+        : '<div class="text-[11px] text-slate-400 px-1">还没有自建分类</div>';
+    }
+
+    function openCategoryModal() {
+      renderCategoryManager();
+      document.getElementById('categoryModal').classList.remove('hidden');
+      const input = document.getElementById('newCategoryName');
+      input.value = '';
+      input.focus();
+    }
+
+    function createCategory() {
+      const input = document.getElementById('newCategoryName');
+      const name = (input.value || '').trim();
+      if (!name) { showToast('先写个分类名'); return; }
+      if (allCategories().includes(name)) { showToast('这个分类已经有了'); return; }
+      state.customCategories = [...(state.customCategories || []), name];
+      state.activeCategory = name;
+      saveState();
+      input.value = '';
+      renderCategoryManager();
+      paintCategoryChips();
+      renderPassageList();
+      renderPassageEditCategories();
+      showToast(`已新建分类「${name}」`);
+    }
+
+    function deleteCategory(name) {
+      state.customCategories = (state.customCategories || []).filter(c => c !== name);
+      let moved = 0;
+      state.customPassages.forEach(p => {
+        if (p.category === name) { p.category = '自定义'; moved += 1; }
+      });
+      if (state.activeCategory === name) state.activeCategory = 'all';
+      saveState();
+      renderCategoryManager();
+      paintCategoryChips();
+      renderPassageList();
+      renderPassageEditCategories();
+      showToast(moved ? `已删分类，${moved} 篇移回「自定义」` : '已删分类');
+    }
+
+    // ---------- 编辑篇目 / 补音频 ----------
+    let editingPid = null;
+
+    function renderPassageEditCategories() {
+      const sel = document.getElementById('editPassageCategory');
+      if (!sel) return;
+      const cats = allCategories();
+      const p = getAllPassages().find(x => x.id === editingPid);
+      const current = p ? (p.category || '自定义') : '';
+      if (current && !cats.includes(current)) cats.push(current);
+      sel.innerHTML = cats.map(c => `<option value="${escapeHtml(c)}"${c === current ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('');
+    }
+
+    function refreshEditAudioStatus() {
+      const p = getAllPassages().find(x => x.id === editingPid);
+      const el = document.getElementById('editAudioStatus');
+      const refetch = document.getElementById('btnEditAudioRefetch');
+      const del = document.getElementById('btnEditAudioDelete');
+      if (!p || !el) return;
+      const name = audioNameOf(p);
+      const hasExternal = Boolean(p.audioUrl) && !name;
+      if (hasExternal) {
+        el.textContent = '外链音频（不在本地缓存里）';
+        el.className = 'text-[11px] text-sky-600 font-semibold';
+      } else if (!name) {
+        el.textContent = '没有音频';
+        el.className = 'text-[11px] text-slate-500';
+      } else if (isAudioMissing(p)) {
+        el.textContent = `文件缺失：${name}`;
+        el.className = 'text-[11px] text-rose-600 font-semibold';
+      } else if (!audioInvLoadedAt) {
+        el.textContent = '检查中…';
+        el.className = 'text-[11px] text-slate-500';
+      } else {
+        el.textContent = `本地文件在：${name}`;
+        el.className = 'text-[11px] text-emerald-600 font-semibold';
+      }
+      refetch.classList.toggle('hidden', !(p.audioSourceUrl || hasExternal));
+      del.classList.toggle('hidden', !name);
+      document.getElementById('editPassageTitle').value = p.title || '';
+      renderPassageEditCategories();
+    }
+
+    async function openPassageEdit(pid) {
+      const p = getAllPassages().find(x => x.id === pid) || getActivePassage();
+      if (!p) return;
+      editingPid = p.id;
+      document.getElementById('passageEditModal').classList.remove('hidden');
+      refreshEditAudioStatus();
+      await loadAudioInventory(true);
+      refreshEditAudioStatus();
+    }
+
+    function ensureEditableCopy(p) {
+      let target = state.customPassages.find(cp => cp.id === p.id);
+      if (!target) {
+        target = JSON.parse(JSON.stringify(p));
+        state.customPassages.unshift(target);
+      }
+      return target;
+    }
+
+    async function deletePassageById(pid) {
+      const p = getAllPassages().find(x => x.id === pid);
+      if (!p) return;
+      state.customPassages = state.customPassages.filter(cp => cp.id !== pid);
+      delete state.mastered[pid];
+      delete state.notes[pid];
+      delete state.reviews[pid];
+      Object.keys(state.timestamps).forEach(k => { if (k.startsWith(pid + '::')) delete state.timestamps[k]; });
+      state.hardSentences = state.hardSentences.filter(item => item.pid !== pid);
+      const name = audioNameOf(p);
+      if (name && ENABLE_BACKEND_API && backendOnline) {
+        fetch('/api/audio/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => {});
+      }
+      const rest = getAllPassages();
+      state.activeId = rest.length ? rest[0].id : null;
+      state.sentenceIdx = 0;
+      await saveStateNow();
+      renderAll();
+      loadAudioInventory(true);
+      showToast('已删除该篇目');
+    }
+
+    async function replacePassageAudio(p, audioUrl) {
+      const copy = ensureEditableCopy(p);
+      copy.audioUrl = audioUrl;
+      await saveStateNow();
+      await loadAudioInventory(true);
+      refreshEditAudioStatus();
+      syncNativeAudioUI();
+      renderPassageList();
+      showToast('音频已重新挂上，时间轴与成绩都保留');
+    }
+
+    // ---------- 音频缓存管理 ----------
+    let audioCacheOnlyOrphans = false;
+
+    function fmtBytes(n) {
+      if (!n) return '0 B';
+      if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+      return (n / 1048576).toFixed(1) + ' MB';
+    }
+
+    function renderAudioCache() {
+      const stats = document.getElementById('audioCacheStats');
+      const list = document.getElementById('audioCacheList');
+      const missingBlock = document.getElementById('audioMissingBlock');
+      const missingList = document.getElementById('audioMissingList');
+      if (!list) return;
+      const files = (audioInv.files || []).filter(f => !audioCacheOnlyOrphans || f.orphan);
+      if (stats) {
+        stats.textContent = `${audioInv.count || 0} 个文件 · ${fmtBytes(audioInv.total_bytes)} · 无引用 ${audioInv.orphan_count || 0} 个（${fmtBytes(audioInv.orphan_bytes)}）`;
+      }
+      const missing = audioInv.missing || [];
+      if (missingBlock && missingList) {
+        missingBlock.classList.toggle('hidden', !missing.length);
+        missingList.innerHTML = missing.map(m => {
+          const ref = (m.refs || [])[0] || {};
+          return `<div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-rose-700 truncate">${escapeHtml(ref.title || '(未知篇目)')} · <span class="font-mono">${escapeHtml(m.name)}</span></span>
+            <button data-fix-pid="${escapeHtml(ref.pid || '')}" class="shrink-0 px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-rose-700 font-semibold">去修复</button>
+          </div>`;
+        }).join('');
+      }
+      if (!files.length) {
+        list.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">${audioCacheOnlyOrphans ? '没有无引用的缓存文件' : '本地还没有缓存音频'}</div>`;
+        return;
+      }
+      list.innerHTML = files.map(f => {
+        const when = new Date(f.mtime * 1000).toLocaleString('zh-CN', { hour12: false });
+        const refs = (f.refs || []).map(r => r.title).filter(Boolean);
+        return `<div class="p-2.5 rounded-xl border ${f.orphan ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200 bg-slate-50/50'} flex items-start gap-2">
+          <input type="checkbox" data-audio-name="${escapeHtml(f.name)}" class="mt-1 rounded accent-rose-600" />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(f.name)}</span>
+              <span class="text-[10px] text-slate-500">${fmtBytes(f.bytes)}</span>
+              ${f.orphan ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">无引用</span>' : ''}
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${when}${refs.length ? ' · 用于：' + escapeHtml(refs.join('、')) : ' · 没有篇目在用'}</div>
+          </div>
+          <button data-del-audio="${escapeHtml(f.name)}" class="shrink-0 text-[11px] text-slate-400 hover:text-rose-600">删除</button>
+        </div>`;
+      }).join('');
+    }
+
+    async function pruneAudio(names, orphansOnly) {
+      if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('需要本地后端才能清理'); return; }
+      try {
+        const res = await fetch('/api/audio/prune', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: names || [], orphans_only: Boolean(orphansOnly) })
+        });
+        const data = await res.json();
+        const deleted = new Set(data.deleted || []);
+        if (deleted.size) {
+          state.customPassages.forEach(p => {
+            if (deleted.has(audioNameOf(p))) delete p.audioUrl;
+          });
+          await saveStateNow();
+        }
+        await loadAudioInventory(true);
+        renderAudioCache();
+        renderAll();
+        showToast(deleted.size ? `已删除 ${deleted.size} 个缓存文件，释放 ${fmtBytes(data.freed_bytes)}` : '没有可删的文件');
+      } catch (err) {
+        showToast('清理失败：确认本地后端在线');
+      }
+    }
+
     function renderPassageList() {
       const showArchived = Boolean(state.showArchived);
       const all = getAllPassages();
@@ -5725,6 +6137,7 @@
                   <div class="flex items-center gap-1.5">
                     <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(p.category)}</span>
                     ${hasAudio ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">原声</span>' : ''}
+                    ${isAudioMissing(p) ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">缺音频</span>' : ''}
                     ${(() => { const d = passageDifficulty(p); return `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${difficultyTone(d.band)}" title="难度估算 ${d.score}/100（句均 ${d.avgSentenceWords.toFixed(1)} 词、长词占比 ${Math.round(d.longRatio * 100)}%）">${d.band}</span>`; })()}
                   </div>
                   <span class="text-[11px] font-semibold ${pct === 100 ? 'text-emerald-600' : 'text-slate-400'}">${masteredArr.length}/${p.sentences.length} 句</span>
@@ -5736,6 +6149,7 @@
           }).join('');
       document.getElementById('passageList').innerHTML = html;
       document.getElementById('mobilePassageList').innerHTML = html;
+      paintCategoryChips();
     }
 
     function renderHeader() {
@@ -5755,6 +6169,7 @@
 
       const isCustom = state.customPassages.some(cp => cp.id === p.id);
       document.getElementById('btnDeleteCustom').classList.toggle('hidden', !isCustom);
+      paintActiveAudioHealth();
       document.getElementById('btnAddEbbinghaus').textContent = state.reviews[p.id] ? '已在复习中' : '加入复习';
       syncNativeAudioUI();
     }
@@ -7365,6 +7780,7 @@
       document.getElementById('categoryFilters').addEventListener('click', e => {
         const btn = e.target.closest('.cat-chip');
         if (!btn) return;
+        if (btn.dataset.cat === '__new') { openCategoryModal(); return; }
         state.activeCategory = btn.dataset.cat;
         document.querySelectorAll('.cat-chip').forEach(c => {
           c.className = (c.dataset.cat === state.activeCategory)
@@ -7970,6 +8386,7 @@
             document.getElementById('vocabMsg').textContent = `${word}：下次约 ${data.in_minutes} 分钟后（间隔 ${data.interval_days} 天）`;
             renderVocab();
             refreshVocabBadge();
+    loadAudioInventory(true);
           } catch (err) {
             document.getElementById('vocabMsg').textContent = '评分失败：确认本地后端在线';
           } finally {
@@ -8231,25 +8648,127 @@
           : `已导入“${title}”，共自动拆分为 ${sentences.length} 句`);
       });
 
-      document.getElementById('btnDeleteCustom').addEventListener('click', () => {
+      // 编辑篇目 / 分类 / 音频缓存
+      document.getElementById('btnEditPassage').addEventListener('click', () => {
         const p = getActivePassage();
+        if (p) openPassageEdit(p.id);
+      });
+      document.getElementById('btnClosePassageEdit').addEventListener('click', () => document.getElementById('passageEditModal').classList.add('hidden'));
+      document.getElementById('btnClosePassageEdit2').addEventListener('click', () => document.getElementById('passageEditModal').classList.add('hidden'));
+      document.getElementById('btnSavePassageEdit').addEventListener('click', () => {
+        const p = getAllPassages().find(x => x.id === editingPid);
         if (!p) return;
-        state.customPassages = state.customPassages.filter(cp => cp.id !== p.id);
-        delete state.mastered[p.id];
-        delete state.notes[p.id];
-        delete state.reviews[p.id];
-        Object.keys(state.timestamps).forEach(k => { if (k.startsWith(p.id + '::')) delete state.timestamps[k]; });
-        state.hardSentences = state.hardSentences.filter(item => item.pid !== p.id);
-        // 删篇目时把缓存音频一起删掉，不然 data/audio 会一直变大
-        if (p.audioUrl && p.audioUrl.startsWith('/audio/') && ENABLE_BACKEND_API && backendOnline) {
-          fetch(p.audioUrl, { method: 'DELETE' }).catch(() => {});
-        }
-        const rest = getAllPassages();
-        state.activeId = rest.length ? rest[0].id : null;
-        state.sentenceIdx = 0;
+        const title = (document.getElementById('editPassageTitle').value || '').trim();
+        const category = document.getElementById('editPassageCategory').value || '自定义';
+        const copy = ensureEditableCopy(p);
+        copy.title = title || copy.title;
+        copy.category = category;
         saveState();
         renderAll();
-        showToast('已删除该自定义篇目');
+        document.getElementById('passageEditModal').classList.add('hidden');
+        showToast('已保存');
+      });
+      document.getElementById('editAudioFile').addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        const p = getAllPassages().find(x => x.id === editingPid);
+        if (!file || !p) return;
+        if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('需要本地后端才能上传音频'); return; }
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+          const res = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+          if (!res.ok) throw new Error('upload failed');
+          const data = await res.json();
+          await replacePassageAudio(p, data.audioUrl);
+        } catch (err) {
+          showToast('上传失败：文件太大或格式不支持');
+        } finally {
+          e.target.value = '';
+        }
+      });
+      document.getElementById('btnEditAudioRefetch').addEventListener('click', async () => {
+        const p = getAllPassages().find(x => x.id === editingPid);
+        if (!p) return;
+        const url = p.audioSourceUrl || (String(p.audioUrl || '').startsWith('http') ? p.audioUrl : '');
+        if (!url) { showToast('这条没有保存原始链接，只能上传本地音频'); return; }
+        const btn = document.getElementById('btnEditAudioRefetch');
+        btn.disabled = true;
+        btn.textContent = '下载中…';
+        try {
+          const res = await fetch('/api/audio/refetch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, name: audioNameOf(p) || null })
+          });
+          if (!res.ok) throw new Error('refetch failed');
+          const data = await res.json();
+          await replacePassageAudio(p, data.audioUrl);
+        } catch (err) {
+          showToast('重下失败：链接可能已失效，改用上传本地音频');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '从原始链接重下';
+        }
+      });
+      document.getElementById('btnEditAudioDelete').addEventListener('click', async () => {
+        const p = getAllPassages().find(x => x.id === editingPid);
+        if (!p) return;
+        const name = audioNameOf(p);
+        if (name && ENABLE_BACKEND_API && backendOnline) {
+          try { await fetch('/api/audio/' + encodeURIComponent(name), { method: 'DELETE' }); } catch (e) {}
+        }
+        const copy = ensureEditableCopy(p);
+        delete copy.audioUrl;
+        await saveStateNow();
+        await loadAudioInventory(true);
+        refreshEditAudioStatus();
+        renderAll();
+        showToast('本地音频已删除，句子和成绩都还在');
+      });
+      document.getElementById('btnEditPassageDelete').addEventListener('click', () => {
+        if (!editingPid) return;
+        deletePassageById(editingPid);
+        document.getElementById('passageEditModal').classList.add('hidden');
+      });
+      document.getElementById('btnEditNewCategory').addEventListener('click', openCategoryModal);
+      document.getElementById('btnCloseCategory').addEventListener('click', () => document.getElementById('categoryModal').classList.add('hidden'));
+      document.getElementById('btnCreateCategory').addEventListener('click', createCategory);
+      document.getElementById('newCategoryName').addEventListener('keydown', e => { if (e.key === 'Enter') createCategory(); });
+      document.getElementById('customCategoryList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-delcat]');
+        if (btn) deleteCategory(btn.dataset.delcat);
+      });
+      document.getElementById('btnOpenAudioCache').addEventListener('click', () => {
+        document.getElementById('settingsModal').classList.add('hidden');
+        document.getElementById('audioCacheModal').classList.remove('hidden');
+        loadAudioInventory(true).then(renderAudioCache);
+        renderAudioCache();
+      });
+      document.getElementById('btnCloseAudioCache').addEventListener('click', () => document.getElementById('audioCacheModal').classList.add('hidden'));
+      document.getElementById('chkOrphansOnly').addEventListener('change', e => {
+        audioCacheOnlyOrphans = e.target.checked;
+        renderAudioCache();
+      });
+      document.getElementById('btnPruneOrphans').addEventListener('click', () => pruneAudio([], true));
+      document.getElementById('btnPruneSelected').addEventListener('click', () => {
+        const names = Array.from(document.querySelectorAll('#audioCacheList [data-audio-name]:checked')).map(el => el.dataset.audioName);
+        if (!names.length) { showToast('先勾选要删的缓存'); return; }
+        pruneAudio(names, false);
+      });
+      document.getElementById('audioCacheList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-del-audio]');
+        if (btn) pruneAudio([btn.dataset.delAudio], false);
+      });
+      document.getElementById('audioMissingList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-fix-pid]');
+        if (!btn) return;
+        document.getElementById('audioCacheModal').classList.add('hidden');
+        openPassageEdit(btn.dataset.fixPid);
+      });
+
+      document.getElementById('btnDeleteCustom').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (p) deletePassageById(p.id);
       });
     }
 

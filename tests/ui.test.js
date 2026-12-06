@@ -1380,3 +1380,85 @@ test('生词本：三色状态、筛选、评分后写入下次复习时间', as
     page.close();
   }
 });
+
+test('音频缺失：列表标红、头部提示，能从编辑面板删掉旧缓存', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/audio/inventory': () => ({ ok: true, status: 200, json: async () => ({
+        dir: '/tmp/audio', total_bytes: 1024, count: 1, orphan_count: 0, orphan_bytes: 0,
+        files: [{ name: 'gone.mp3', bytes: 1024, mtime: Date.now() / 1000, refs: [], orphan: false }],
+        missing: [{ name: 'gone.mp3', refs: [] }]
+      }) }),
+      '/api/audio/gone.mp3': () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+    }
+  });
+  try {
+    page.eval("const p = getActivePassage(); p.audioUrl = '/audio/gone.mp3'; 1");
+    await page.eval('loadAudioInventory(true)');
+    await page.settle(6);
+    assert.match(page.text('#passageList'), /缺音频/);
+    assert.equal(page.isHidden('#audioHealthBadge'), false);
+    page.click('#btnEditPassage');
+    assert.equal(page.isHidden('#passageEditModal'), false);
+    assert.match(page.text('#editAudioStatus'), /文件缺失/);
+    page.click('#btnEditAudioDelete');
+    await page.settle(6);
+    assert.equal(page.eval('getActivePassage().audioUrl'), undefined);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('自建分类：能新建、能删，删了篇目回到自定义', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("document.querySelector('#categoryFilters [data-cat=\"__new\"]').click()");
+    assert.equal(page.isHidden('#categoryModal'), false);
+    page.eval("document.getElementById('newCategoryName').value = '剑 18';");
+    page.click('#btnCreateCategory');
+    assert.equal(page.eval('state.customCategories[0]'), '剑 18');
+    assert.equal(page.eval('state.activeCategory'), '剑 18');
+    assert.ok(page.text('#categoryFilters').includes('剑 18'));
+    // 把当前篇目归进去，再删分类
+    page.eval("state.customPassages.forEach(p => p.category = '剑 18'); saveState(); 1");
+    page.eval("document.querySelector('#customCategoryList [data-delcat=\"剑 18\"]')?.click(); 1");
+    // 管理面板可能已关闭，直接调用删除
+    page.eval("deleteCategory('剑 18')");
+    assert.equal(page.eval('state.customCategories.length'), 0);
+    assert.ok(page.eval("state.customPassages.every(p => p.category === '自定义')"));
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('缓存管理：列出文件、清理无引用后把篇目的 audioUrl 一起清掉', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/audio/inventory': () => ({ ok: true, status: 200, json: async () => ({
+        dir: '/tmp/audio', total_bytes: 2048, count: 2, orphan_count: 1, orphan_bytes: 1024,
+        files: [
+          { name: 'keep.mp3', bytes: 1024, mtime: Date.now() / 1000, refs: [{ pid: 'p', title: '在用的' }], orphan: false },
+          { name: 'old.mp3', bytes: 1024, mtime: Date.now() / 1000, refs: [], orphan: true }
+        ],
+        missing: []
+      }) }),
+      '/api/audio/prune': () => ({ ok: true, status: 200, json: async () => ({ ok: true, deleted: ['old.mp3'], freed_bytes: 1024, count: 1 }) })
+    }
+  });
+  try {
+    page.eval("getActivePassage().audioUrl = '/audio/old.mp3'; 1");
+    page.click('#btnOpenAudioCache');
+    await page.settle(8);
+    assert.equal(page.isHidden('#audioCacheModal'), false);
+    assert.match(page.text('#audioCacheStats'), /2 个文件/);
+    assert.ok(page.text('#audioCacheList').includes('old.mp3'));
+    page.click('#btnPruneOrphans');
+    await page.settle(8);
+    assert.equal(page.eval('getActivePassage().audioUrl'), undefined, '删了文件就要把引用清掉');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
