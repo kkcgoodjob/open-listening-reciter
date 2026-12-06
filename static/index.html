@@ -290,6 +290,8 @@
                 <i data-lucide="volume-2" class="w-4 h-4"></i>
                 <span>播放全文（原声）</span>
               </button>
+              <button id="btnAutoGap" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition" title="每句播完停几秒，留给你跟读/复述；再点它切换档位">留白 0s</button>
+              <span id="autoGapBadge" class="hidden px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-semibold"></span>
               <button id="btnStopAudio" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
                 <i data-lucide="square" class="w-3.5 h-3.5"></i>
                 <span>停止</span>
@@ -579,6 +581,18 @@
           </div>
         </div>
 
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-600">复述提示</span>
+          <div id="hintBtns" class="inline-flex rounded-xl border border-slate-200 overflow-hidden">
+            <button data-hint="0" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white">关</button>
+            <button data-hint="1" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">首词</button>
+            <button data-hint="2" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">骨架</button>
+            <button data-hint="3" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">译文</button>
+          </div>
+          <span id="hintUsedTag" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div id="hintBox" class="hidden rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-sm text-amber-900"></div>
+
         <div id="karaokeBox" class="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 text-base sm:text-lg leading-relaxed text-slate-700 min-h-[120px]"></div>
 
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -595,6 +609,7 @@
 
         <div id="recordingActions" class="hidden flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span id="recordingHint" class="text-slate-500"></span>
+          <div id="takeList" class="hidden w-full flex flex-wrap items-center gap-1.5"></div>
           <div class="flex items-center gap-2">
             <button id="btnSaveRecording" class="hidden px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">保存这段录音</button>
             <button id="btnDeleteRecording" class="hidden px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 font-semibold">删除录音</button>
@@ -1412,6 +1427,9 @@
       clozeScope: 'sentence',
       clozeSeed: 1,
       wpm: 140,
+      hintLevel: 0,          // 复述提示档：0 关 / 1 首词 / 2 骨架 / 3 译文
+      hintUse: {},           // { "pid::idx": 最近一次录音用的提示档 }
+      autoGap: 0,            // 每句播完留白秒数，0 = 关
       // 快捷键：值为 "修饰键+KeyboardEvent.code"，界面里可重新录制
       hotkeys: {
         play: 'Ctrl+Space',
@@ -1457,6 +1475,9 @@
         mistakeSentences: state.mistakeSentences,
         speech: state.speech,
         autoSaveRecording: Boolean(state.autoSaveRecording),
+        hintLevel: Number(state.hintLevel) || 0,
+        hintUse: state.hintUse || {},
+        autoGap: Number(state.autoGap) || 0,
         studySeconds: state.studySeconds,
         studyByDay: state.studyByDay || {},
         sentencesByDay: state.sentencesByDay || {},
@@ -1915,6 +1936,7 @@
           player.pause();
           try { player.currentTime = abPointB; } catch (err) {}
           segmentStopRaf = null;
+          if (playingSentenceIdx !== null) scheduleAutoGap(playingSentenceIdx);
           return;
         }
         segmentStopRaf = RAF(tick);
@@ -1932,9 +1954,12 @@
       return stop;
     }
 
+    let playingSentenceIdx = null;
+
     function playSentenceAt(idx) {
       const p = getActivePassage();
       if (!p) return;
+      cancelAutoGap();
       const s = p.sentences[idx];
       if (!s) return;
       const audioSrc = sessionAudioUrls[p.id] || p.audioUrl;
@@ -1949,6 +1974,7 @@
         abPointA = ts.start;
         abPointB = segmentStopFor(p, idx, ts.end);
         player.currentTime = ts.start;
+        playingSentenceIdx = idx;
         player.play().catch(() => {});
         armSegmentStop();
         updateABText();
@@ -1984,6 +2010,8 @@
         showToast('这一段还没有时间轴，先点逐句精修里的「设为起点」或跑一次原生音频转文本');
         return;
       }
+      playingSentenceIdx = null;
+      cancelAutoGap();
       abPointA = start;
       abPointB = end;
       player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
@@ -2320,7 +2348,41 @@
     }
 
     // ---------- 录音留存（默认临时，可开启自动保存） ----------
-    const sessionRecordings = {};   // key -> { url, blob }，只活在本次会话内存里
+    // key -> { url, blob, takes: [{ url, blob, at, score }] }，只活在本次会话内存里；
+    // takes 保留最近 3 次，方便同一句并排回听（刷新就没了，要留档点「保存这段录音」）
+    const sessionRecordings = {};
+    const MAX_TAKES = 3;
+
+    function pushTake(key, url, blob) {
+      const sess = sessionRecordings[key] || { takes: [] };
+      sess.takes = (sess.takes || []).concat([{ url, blob, at: Date.now(), score: null }]);
+      if (sess.takes.length > MAX_TAKES) sess.takes = sess.takes.slice(-MAX_TAKES);
+      sess.url = url;
+      sess.blob = blob;
+      sessionRecordings[key] = sess;
+      return sess;
+    }
+
+    function markTakeScore(blob, score) {
+      Object.values(sessionRecordings).forEach(sess => {
+        (sess.takes || []).forEach(t => {
+          if (t.blob === blob) t.score = score;
+        });
+      });
+      paintRecordingRow();
+    }
+
+    function renderTakes(key) {
+      const box = document.getElementById('takeList');
+      if (!box) return;
+      const takes = ((sessionRecordings[key] || {}).takes) || [];
+      if (takes.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.classList.remove('hidden');
+      box.innerHTML = `<span class="text-[11px] text-slate-400">本句最近 ${takes.length} 次（点着回听对比）：</span>` + takes.map((t, i) => {
+        const label = `第 ${i + 1} 次` + (typeof t.score === 'number' ? ` · ${t.score} 分` : '');
+        return `<button data-take="${i}" class="btn-take px-2 py-0.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-[11px] font-semibold text-slate-600">${label}</button>`;
+      }).join('');
+    }
 
     function recordingKey() {
       const p = getActivePassage();
@@ -2357,6 +2419,7 @@
         btnDel.classList.add('hidden');
         if (player.src !== sess.url) player.src = sess.url;
         player.classList.remove('hidden');
+        renderTakes(key);
         return;
       }
       hint.textContent = '这句还没有录音';
@@ -2364,6 +2427,7 @@
       btnDel.classList.add('hidden');
       player.classList.add('hidden');
       player.removeAttribute('src');
+      renderTakes(key);
     }
 
     async function saveRecording(blob, key) {
@@ -2461,6 +2525,7 @@
           tailDrop: prosody && prosody.summary ? prosody.summary.tailDrop : null
         });
         renderRecitationCard(r, hasRef, node.attempts, prosody);
+        markTakeScore(blob, r.score);
         renderScoreTimeline();
         maybeEnqueueSentence(tsKey(p.id, idx), r.score, 'speech', `第 ${idx + 1} 句`);
       } catch (err) {
@@ -2575,6 +2640,7 @@
           no: i + 1, en: s.en || '', cn: s.cn || '',
           score: rec.score, band: rec.band, ratio: rec.ratio, wpm: rec.wpm, refWpm: rec.refWpm,
           pauseCount: rec.pauseCount, pauseTotalMs: rec.pauseTotalMs, spanMs: rec.spanMs, startMs: rec.startMs,
+          hint: Number(state.hintUse[tsKey(p.id, i)]) || 0,
           hitRate: (Array.isArray(rec.attempts) && rec.attempts.length && typeof rec.attempts[rec.attempts.length - 1].hitRate === 'number')
             ? rec.attempts[rec.attempts.length - 1].hitRate
             : (typeof rec.hitRate === 'number' ? rec.hitRate : null)
@@ -2840,6 +2906,7 @@
           ${statCard('FC 折算均值', fcText, fcHint)}
           ${statCard('最弱一句', st.weakest ? st.weakest.score + ' 分' : '—', st.weakest ? '第 ' + st.weakest.no + ' 句' : '暂未录音')}
         </div>
+        ${st.recorded ? `<div class="text-[11px] text-slate-500">脱稿情况：${st.hintFree} / ${st.recorded} 句在无提示下录完（${Math.round((st.hintFreeRate || 0) * 100)}%）；带提示的句子分数只能当"有脚手架"的成绩看。</div>` : ''}
         ${lexBlock}
         <div>
           <div class="text-xs font-bold text-slate-700 mb-1.5">逐句成绩</div>
@@ -5533,7 +5600,7 @@
                   <span class="text-[11px] font-semibold ${pct === 100 ? 'text-emerald-600' : 'text-slate-400'}">${masteredArr.length}/${p.sentences.length} 句</span>
                 </div>
                 <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
-                <div class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(p.subtitle)}</div>
+                ${(p.subtitle || p.source) ? `<div class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(p.subtitle || p.source)}</div>` : ''}
               </button>
             `;
           }).join('');
@@ -5880,6 +5947,127 @@
       if (btn) btn.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>开始原速挑战</span>`;
     }
 
+    // ---------- 复述提示（三级脚手架：首词 → 骨架 → 译文） ----------
+    const HINT_LABELS = ['关', '首词', '骨架', '译文'];
+    const HINT_STOPWORDS = new Set(('a an the and or but so because if when while that this these those it its is are was were be been being am do does did have has had will would can could should may might must not no nor of in on at to for from by with about into over after before than as there here i you he she we they me him her us them my your his our their').split(' '));
+
+    function skeletonOf(text) {
+      return String(text || '').split(/\s+/).filter(Boolean).map(w => {
+        const m = w.match(/[A-Za-z]/);
+        if (!m) return w;
+        return m[0].toLowerCase() + '_'.repeat(Math.max(0, w.replace(/[^A-Za-z]/g, '').length - 1)) + (/[,.;:!?]$/.test(w) ? w.slice(-1) : '');
+      }).join(' ');
+    }
+
+    function hintContent(level, s) {
+      const text = String((s && s.en) || '').trim();
+      if (!text) return '';
+      const words = text.split(/\s+/).filter(Boolean);
+      if (level === 1) {
+        const sec = Math.max(1, Math.round(words.length / (state.wpm || 140) * 60));
+        return `以「${words[0]}」开头 · 共 ${words.length} 词 · 原速约 ${sec} 秒`;
+      }
+      if (level === 2) {
+        const key = words.filter(w => !HINT_STOPWORDS.has(w.toLowerCase().replace(/[^a-z']/g, ''))).slice(0, 6);
+        return `关键词（${key.length} 个）：` + key.map(w => w[0].toLowerCase() + '…').join(' · ')
+          + `<div class="mt-1 font-mono text-xs tracking-wide text-amber-800/80">${escapeHtml(skeletonOf(text))}</div>`;
+      }
+      if (level === 3) {
+        if (s && s.cn) return escapeHtml(s.cn);
+        return `<span class="text-xs text-amber-700/70">这句还没有译文，先给你整句骨架：</span>`
+          + `<div class="mt-1 font-mono text-xs tracking-wide">${escapeHtml(skeletonOf(text))}</div>`;
+      }
+      return '';
+    }
+
+    function renderHintPanel() {
+      const p = getActivePassage();
+      const box = document.getElementById('hintBox');
+      const tag = document.getElementById('hintUsedTag');
+      if (!box || !p) return;
+      const idx = state.sentenceIdx;
+      const s = p.sentences[idx] || {};
+      const level = Math.max(0, Math.min(3, Number(state.hintLevel) || 0));
+      document.querySelectorAll('.hint-btn').forEach(btn => {
+        const lv = parseInt(btn.dataset.hint, 10);
+        btn.className = lv === level
+          ? 'hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white' + (lv ? ' border-l border-indigo-500' : '')
+          : 'hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50' + (lv ? ' border-l border-slate-200' : '');
+      });
+      if (level === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      } else {
+        box.classList.remove('hidden');
+        box.innerHTML = hintContent(level, s);
+      }
+      if (tag) {
+        const used = state.hintUse[tsKey(p.id, idx)];
+        tag.textContent = used ? `本句上次用了 ${used} 级提示（${HINT_LABELS[used]}）` : '本句上次无提示';
+        tag.className = used ? 'text-[11px] text-amber-600 font-semibold' : 'text-[11px] text-emerald-600 font-semibold';
+      }
+    }
+
+    function bindHints() {
+      document.querySelectorAll('.hint-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.hintLevel = parseInt(btn.dataset.hint, 10) || 0;
+          saveState();
+          renderHintPanel();
+        });
+      });
+    }
+
+    // ---------- 自动留白：一句播完停 N 秒，再自动播下一句 ----------
+    let autoGapTimer = null;
+    let autoGapLeft = 0;
+    let autoGapNext = null;
+    const AUTO_GAP_STEPS = [0, 2, 3, 5, 8];
+
+    function cancelAutoGap(keepBadge) {
+      if (autoGapTimer) { clearInterval(autoGapTimer); autoGapTimer = null; }
+      autoGapLeft = 0;
+      autoGapNext = null;
+      const badge = document.getElementById('autoGapBadge');
+      if (badge && !keepBadge) { badge.classList.add('hidden'); badge.textContent = ''; }
+    }
+
+    function paintAutoGapButton() {
+      const btn = document.getElementById('btnAutoGap');
+      if (!btn) return;
+      const gap = Number(state.autoGap) || 0;
+      btn.textContent = gap ? `留白 ${gap}s` : '留白 0s';
+      btn.className = gap
+        ? 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-700 text-xs font-semibold transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition';
+      btn.title = gap ? `每句播完停 ${gap} 秒再自动下一句；点它切换档位` : '每句播完留几秒给你复述；点它切换档位';
+    }
+
+    function scheduleAutoGap(idx) {
+      const p = getActivePassage();
+      const gap = Number(state.autoGap) || 0;
+      if (!p || !gap || state.loopSentence) return;
+      if (idx + 1 >= p.sentences.length) return;
+      const badge = document.getElementById('autoGapBadge');
+      cancelAutoGap(true);
+      autoGapLeft = gap;
+      autoGapNext = idx + 1;
+      if (badge) {
+        badge.classList.remove('hidden');
+        badge.textContent = `留白 ${autoGapLeft}s → 第 ${idx + 2} 句`;
+      }
+      autoGapTimer = setInterval(() => {
+        autoGapLeft -= 1;
+        if (autoGapLeft <= 0) {
+          const next = autoGapNext;
+          cancelAutoGap();
+          if (next !== null && Number(state.autoGap)) playSentenceAt(next);
+          return;
+        }
+        if (badge) badge.textContent = `留白 ${autoGapLeft}s → 第 ${(autoGapNext || 0) + 1} 句`;
+      }, 1000);
+    }
+
     function renderStep4() {
       stopSyncChallenge();
       const p = getActivePassage();
@@ -5899,6 +6087,8 @@
       }
       renderScoreTimeline();
       paintRecordingRow();
+      renderHintPanel();
+      paintAutoGapButton();
     }
 
     // 整篇复述分数时间轴：一根柱子 = 一句，点击跳句
@@ -7170,13 +7360,24 @@
       });
 
       // Sentence navigation & hard sentence star
+      document.getElementById('btnAutoGap').addEventListener('click', () => {
+        const cur = Number(state.autoGap) || 0;
+        const i = AUTO_GAP_STEPS.indexOf(cur);
+        state.autoGap = AUTO_GAP_STEPS[(i + 1) % AUTO_GAP_STEPS.length];
+        cancelAutoGap();
+        saveState();
+        paintAutoGapButton();
+        showToast(state.autoGap ? `每句播完留 ${state.autoGap} 秒给你复述，再自动播下一句` : '已关闭自动留白');
+      });
       document.getElementById('btnPrevSentence').addEventListener('click', () => {
         if (!getActivePassage()) return;
+        cancelAutoGap();
         if (state.sentenceIdx > 0) { stopSpeech(); state.sentenceIdx--; renderActiveStep(); }
       });
       document.getElementById('btnNextSentence').addEventListener('click', () => {
         const p = getActivePassage();
         if (!p) return;
+        cancelAutoGap();
         if (state.sentenceIdx < p.sentences.length - 1) { stopSpeech(); state.sentenceIdx++; renderActiveStep(); }
       });
       document.getElementById('btnToggleHardSentence').addEventListener('click', () => {
@@ -7501,7 +7702,7 @@
             stream.getTracks().forEach(t => t.stop());
 
             const key = recordingKey();
-            if (key) sessionRecordings[key] = { url: player.src, blob };
+            if (key) pushTake(key, player.src, blob);
 
             if (state.autoSaveRecording && key) {
               saveRecording(blob, key)
@@ -7518,6 +7719,17 @@
           };
           mediaRecorder.start();
           isRecording = true;
+          {
+            const p0 = getActivePassage();
+            const k0 = p0 ? tsKey(p0.id, state.sentenceIdx) : null;
+            if (k0) {
+              const lv = Number(state.hintLevel) || 0;
+              if (lv > 0) state.hintUse[k0] = lv;
+              else delete state.hintUse[k0];
+              saveState();
+              renderHintPanel();
+            }
+          }
           btn.innerHTML = `<i data-lucide="square" class="w-4 h-4"></i><span>停止录音</span>`;
           btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition';
           status.textContent = '正在录音中... 试着不看稿原速背诵';
@@ -7527,6 +7739,18 @@
         }
       });
 
+      document.getElementById('takeList').addEventListener('click', e => {
+        const btn = e.target.closest && e.target.closest('.btn-take');
+        if (!btn) return;
+        const key = recordingKey();
+        const takes = ((sessionRecordings[key] || {}).takes) || [];
+        const take = takes[parseInt(btn.dataset.take, 10)];
+        if (!take) return;
+        const player = document.getElementById('recordedAudioPlayer');
+        player.classList.remove('hidden');
+        player.src = take.url;
+        player.play().catch(() => {});
+      });
       document.getElementById('btnSaveRecording').addEventListener('click', async () => {
         const key = recordingKey();
         const sess = key && sessionRecordings[key];
@@ -7870,6 +8094,8 @@
     bindCoach();
     bindExam();
     bindPhoneme();
+    bindHints();
+    paintAutoGapButton();
     bindLearning();
     bindCachePanel();
     renderSavedLinks();

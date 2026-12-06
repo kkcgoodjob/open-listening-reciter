@@ -28,6 +28,10 @@
 | 19 | 3D 知识星图（球面布点、拖动旋转、缩放、点星进篇目、空库星尘） | ✅ 已完成 | `static/star.js`、`static/index.html`、`tests/star.test.js` |
 | 20 | 音素层（逐词 IPA + 音节 + 重音 + 中文母语者提示） | ✅ 已完成（目标读音，不做录音音素识别） | `backend/phoneme.py`、`backend/main.py`、`static/index.html`、`tests/test_phoneme.py` |
 | 21 | 音素三处入口（本句音标 / 闪卡背面 / 录音对照补漏读词） | ✅ 已完成 | `static/index.html` |
+| 22 | 复述提示脚手架（关 / 首词 / 骨架 / 译文，记录每句用了哪级） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 23 | 脱稿率（报告与成绩单里区分"无提示"与"带提示"） | ✅ 已完成 | `static/report.js`、`static/index.html`、`tests/report.test.js` |
+| 24 | 自动留白（0/2/3/5/8 秒，倒数后自动下一句） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 25 | 多 take 回听（同句最近 3 次，点哪次听哪次） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -42,6 +46,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-06 · #22–#25 提示脚手架 / 脱稿率 / 自动留白 / 多 take
+
+- **改了什么**：复述区加三级提示（首词→骨架→译文），录音时记录本句用的提示档；报告与 Markdown 成绩单加「无提示录完（脱稿）」；播放器加自动留白档位与倒数；同一句保留最近 3 次录音并可逐次回听。
+- **动了哪些文件**：`static/index.html`（提示面板、留白调度、take 存储与回听）、`static/report.js`（hint 字段与统计、Markdown 两列）、`tests/ui.test.js`（+3 条）、`tests/report.test.js`（+1 条）、`CHANGELOG.md`、`docs/dev/PROGRESS.md`、`docs/dev/CODE_MAP.md`、`docs/METHOD.md`。
+- **怎么验收**：`node --test tests/*.test.js` 165 条全绿；手动：第 4 步点「骨架」看到首字母占位，录一句后句上出现「本句上次用了 2 级提示」；「留白」切到 3s 播一句，播完倒数再自动下一句；同一句录两次后出现「第 1 次 / 第 2 次」按钮。
+- **踩过的坑**：留白倒计时必须在换句、整段播放、停止时取消，否则会在用户已经切走之后突然出声；多 take 的分数是异步算出来的，出分后要回填到对应那条 take（按 blob 认领），不然列表一直显示"没分"。
+- **还剩什么**：提示档位只记"最近一次"，没有做"同一句从 3 级降到 0 级"的进阶曲线；多 take 只在内存里，刷新即失（要留档仍是「保存这段录音」）。
+
 
 ### 2026-12-06 · #18–#21 真题库 / 星图 / 音素
 

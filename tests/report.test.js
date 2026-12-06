@@ -266,3 +266,17 @@ test('buildMetrics 空输入给六条空序列', () => {
   assert.equal(out.series[0].avg, null);
   assert.deepEqual(out.labels, []);
 });
+
+test('脱稿率：带提示的录音照收，但要单独算比例', () => {
+  const input = base();
+  input.sentences[0].hint = 0;
+  input.sentences[1].hint = 2;
+  input.sentences[2].hint = 3;
+  const r = Report.buildReport(input);
+  assert.equal(r.stats.recorded, 3);
+  assert.equal(r.stats.hintFree, 1);
+  assert.equal(r.stats.hintFreeRate, 0.33);
+  assert.equal(r.rows[1].hint, 2, '逐句成绩里要留着这句用了哪级');
+  const md = Report.toMarkdown(r);
+  assert.ok(md.includes('脱稿') || md.includes('提示'), '成绩单要能看到这件事');
+});

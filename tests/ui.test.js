@@ -1270,3 +1270,77 @@ test('星图：没有 canvas 时给提示不崩，数据点按掌握度算', asy
     page.close();
   }
 });
+
+test('复述提示：三级脚手架能逐级加码，且记住本句上次用了哪级', async () => {
+  const page = await mountPage();
+  try {
+    page.click('.step-tab[data-step="4"]');
+    assert.equal(page.isHidden('#hintBox'), true, '默认 0 级不占地方');
+    page.click('.hint-btn[data-hint="1"]');
+    assert.equal(page.isHidden('#hintBox'), false);
+    assert.match(page.text('#hintBox'), /以「/);
+    assert.match(page.text('#hintBox'), /共 \d+ 词/);
+    page.click('.hint-btn[data-hint="2"]');
+    assert.match(page.text('#hintBox'), /关键词/);
+    assert.match(page.text('#hintBox'), /_/, '骨架要有下划线占位');
+    page.click('.hint-btn[data-hint="3"]');
+    const box = page.text('#hintBox');
+    assert.ok(box.length > 0);
+    assert.equal(page.eval('state.hintLevel'), 3);
+    // 换句后提示面板跟着换，不残留上一句
+    page.eval('state.sentenceIdx = 1; renderStep4();');
+    assert.equal(page.isHidden('#hintBox'), false);
+    page.click('.hint-btn[data-hint="0"]');
+    assert.equal(page.isHidden('#hintBox'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('自动留白：点一下切一档，入库，关闭后标签回到 0s', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.eval('state.autoGap'), 0);
+    assert.match(page.text('#btnAutoGap'), /留白 0s/);
+    page.click('#btnAutoGap');
+    assert.equal(page.eval('state.autoGap'), 2);
+    assert.match(page.text('#btnAutoGap'), /留白 2s/);
+    page.click('#btnAutoGap');
+    page.click('#btnAutoGap');
+    assert.equal(page.eval('state.autoGap'), 5);
+    // 切到 8 再回 0
+    page.click('#btnAutoGap');
+    assert.equal(page.eval('state.autoGap'), 8);
+    page.click('#btnAutoGap');
+    assert.equal(page.eval('state.autoGap'), 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('多 take：同一句保留最近几次录音，能点着回听', async () => {
+  const page = await mountPage();
+  try {
+    const key = page.eval('tsKey(getActivePassage().id, state.sentenceIdx)');
+    page.eval(`pushTake(${JSON.stringify(key)}, 'blob:take-1', { tag: 1 });`);
+    page.eval(`pushTake(${JSON.stringify(key)}, 'blob:take-2', { tag: 2 });`);
+    page.eval('paintRecordingRow()');
+    assert.equal(page.isHidden('#takeList'), false);
+    assert.match(page.text('#takeList'), /第 1 次/);
+    assert.match(page.text('#takeList'), /第 2 次/);
+    // 超过 3 次只留最近三次
+    page.eval(`pushTake(${JSON.stringify(key)}, 'blob:take-3', {}); pushTake(${JSON.stringify(key)}, 'blob:take-4', {});`);
+    page.eval('paintRecordingRow()');
+    assert.equal(page.eval(`sessionRecordings[${JSON.stringify(key)}].takes.length`), 3);
+    assert.doesNotMatch(page.text('#takeList'), /第 4 次/);
+    // 点第二次会把播放器换到那一段
+    page.eval("document.querySelector('.btn-take[data-take=\"1\"]').click()");
+    const src = page.eval("document.getElementById('recordedAudioPlayer').getAttribute('src')");
+    assert.equal(src, 'blob:take-3');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

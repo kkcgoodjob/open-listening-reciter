@@ -106,6 +106,7 @@
         pauseTotalMs: num(s.pauseTotalMs),
         spanMs: num(s.spanMs),
         startMs: num(s.startMs),
+        hint: num(s.hint) || 0,
         level: levelOf(score)
       };
     });
@@ -134,6 +135,8 @@
       best: best ? { no: best.no, score: best.score } : null,
       studyMinutes: num(input.studySeconds) ? Math.round(input.studySeconds / 60) : 0
     };
+    stats.hintFree = recorded.filter(function (r) { return !r.hint; }).length;
+    stats.hintFreeRate = recorded.length ? round(stats.hintFree / recorded.length, 2) : 0;
     var bands = recorded.map(function (r) { return r.band; }).filter(function (v) { return v !== null; });
     if (bands.length) {
       stats.fcMin = Math.min.apply(null, bands);
@@ -424,6 +427,7 @@
     L.push('| 流利度折算（FC 维度） | ' + (s.fcAvg === null ? '—' : band(s.fcAvg) + '（区间 ' + band(s.fcMin) + '–' + band(s.fcMax) + '）') + ' |');
     L.push('| 达到 85 分 | ' + s.passCount + ' 句 |');
     L.push('| 最弱一句 | ' + (s.weakest ? '第 ' + s.weakest.no + ' 句（' + s.weakest.score + ' 分）' : '—') + ' |');
+    L.push('| 无提示录完（脱稿） | ' + s.hintFree + ' / ' + s.recorded + '（' + Math.round((s.hintFreeRate || 0) * 100) + '%） |');
     L.push('| 最好一句 | ' + (s.best ? '第 ' + s.best.no + ' 句（' + s.best.score + ' 分）' : '—') + ' |');
     L.push('');
     L.push('## 二、逐句成绩');
@@ -431,12 +435,12 @@
     if (!r.rows.length) {
       L.push('（这篇还没有句子）');
     } else {
-      L.push('| # | 综合分 | FC 折算 | 时长比 | 语速 | 停顿 | 状态 |');
-      L.push('| --- | --- | --- | --- | --- | --- | --- |');
+      L.push('| # | 综合分 | FC 折算 | 时长比 | 语速 | 停顿 | 提示 | 状态 |');
+      L.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
       r.rows.forEach(function (row) {
         L.push('| ' + row.no + ' | ' + (row.score === null ? '—' : row.score) + ' | ' + band(row.band) + ' | ' +
           pct(row.ratio) + ' | ' + (row.wpm === null ? '—' : row.wpm + ' WPM') + ' | ' +
-          row.pauseCount + ' 处 | ' + LEVEL_TEXT[row.level] + ' |');
+          row.pauseCount + ' 处 | ' + (row.hint ? row.hint + ' 级' : '无') + ' | ' + LEVEL_TEXT[row.level] + ' |');
       });
       L.push('');
       var need = r.rows.filter(function (row) { return row.level !== 'pass'; });
