@@ -764,6 +764,7 @@ def sentences_from_words(words: List[Any]) -> List[Dict[str, Any]]:
         text = " ".join((getattr(x, "word", "") or "").strip() for x in unit).strip()
         text = re.sub(r"\s+", " ", text)
         text = re.sub(r"\s+([,.!?;:])", r"\1", text)   # "word ," -> "word,"
+        text = re.sub(r"\s+(-+)", r"\1", text)          # "two -minute" -> "two-minute"
         if len(text) <= 1:
             continue
         raw.append(
@@ -2640,3 +2641,4 @@ async def save_state(payload: StatePayload, force: bool = False):
         )
         conn.commit()
     return {"ok": True, "updated_at": time.time()}
+
