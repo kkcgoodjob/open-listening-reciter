@@ -3107,6 +3107,24 @@
       renderPassageList();
     }
 
+    function discardBatchPassage(it) {
+      if (!it || !it.passageId) return;
+      const pid = it.passageId;
+      const passage = getAllPassages().find(x => x.id === pid);
+      state.customPassages = (state.customPassages || []).filter(x => x.id !== pid);
+      if (state.activeId === pid) {
+        const rest = getAllPassages();
+        state.activeId = rest.length ? rest[0].id : null;
+      }
+      delete state.mastered[pid];
+      Object.keys(state.timestamps || {}).forEach(k => { if (k.startsWith(pid + '::')) delete state.timestamps[k]; });
+      if (passage && passage.audioUrl && passage.audioUrl.startsWith('/audio/') && ENABLE_BACKEND_API && backendOnline) {
+        fetch(passage.audioUrl, { method: 'DELETE' }).catch(() => {});
+      }
+      it.passageId = null;
+      saveState();
+    }
+
     async function runBatchQueue() {
       if (batchRunning) return;
       batchRunning = true;
@@ -3119,6 +3137,8 @@
           } catch (err) {
             next.status = 'failed';
             next.error = err && err.message ? err.message : '未知错误';
+            // 转写失败的那篇只是空壳，留着只会让素材库变脏；重试时会重新建一篇干净的
+            discardBatchPassage(next);
           }
           renderBatchPanel();
         }

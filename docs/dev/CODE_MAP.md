@@ -261,6 +261,11 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 最小 5 词合并 | `mergeShortSentences`（前端）/ `merge_short_sentences`（后端） | 文本导入、字幕导入、转写拼句全部生效 |
 | 句界按音频能量校准 | `audio_envelope_db` / `_gap_valley` / `_trim_energy_start`（后端） | 句尾切两句之间的静音谷底，句首切真正起声处；没有音频时退回 `PAD_HEAD/PAD_TAIL` |
 | 播放定点停 | `armSegmentStop` / `cancelSegmentStop` / `segmentStopFor`（前端） | rAF 逐帧比对 `currentTime`，提前 `STOP_LEAD=0.03s` 停并回落到句尾；同时被下一句句首夹住 |
+| 今日目标环 | `goalProgress` / `renderGoalCard` / `editDailyGoal` | `state.dailyGoal={minutes,sentences}`、`state.sentencesByDay`；侧栏 `#goalArc` |
+| 连续学习天数 | `studyStreak(byDay)` | 今天没学不算断，从昨天往前数 |
+| 学习热力图 | `heatCells` / `heatColor` / `renderHeatmap` / `bindHeatmap` | 26 周 × 7 = 182 格，`#heatmapGrid` / `#heatmapSummary` / `#heatmapDetail` |
+| 批量导入 | `enqueueBatch` / `runBatchQueue` / `processBatchItem` / `discardBatchPassage` | 多文件排队，逐条上传+转写；失败清空壳篇目，可单条重试 |
+| 错词本分析 | `mistakeStats` / `renderMistakeStats` | 写错/写漏/拼错分组 + 高频词 Top8，`#mistakeStats` |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -365,7 +370,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**139 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**144 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -381,7 +386,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/lexical.test.js` | 5 | `LexicalCore` | 唯一率、实词计数、输入输出比三档、缺数据返回 null |
 | `tests/waveform.test.js` | 6 | `WaveformCore` | 桶数、静音保持 0、空输入、区间比例、重叠/空隙/倒置 |
 | `tests/dataset.test.js` | 5 | `DatasetCore` | 一行一次尝试、id 哈希、缺失留空、CSV 表头、数据卡片 |
-| `tests/ui.test.js` | 29 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
+| `tests/ui.test.js` | 34 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
