@@ -210,3 +210,29 @@ test('汇总：全部达标时给出换素材的建议，名单为空', () => {
   assert.equal(r.weakest.length, 0);
   assert.ok(r.advice.some(a => /都在 85 分以上/.test(a)));
 });
+
+// ---------------- 十篇里程碑 ----------------
+
+test('buildMilestones 按覆盖率与掌握度分三档，并给出折线数据', () => {
+  const { buildMilestones } = require('../static/report.js');
+  const out = buildMilestones({
+    passages: [
+      { title: 'A', sentences: [{}, {}], points: { 0: { score: 90 }, 1: { score: 88 } }, mastered: 2, archived: true },
+      { title: 'B', sentences: [{}, {}], points: { 0: { score: 72 } }, mastered: 0 },
+      { title: 'C', sentences: [{}, {}], points: {}, mastered: 0 }
+    ]
+  });
+  assert.equal(out.kind, 'milestone');
+  assert.deepEqual(out.items.map(i => i.status), ['done', 'doing', 'todo']);
+  assert.equal(out.items[0].avg, 89);
+  assert.equal(out.items[1].avg, 72);
+  assert.equal(out.items[2].avg, null);
+  assert.deepEqual(out.stats, { done: 1, doing: 1, todo: 1, total: 3, avgAll: 81 });
+});
+
+test('buildMilestones 空输入不炸', () => {
+  const { buildMilestones } = require('../static/report.js');
+  const out = buildMilestones({ passages: [] });
+  assert.deepEqual(out.items, []);
+  assert.equal(out.stats.avgAll, null);
+});

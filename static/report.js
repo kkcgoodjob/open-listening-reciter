@@ -487,10 +487,57 @@
     return L.join('\n');
   }
 
+  /**
+   * 十篇里程碑：按篇目顺序给出「未开始 / 进行中 / 已完成」与平均分折线数据。
+   * passages: [{ title, archived, sentences: [], points: {idx: rec}, mastered: n }]
+   */
+  function buildMilestones(input) {
+    var passages = (input && input.passages) || [];
+    var items = passages.map(function (p) {
+      var sentences = p.sentences || [];
+      var points = p.points || {};
+      var scored = [];
+      sentences.forEach(function (_, i) {
+        var rec = points[i];
+        if (rec && num(rec.score) !== null) scored.push(num(rec.score));
+      });
+      var avg = scored.length ? Math.round(scored.reduce(function (a, b) { return a + b; }, 0) / scored.length) : null;
+      var coverage = sentences.length ? scored.length / sentences.length : 0;
+      var masteredPct = sentences.length ? Math.min(1, (p.mastered || 0) / sentences.length) : 0;
+      var done = Boolean(p.archived) || (coverage >= 0.8 && masteredPct >= 0.8 && avg !== null && avg >= PASS_SCORE);
+      var status = !scored.length ? 'todo' : (done ? 'done' : 'doing');
+      return {
+        title: p.title,
+        status: status,
+        avg: avg,
+        recorded: scored.length,
+        total: sentences.length,
+        coverage: coverage,
+        masteredPct: masteredPct
+      };
+    });
+    var done = items.filter(function (i) { return i.status === 'done'; }).length;
+    var doing = items.filter(function (i) { return i.status === 'doing'; }).length;
+    var todo = items.filter(function (i) { return i.status === 'todo'; }).length;
+    var avgs = items.filter(function (i) { return i.avg !== null; }).map(function (i) { return i.avg; });
+    return {
+      kind: 'milestone',
+      items: items,
+      stats: {
+        done: done,
+        doing: doing,
+        todo: todo,
+        total: items.length,
+        avgAll: avgs.length ? Math.round(avgs.reduce(function (a, b) { return a + b; }, 0) / avgs.length) : null
+      }
+    };
+  }
+
   return {
     PASS_SCORE: PASS_SCORE,
     buildReport: buildReport,
     buildRollup: buildRollup,
+    buildMilestones: buildMilestones,
     toMarkdown: toMarkdown,
     sentenceAdvice: sentenceAdvice,
     fmtStamp: fmtStamp,

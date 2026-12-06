@@ -94,3 +94,24 @@ def test_whisper_status_exposes_progress_fields() -> None:
     assert "install_progress" in payload
     assert "model_progress" in payload
     assert payload["install_total"] > 0
+
+
+def test_asr_missing_file_returns_404() -> None:
+    response = client.post("/api/audio/asr", json={"audio_url": "/audio/nope.webm"})
+
+    assert response.status_code == 404
+
+
+def test_asr_transcribes_user_recording(monkeypatch) -> None:
+    from backend import main as backend_main
+
+    audio = backend_main.AUDIO_DIR / "rec_test.webm"
+    audio.write_bytes(b"fake-audio")
+    monkeypatch.setattr(backend_main, "transcribe_file_to_text", lambda path, model: " hello world ")
+    try:
+        response = client.post("/api/audio/asr", json={"audio_url": "/audio/rec_test.webm"})
+    finally:
+        audio.unlink(missing_ok=True)
+
+    assert response.status_code == 200
+    assert response.json()["text"] == " hello world "

@@ -752,6 +752,17 @@ def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en")
     return merge_segments_into_sentences(raw_items)
 
 
+def transcribe_file_to_text(audio_path: Path, model_size: str = "base.en") -> str:
+    """把一段音频整体转成一行文本（给"用户录音 → 词级对照"用）。"""
+    _ensure_whisper_deps()
+    model = get_whisper_model(model_size)
+    segments, _info = model.transcribe(
+        str(audio_path), beam_size=3, vad_filter=True, condition_on_previous_text=False
+    )
+    parts = [re.sub(r"\s+", " ", seg.text or "").strip() for seg in segments]
+    return " ".join([p for p in parts if p]).strip()
+
+
 def _guess_ext(url: str) -> str:
     suffix = Path(urlparse(url).path).suffix.lower()
     if suffix in (".mp3", ".m4a", ".wav", ".ogg", ".webm", ".aac", ".mp4"):
@@ -2037,6 +2048,33 @@ async def fetch_rss(req: FetchRSSRequest):
         "feed_title": feed.feed.get("title") if getattr(feed, "feed", None) else "Custom RSS",
         "episodes": episodes,
     }
+
+
+class AsrRequest(BaseModel):
+    audio_url: str
+    model_size: str = "base.en"
+
+
+@app.post("/api/audio/asr")
+async def transcribe_user_recording(req: AsrRequest):
+    """转写用户自己录的那段音（复述 / 跟读），用于和原文做词级对照。"""
+    filename = os.path.basename(urlparse(req.audio_url.strip()).path)
+    audio_path = AUDIO_DIR / filename
+    if not audio_path.exists():
+        raise HTTPException(status_code=404, detail="没找到这段录音文件，可能已被清理")
+
+    try:
+        text = await run_in_threadpool(transcribe_file_to_text, audio_path, req.model_size)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"录音转文字失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+    if not text:
+        raise HTTPException(status_code=422, detail="这段录音里没识别出英文内容")
+    return {"text": text, "model_size": req.model_size}
 
 
 @app.post("/api/audio/transcribe")

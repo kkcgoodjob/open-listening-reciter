@@ -461,3 +461,102 @@ test('补排不碰已归档的篇目，也不重复排已在计划里的句子',
     page.close();
   }
 });
+
+// ---------------- 逐次进步曲线 + 录音词级对照 ----------------
+
+test('逐次进步：录了三次以后，复述卡片上要出现趋势与差值', async () => {
+  const page = await mountPage({
+    state: makeState({
+      speech: {
+        'p-test::0': {
+          score: 72, recUrl: '/audio/rec1.webm', recAt: Date.now(),
+          attempts: [{ score: 55 }, { score: 68 }, { score: 72 }]
+        }
+      }
+    })
+  });
+  try {
+    page.eval("renderRecitationCard({score:72,ratio:1.02,wpm:130,pauseCount:2,pauseTotalMs:420,startMs:500,level:'close',advice:['保持原速']}, true, state.speech['p-test::0'].attempts)");
+    await page.settle();
+
+    const card = page.text('#recitationCard');
+    assert.match(card, /逐次进步 · 最近 3 次/);
+    assert.match(card, /55 → 68 → 72/);
+    assert.match(card, /\+\s*17/);
+    assert.match(card, /对照原文查漏词/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('录音词级对照：漏掉的词要揪出来，命中率与最近一次尝试都要回写', async () => {
+  const page = await mountPage({
+    state: makeState({
+      speech: {
+        'p-test::0': {
+          score: 72, recUrl: '/audio/rec1.webm', recAt: Date.now(),
+          attempts: [{ score: 72 }]
+        }
+      }
+    }),
+    asr: { text: 'The majority of participants were reluctant to admit difficulty' }
+  });
+  try {
+    page.eval("renderRecitationCard({score:72,ratio:1.02,wpm:130,pauseCount:2,pauseTotalMs:420,startMs:500,level:'close',advice:['ok']}, true, state.speech['p-test::0'].attempts)");
+    await page.settle();
+
+    page.click('.btn-asr-compare');
+    await page.settle();
+
+    const box = page.text('#asrCompareBox');
+    assert.match(box, /命中率/, '要给出命中率');
+    assert.match(box, /the/i, '漏掉的冠词要列出来');
+    assert.equal(page.isHidden('#asrCompareBox'), false);
+
+    const attempts = page.eval("state.speech['p-test::0'].attempts");
+    assert.equal(typeof attempts[attempts.length - 1].hitRate, 'number');
+    assert.match(attempts[attempts.length - 1].asrText, /reluctant/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+// ---------------- 字幕导入（SRT） ----------------
+
+test('导入 SRT：按字幕切句，并把时间点写成逐句时间轴', async () => {
+  const srt = [
+    '1', '00:00:01,000 --> 00:00:03,500', 'The majority of us put things off', '',
+    '2', '00:00:03,600 --> 00:00:06,000', 'until the last possible moment.', '',
+    '3', '00:00:07,000 --> 00:00:09,000', 'Researchers say it is about emotions.', ''
+  ].join('\n');
+
+  const page = await mountPage();
+  try {
+    page.click('#btnOpenImport');
+    await page.settle();
+    page.eval(`(() => {
+      const input = document.getElementById('importSubtitleFile');
+      const file = new File([${JSON.stringify(srt)}], 'demo.srt', { type: 'text/plain' });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      document.getElementById('importTitle').value = '字幕导入测试';
+      return true;
+    })()`);
+    page.click('#btnSaveImport');
+    await page.settle();
+
+    const passage = page.state.customPassages[0];
+    assert.equal(passage.title, '字幕导入测试');
+    assert.equal(passage.sentences.length, 2, '两句被 0.1s 间隔且未结句，应该合并成一句');
+    assert.match(passage.sentences[0].en, /^The majority of us put things off until/);
+
+    const ts = page.state.timestamps[passage.id + '::0'];
+    assert.equal(ts.start, 1);
+    assert.equal(ts.end, 6);
+    assert.equal(ts.source, 'subtitle');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
