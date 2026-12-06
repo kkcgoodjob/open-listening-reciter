@@ -101,6 +101,10 @@
           <span class="hidden sm:inline">错词本</span>
           <span id="mistakeCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-rose-600 text-white font-bold">0</span>
         </button>
+        <button id="btnOpenReport" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-900 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">自检报告</span>
+        </button>
         <button id="btnOpenReview" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="calendar-clock" class="w-4 h-4"></i>
           <span class="hidden sm:inline">艾宾浩斯复习</span>
@@ -576,6 +580,30 @@
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Self-check Report Modal -->
+  <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="clipboard-list" class="w-4 h-4 text-slate-700"></i>
+            整篇自检报告
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">把时间轴、逐句分数、FC 折算、错词本汇总成一份成绩单，可导出 Markdown 存档</p>
+        </div>
+        <button id="btnCloseReport" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="reportBody" class="p-5 space-y-4 overflow-y-auto text-slate-800"></div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] text-slate-400">报告只陈述时长、停顿这类可测量的量，不对用词与发音下结论</span>
+        <div class="flex items-center gap-2">
+          <button id="btnCopyReport" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">复制 Markdown</button>
+          <button id="btnDownloadReport" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">导出 .md</button>
         </div>
       </div>
     </div>
@@ -1701,8 +1729,11 @@
         const r = window.SpeechCore.measureRecitation(pcm, audio.sampleRate, ref);
         if (ctx.close) ctx.close();
         renderRecitationCard(r, hasRef);
+        const fb = window.SpeechCore && SpeechCore.estimateFluencyBand ? SpeechCore.estimateFluencyBand(r) : { band: null };
         state.speech[tsKey(p.id, idx)] = {
-          score: r.score, ratio: r.ratio, wpm: r.wpm, pauseCount: r.pauseCount, at: Date.now()
+          score: r.score, ratio: r.ratio, wpm: r.wpm, refWpm: r.refWpm || null,
+          pauseCount: r.pauseCount, pauseTotalMs: r.pauseTotalMs, spanMs: r.spanMs,
+          startMs: r.startMs, band: fb.band, at: Date.now()
         };
         saveState();
         renderScoreTimeline();
@@ -1750,6 +1781,160 @@
         ${bandLine}`;
       card.classList.remove('hidden');
     }
+
+    // ---------- 整篇自检报告 ----------
+    function collectSentenceRows(p) {
+      return (p.sentences || []).map((s, i) => {
+        const rec = state.speech[tsKey(p.id, i)] || {};
+        return {
+          no: i + 1, en: s.en || '', cn: s.cn || '',
+          score: rec.score, band: rec.band, ratio: rec.ratio, wpm: rec.wpm, refWpm: rec.refWpm,
+          pauseCount: rec.pauseCount, pauseTotalMs: rec.pauseTotalMs, spanMs: rec.spanMs, startMs: rec.startMs
+        };
+      });
+    }
+
+    function buildCurrentReport() {
+      const p = getActivePassage();
+      if (!p || !window.ReportCore) return null;
+      const mistakes = Object.entries(state.mistakes || {}).map(([word, r]) => ({
+        word, count: r.count, spell: r.spell, wrong: r.wrong, miss: r.miss
+      }));
+      const hardSentences = (state.hardSentences || [])
+        .filter(h => h.pid === p.id)
+        .map(h => ({ no: h.idx + 1, en: h.en, cn: h.cn }));
+      return ReportCore.buildReport({
+        title: p.title,
+        generatedAt: Date.now(),
+        sentences: collectSentenceRows(p),
+        mistakes, hardSentences,
+        studySeconds: state.studySeconds
+      });
+    }
+
+    function renderReportModal() {
+      const body = document.getElementById('reportBody');
+      if (!body) return;
+      const report = buildCurrentReport();
+      if (!report) {
+        body.innerHTML = '<div class="text-center py-10 text-sm text-slate-400">先选一篇篇目，再来看报告</div>';
+        return;
+      }
+      const st = report.stats;
+      const cellCls = 'p-3 rounded-xl border border-slate-200 bg-slate-50/70';
+      const statCard = (label, val, hint) => `
+        <div class="${cellCls}">
+          <div class="text-[11px] text-slate-500">${label}</div>
+          <div class="text-lg font-bold text-slate-900 leading-tight">${val}</div>
+          ${hint ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(hint)}</div>` : ''}
+        </div>`;
+      const fcText = st.fcAvg === null ? '—' : st.fcAvg.toFixed(1);
+      const fcHint = st.fcAvg === null ? '还没有录音' : `区间 ${st.fcMin.toFixed(1)}–${st.fcMax.toFixed(1)}`;
+
+      const levelStyle = { pass: 'bg-emerald-100 text-emerald-700', fair: 'bg-amber-100 text-amber-700', weak: 'bg-rose-100 text-rose-700', unrecorded: 'bg-slate-100 text-slate-400' };
+      const levelText = { pass: '跟上了', fair: '差一点', weak: '要重练', unrecorded: '未录音' };
+      const rowsHtml = report.rows.map(r => `
+        <tr class="border-b border-slate-100 last:border-0">
+          <td class="py-1.5 pr-2 text-slate-500">${r.no}</td>
+          <td class="py-1.5 pr-2 font-semibold">${r.score === null ? '—' : r.score}</td>
+          <td class="py-1.5 pr-2">${r.band === null ? '—' : r.band.toFixed(1)}</td>
+          <td class="py-1.5 pr-2 text-slate-500">${r.ratio === null ? '—' : Math.round(r.ratio * 100) + '%'}</td>
+          <td class="py-1.5 pr-2 text-slate-500">${r.wpm === null ? '—' : r.wpm + ' WPM'}</td>
+          <td class="py-1.5 pr-2 text-slate-500">${r.pauseCount} 处</td>
+          <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${levelStyle[r.level]}">${levelText[r.level]}</span></td>
+        </tr>`).join('');
+
+      const need = report.rows.filter(r => r.level !== 'pass');
+      const needHtml = need.length ? `
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-slate-700">需要再看一眼的句子</div>
+          ${need.map(r => `
+            <div class="p-3 rounded-xl border border-slate-200 bg-white">
+              <div class="text-[11px] font-semibold text-indigo-600 mb-1">第 ${r.no} 句 · ${r.score === null ? '未录音' : r.score + ' 分'}</div>
+              <div class="text-xs text-slate-700 leading-relaxed">${escapeHtml(r.en)}</div>
+              ${r.cn ? `<div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(r.cn)}</div>` : ''}
+              <ul class="mt-1.5 text-[11px] text-slate-600 space-y-0.5 list-disc pl-4">
+                ${r.tips.map(t => `<li>${escapeHtml(t)}</li>`).join('')}
+              </ul>
+            </div>`).join('')}
+        </div>` : '';
+
+      const mistakesHtml = report.mistakes.length ? `
+        <div class="p-3 rounded-xl border border-rose-200 bg-rose-50/60">
+          <div class="text-xs font-bold text-rose-800 mb-1.5">错词本（${report.mistakes.length} 个）</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${report.mistakes.slice(0, 12).map(m => `
+              <span class="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-[11px] text-rose-700">
+                ${escapeHtml(m.word)}<b class="ml-1">×${m.count}</b><span class="text-rose-400 ml-1">${escapeHtml(m.kinds)}</span>
+              </span>`).join('')}
+          </div>
+        </div>` : '';
+
+      body.innerHTML = `
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div class="text-sm font-bold text-slate-900">${escapeHtml(report.title)}</div>
+          <div class="text-[11px] text-slate-400">${report.generatedAtText}${st.studyMinutes ? ' · 本次 ' + st.studyMinutes + ' 分钟' : ''}</div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${statCard('已录音', st.recorded + ' / ' + st.total, '覆盖率 ' + Math.round(st.coverage * 100) + '%')}
+          ${statCard('平均综合分', st.avgScore === null ? '—' : st.avgScore, st.passCount + ' 句到 85 分')}
+          ${statCard('FC 折算均值', fcText, fcHint)}
+          ${statCard('最弱一句', st.weakest ? st.weakest.score + ' 分' : '—', st.weakest ? '第 ' + st.weakest.no + ' 句' : '暂未录音')}
+        </div>
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">逐句成绩</div>
+          ${report.rows.length ? `
+          <table class="w-full text-xs">
+            <thead><tr class="text-[10px] text-slate-400 border-b border-slate-200">
+              <th class="text-left py-1 pr-2 font-medium">#</th>
+              <th class="text-left py-1 pr-2 font-medium">综合</th>
+              <th class="text-left py-1 pr-2 font-medium">FC</th>
+              <th class="text-left py-1 pr-2 font-medium">时长比</th>
+              <th class="text-left py-1 pr-2 font-medium">语速</th>
+              <th class="text-left py-1 pr-2 font-medium">停顿</th>
+              <th class="text-left py-1 font-medium">状态</th>
+            </tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>` : '<div class="text-xs text-slate-400 py-4 text-center">这篇还没有句子</div>'}
+        </div>
+        ${needHtml}
+        ${mistakesHtml}
+        <div class="p-3 rounded-xl border border-indigo-200 bg-indigo-50/60">
+          <div class="text-xs font-bold text-indigo-800 mb-1">下一步建议</div>
+          <ul class="text-[11px] text-slate-700 space-y-1 list-disc pl-4">
+            ${(report.advice.length ? report.advice : ['保持当前节奏继续练']).map(a => `<li>${escapeHtml(a)}</li>`).join('')}
+          </ul>
+        </div>`;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function downloadReport() {
+      const report = buildCurrentReport();
+      if (!report) { showToast('先选一篇篇目'); return; }
+      const md = ReportCore.toMarkdown(report);
+      const safeTitle = report.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `自检报告_${safeTitle}_${report.stamp}.md`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      showToast('报告已导出');
+    }
+
+    async function copyReport() {
+      const report = buildCurrentReport();
+      if (!report) { showToast('先选一篇篇目'); return; }
+      const md = ReportCore.toMarkdown(report);
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast('Markdown 已复制');
+      } catch (e) {
+        showToast('浏览器不让复制，请改用「导出 .md」');
+      }
+    }
+
 
     // ---------- Render Functions ----------
     function renderStats() {
@@ -3396,6 +3581,14 @@
         document.getElementById('mistakesModal').classList.remove('hidden');
       });
       document.getElementById('btnCloseMistakes').addEventListener('click', () => document.getElementById('mistakesModal').classList.add('hidden'));
+
+      document.getElementById('btnOpenReport').addEventListener('click', () => {
+        renderReportModal();
+        document.getElementById('reportModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseReport').addEventListener('click', () => document.getElementById('reportModal').classList.add('hidden'));
+      document.getElementById('btnDownloadReport').addEventListener('click', downloadReport);
+      document.getElementById('btnCopyReport').addEventListener('click', copyReport);
       document.getElementById('btnClearMistakes').addEventListener('click', () => {
         state.mistakes = {};
         state.mistakeSentences = {};
@@ -3670,5 +3863,6 @@
   <script src="/static/speech.js"></script>
   <script src="/static/vocab.js"></script>
   <script src="/static/gloss.js"></script>
+  <script src="/static/report.js"></script>
 </body>
 </html>
