@@ -51,6 +51,7 @@
     .diff-ok { color: #059669; font-weight: 500; }
     .diff-miss { color: #DC2626; background-color: #FEE2E2; padding: 0 4px; border-radius: 4px; font-weight: 600; }
     .diff-extra { color: #94A3B8; text-decoration: line-through; }
+    .diff-sub { color: #B45309; background-color: #FEF3C7; padding: 0 4px; border-radius: 4px; font-weight: 600; }
     .tab-active {
       background-color: #4F46E5;
       color: #FFFFFF;
@@ -372,8 +373,9 @@
         </div>
 
         <div id="dictationResultBox" class="hidden rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-          <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写/拼错，灰线=多写）</div>
+          <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写，橙底=拼错/写错，灰线=多写）</div>
           <div id="dictationDiffOutput" class="text-sm sm:text-base leading-relaxed"></div>
+          <div id="dictationErrorDetail" class="text-xs text-slate-500"></div>
           <div id="dictationCnHint" class="text-xs text-slate-500 pt-2 border-t border-slate-200"></div>
         </div>
       </div>
@@ -1374,7 +1376,28 @@
         .replace(/[^a-z0-9]/g, '');
     }
 
+    // 听写 / 默写统一走 static/align.js 的对齐内核（Levenshtein，可区分"拼错"和"写成别的词"）
+    // 保留原有返回结构 { result, accuracy }，额外返回 counts / orderConsistency / refLength
     function computeWordDiff(targetStr, userStr) {
+      if (window.AlignCore) return window.AlignCore.diffText(targetStr, userStr);
+      return legacyWordDiff(targetStr, userStr);
+    }
+
+    function describeAlignErrors(counts, orderConsistency, refLength) {
+      if (!counts) return '';
+      const parts = [];
+      if (counts.missing) parts.push(`漏写实词 ${counts.missing}`);
+      if (counts.weak) parts.push(`漏掉弱读功能词 ${counts.weak}`);
+      if (counts.spelling) parts.push(`拼错 ${counts.spelling}`);
+      if (counts.wrongWord) parts.push(`写成别的词 ${counts.wrongWord}`);
+      if (counts.extra) parts.push(`多写 ${counts.extra}`);
+      const bits = [parts.length ? parts.join(' · ') : '本句全对'];
+      if (refLength && orderConsistency < 0.85) bits.push('语序与原句不一致，注意意群顺序');
+      return bits.join('；');
+    }
+
+    // 兜底：align.js 未加载时的旧版 LCS 比对
+    function legacyWordDiff(targetStr, userStr) {
       const targetTokens = targetStr.trim().split(/\s+/).filter(Boolean);
       const userTokens = userStr.trim().split(/\s+/).filter(Boolean);
       const tNorm = targetTokens.map(normalizeWord);
@@ -2737,10 +2760,13 @@
         const s = p.sentences[state.sentenceIdx];
         const userText = document.getElementById('dictationInput').value.trim();
         if (!userText) { showToast('请先输入你听到的英文内容'); return; }
-        const { result, accuracy } = computeWordDiff(s.en, userText);
-        document.getElementById('dictationDiffOutput').innerHTML = result.map(item =>
-          `<span class="diff-${item.type}">${escapeHtml(item.text)}</span>`
-        ).join(' ');
+        const { result, accuracy, counts, orderConsistency, refLength } = computeWordDiff(s.en, userText);
+        document.getElementById('dictationDiffOutput').innerHTML = result.map(item => {
+          const title = item.type === 'sub' ? ` title="你写的是：${escapeHtml(item.userText || '')}"` : '';
+          return `<span class="diff-${item.type}"${title}>${escapeHtml(item.text)}</span>`;
+        }).join(' ');
+        document.getElementById('dictationErrorDetail').textContent =
+          describeAlignErrors(counts, orderConsistency, refLength);
         document.getElementById('dictationCnHint').textContent = s.cn ? `参考中文：${s.cn}` : '';
         document.getElementById('dictationResultBox').classList.remove('hidden');
         const badge = document.getElementById('dictationScoreBadge');
@@ -3210,6 +3236,7 @@
     renderAll();
     initBackendIfAvailable();
   </script>
+  <script src="/static/align.js"></script>
   <script src="/static/vocab.js"></script>
   <script src="/static/gloss.js"></script>
 </body>
