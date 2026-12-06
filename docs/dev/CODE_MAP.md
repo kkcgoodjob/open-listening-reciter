@@ -9,7 +9,7 @@
 3. 状态图例：`在用` / `实验`（有开关或只在特定模式生效）/ `废`（确认无用，可删）/ `存疑`（疑似无用但其实有坑，删之前先看备注）。
 4. 新增功能必须在本文件注册；**如果新写的东西和这里某一项重叠，先合并再写，不要出现两套**（逐句默写就是这么被回退的）。
 
-最后同步：commit `0939d63`（v0.2.0 + 便携版自装 Whisper 验证）。文件总量：后端 2186 行，前端 `index.html` 4289 行 + 6 个内核模块 2036 行。
+最后同步：commit（本次「前端页面级测试 + 三个真 bug 修复」）。文件总量：后端 2186 行，前端 `index.html` 约 4315 行 + 6 个内核模块 2036 行。
 
 ---
 
@@ -51,6 +51,7 @@
 | `desktop_launcher.py` | 196 | 桌面入口 / 装组件 / 起服务 |
 | `start.bat` / `build_app.bat` / `make_wheels.bat` | 64 / 57 / 39 | 源码启动 / 打包 / 生成离线 wheels |
 | `tests/*.test.js` | 579 | 四个内核的 Node 单测（59 条） |
+| `tests/ui.test.js` + `tests/helpers/page.js` | 300 左右 | 页面级测试（11 条）：把 index.html 跑在 jsdom 里点按钮，验渲染与交互 |
 | `tests/test_smoke.py` | 65 | 后端冒烟（5 条） |
 
 ---
@@ -171,10 +172,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 | 步骤 | 面板 | 渲染函数 | 主要功能 | DOM 关键 id |
 | --- | --- | --- | --- | --- |
-| 第 1 步 盲听听写 | `panelStep1`(369) | `renderStep1`(2394) / `sentenceCardHtml`(2406) | 逐句听写 + 批改 + 错词沉淀 + 漏虚词提示 | `btnCheckDictation`、`btnRevealSentence`、`weakHintBox` |
-| 第 2 步 逐句精读 | `panelStep2`(402) | `renderStep2`(2573) / `buildParagraphs`(2517) / `paragraphBlockHtml`(2481) / `paintParaCn`(2463) | 精读视图（按句/按段切换）、原生音频时间轴、行内译文、划词 | `btnModeSentence`、`btnModePara`、`btnTranslateAll`、`btnToggleTranslation` |
-| 第 3 步 挖空背诵 / 模糊跟读 | `panelStep3`(441) | `renderStep3`(2603) / `buildClozeHtml`(1595) | 阶梯挖空（1–3 级）、Blur 模糊、原速影子跟读 | `btnReshuffleCloze`、`btnStartSync`、`btnResetSync` |
-| 第 4 步 复述 | `panelStep4`(477) | `renderStep4`(2643) / `renderRecitationCard`(1822) / `renderScoreTimeline`(2665) | 录音 → 量化评分 → 句子时间轴 → 回听 | `btnRecordToggle`、`btnSaveRecording`、`btnPlaySentence` |
+| 第 1 步 盲听听写 | `panelStep1`(369) | `renderStep1`(2417) / `sentenceCardHtml`(2429) | 逐句听写 + 批改 + 错词沉淀 + 漏虚词提示 | `btnCheckDictation`、`btnRevealSentence`、`weakHintBox` |
+| 第 2 步 逐句精读 | `panelStep2`(402) | `renderStep2`(2596) / `buildParagraphs`(2540) / `paragraphBlockHtml`(2504) / `paintParaCn`(2486) | 精读视图（按句/按段切换）、原生音频时间轴、行内译文、划词 | `btnModeSentence`、`btnModePara`、`btnTranslateAll`、`btnToggleTranslation` |
+| 第 3 步 挖空背诵 / 模糊跟读 | `panelStep3`(441) | `renderStep3`(2626) / `buildClozeHtml`(1612) | 阶梯挖空（1–3 级）、Blur 模糊、原速影子跟读 | `btnReshuffleCloze`、`btnStartSync`、`btnResetSync` |
+| 第 4 步 复述 | `panelStep4`(477) | `renderStep4`(2666) / `renderRecitationCard`(1839) / `renderScoreTimeline`(2688) | 录音 → 量化评分 → 句子时间轴 → 回听 | `btnRecordToggle`、`btnSaveRecording`、`btnPlaySentence` |
 
 ### 5.2 弹窗一览（都靠 `classList` 显隐，没有路由）
 
@@ -194,28 +195,28 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 | 功能 | 函数（行号） | 依赖 |
 | --- | --- | --- |
-| 进度整包存取 | `persistPayload`(1002) / `saveState`(1033) / `initBackendIfAvailable`(1054) | `/api/state`、localStorage |
-| 篇目与当前句 | `getAllPassages`(1106) / `getActivePassage`(1124) / `tsKey`(1129) / `getSentenceTimestamp`(1131) | state |
-| 播放控制 | `playSentenceAt`(1349) / `playRangeAt`(1381) / `playFullPassage`(1408) / `stopSpeech`(1344) / `updateABText`(1422) | 原生 `<audio>`、TTS |
-| 原生音频时间轴 | `syncNativeAudioUI`(1433) / `transcribeCurrentNativeAudio`(1458) | `/api/audio/transcribe` |
-| 听写批改 | `computeWordDiff`(1541) / `normalizeWord`(1532) / `describeAlignErrors`(1546) / `legacyWordDiff`(1560) / `renderWeakHint`(2139) | `AlignCore` |
-| 错词沉淀 | `recordMistakes`(1628) / `renderMistakeBadge`(1669) | state.mistakes、难句本 |
-| 挖空 | `buildClozeHtml`(1595) / `seededRand`(1590) | state.clozeLevel/Scope/Seed |
-| 录音 | `recordingKey`(1702) / `paintRecordingRow`(1707) / `saveRecording`(1746) / `deleteRecording`(1765) / `analyzeRecording`(1787) | `SpeechCore`、`/api/audio/upload` |
-| 录音清理策略 | `collectSavedRecordings`(2158) / `pruneRecordings`(2166) / `renderRetentionHint`(2195) / `policyLabel`(2191) | `SpeechCore.pickExpired`、state.recRetention |
-| 时间轴 | `renderScoreTimeline`(2665) | `SpeechCore.summarizeTimeline` |
-| 自检报告 | `collectSentenceRows`(1861) / `buildCurrentReport`(1874) / `downloadReport`(2096) / `copyReport`(2113) | `ReportCore` |
-| 句子级复习 | `scheduleSentenceReview`(2207) / `maybeEnqueueSentence`(2217) / `completeSentenceReview`(2225) / `getDueSentenceKeys`(2236) | `ReviewCore` |
-| 篇目级复习 | `schedulePassageReview`(1224) / `completeReviewStep`(1235) / `getDueReviewIds`(1257) / `renderReviewBadge`(1262) | state.reviews |
-| 归档 | `archivePassage`(2244) / `restorePassage`(2265) / `renderArchiveState`(2273) / `isArchived`(2242) | state.archived |
-| 列表与头部渲染 | `renderPassageList`(2290) / `renderHeader`(2337) / `renderSentenceNav`(2358) / `renderActiveStep`(2808) / `renderAll`(2824) | 全部 |
-| 设置与外观 | `applyAppearance`(2897) / `renderAccentPresets`(3004) / `paintWhisper`(3016) / `refreshWhisper`(3054) / `startWhisperInstall`(3069) | `/api/settings`、`/api/whisper/*` |
-| 翻译设置 | `paintEngineCards`(3143) / `paintTranslateBadge`(3156) / `applyVendorPreset`(3173) / `saveTranslateSettings`(3218) / `testTranslate`(3251) / `detectOllama`(3271) | `/api/translate/*` |
-| 数据目录与代理 | `saveDataDir`(3279) / `saveProxy`(3303) / `testProxy`(3328) | `/api/settings`、`/api/net/status` |
-| 快捷键 | `getHotkeys`(2881) / `comboFromEvent`(2912) / `findHotkeyAction`(2948) / `runHotkeyAction`(2953) / `assignHotkey`(2964) / `renderHotkeyRows`(2981) / `renderHotkeyHints`(2995) | state.hotkeys |
-| 全局事件绑定 | `bindEvents`(3360) | 所有 `btn*` |
-| 统计 | `renderStats`(2127) | state.studyByDay |
-| 工具 | `showToast`(1142) / `escapeHtml`(1150) / `formatTime`(2633) / `splitSentences`(1509, 前端兜底切句) | — |
+| 进度整包存取 | `persistPayload`(1002) / `saveState`(1043) / `initBackendIfAvailable`(1064) | `/api/state`、localStorage |
+| 篇目与当前句 | `getAllPassages`(1120) / `getActivePassage`(1138) / `tsKey`(1146) / `getSentenceTimestamp`(1148) | state |
+| 播放控制 | `playSentenceAt`(1366) / `playRangeAt`(1398) / `playFullPassage`(1425) / `stopSpeech`(1361) / `updateABText`(1439) | 原生 `<audio>`、TTS |
+| 原生音频时间轴 | `syncNativeAudioUI`(1450) / `transcribeCurrentNativeAudio`(1475) | `/api/audio/transcribe` |
+| 听写批改 | `computeWordDiff`(1558) / `normalizeWord`(1549) / `describeAlignErrors`(1563) / `legacyWordDiff`(1577) / `renderWeakHint`(2156) | `AlignCore` |
+| 错词沉淀 | `recordMistakes`(1645) / `renderMistakeBadge`(1686) | state.mistakes、难句本 |
+| 挖空 | `buildClozeHtml`(1612) / `seededRand`(1607) | state.clozeLevel/Scope/Seed |
+| 录音 | `recordingKey`(1719) / `paintRecordingRow`(1724) / `saveRecording`(1763) / `deleteRecording`(1782) / `analyzeRecording`(1804) | `SpeechCore`、`/api/audio/upload` |
+| 录音清理策略 | `collectSavedRecordings`(2175) / `pruneRecordings`(2183) / `renderRetentionHint`(2212) / `policyLabel`(2208) | `SpeechCore.pickExpired`、state.recRetention |
+| 时间轴 | `renderScoreTimeline`(2688) | `SpeechCore.summarizeTimeline` |
+| 自检报告 | `collectSentenceRows`(1878) / `buildCurrentReport`(1891) / `downloadReport`(2113) / `copyReport`(2130) | `ReportCore` |
+| 句子级复习 | `scheduleSentenceReview`(2224) / `maybeEnqueueSentence`(2234) / `completeSentenceReview`(2242) / `getDueSentenceKeys`(2253) | `ReviewCore` |
+| 篇目级复习 | `schedulePassageReview`(1241) / `completeReviewStep`(1252) / `getDueReviewIds`(1274) / `renderReviewBadge`(1279) | state.reviews |
+| 归档 | `archivePassage`(2263) / `restorePassage`(2288) / `renderArchiveState`(2296) / `isArchived`(2261) | state.archived |
+| 列表与头部渲染 | `renderPassageList`(1295) / `renderHeader`(2360) / `renderSentenceNav`(2381) / `renderActiveStep`(2831) / `renderAll`(2847) | 全部 |
+| 设置与外观 | `applyAppearance`(2920) / `renderAccentPresets`(3027) / `paintWhisper`(3039) / `refreshWhisper`(3077) / `startWhisperInstall`(3092) | `/api/settings`、`/api/whisper/*` |
+| 翻译设置 | `paintEngineCards`(3166) / `paintTranslateBadge`(3179) / `applyVendorPreset`(3196) / `saveTranslateSettings`(3241) / `testTranslate`(3274) / `detectOllama`(3294) | `/api/translate/*` |
+| 数据目录与代理 | `saveDataDir`(3302) / `saveProxy`(3326) / `testProxy`(3351) | `/api/settings`、`/api/net/status` |
+| 快捷键 | `getHotkeys`(2904) / `comboFromEvent`(2935) / `findHotkeyAction`(2971) / `runHotkeyAction`(2976) / `assignHotkey`(2987) / `renderHotkeyRows`(3004) / `renderHotkeyHints`(3018) | state.hotkeys |
+| 全局事件绑定 | `bindEvents`(3383) | 所有 `btn*` |
+| 统计 | `renderStats`(2144) | state.studyByDay |
+| 工具 | `showToast`(1159) / `escapeHtml`(1167) / `formatTime`(2656) / `splitSentences`(1509, 前端兜底切句) | — |
 
 ---
 
@@ -274,7 +275,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ---
 
-## 8. 测试覆盖映射（`node --test tests/*.test.js` 59 条 + `pytest -q` 5 条）
+## 8. 测试覆盖映射
+
+`npm test`（= `node --test tests/*.test.js`）**70 条**；`python3 -m pytest -q` **5 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -282,11 +285,19 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/speech.test.js` | 16 | `SpeechCore` | 包络切段、停顿阈值、FC 扣分、时间轴、保留策略 |
 | `tests/report.test.js` | 18 | `ReportCore` | 单篇报告字段、跨篇汇总口径、Markdown 文案 |
 | `tests/review.test.js` | 8 | `ReviewCore` | 排期推进、未到期拒绝、70 分门槛、毕业 |
+| `tests/ui.test.js` | 11 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底 |
 | `tests/test_smoke.py` | 5 | 后端 | 首启空库、state 存取、健康检查 |
 
-**跑测试前必须停服务并删 `data/`**，否则 `tests/conftest.py` 复制过来的 `recite.db` 会让「首次运行 state 必须为 null」失败。前端 `index.html` 里的逻辑（渲染、交互）没有自动化测试，只能靠页面实测——这一点是当前最大缺口。
+**页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
 
----
+1. `npm install` 装 jsdom（唯一开发依赖，`node_modules/` 已 gitignore）；
+2. `npm test` 或 `npm run test:ui`；
+3. 脚手架做三件事：`/static/*.js` 从磁盘喂给页面、假 `fetch` 顶掉后端（可传 `state` / `backendOffline` / `localState` / `routes` 定制）、补 jsdom 缺的 `audio.play` 等能力；
+4. 页面里的 `let state` 是全局词法绑定，**不是** window 属性，读写一律走 `page.eval('state')` 或 `page.state`。
+
+**跑测试前必须停服务并删 `data/`**（pytest 侧），否则 `tests/conftest.py` 复制过来的 `recite.db` 会让「首次运行 state 必须为 null」失败。
+
+**CI 现状**：GitHub Actions 只跑 pytest + compileall。想加 `npm test` 需要改 `.github/workflows/ci.yml`，而当前推代码用的 token 没有 `workflow` scope，push 会被 remote 拒绝——要么在网页端改，要么给 token 补 scope。
 
 ## 9. 打包与发布
 
@@ -308,7 +319,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | --- | --- | --- | --- |
 | 逐句默写 | — | `废`（已删） | 与第 1 步听写重叠，`git checkout` 回退，PROGRESS 标 ⛔ |
 | `legacyWordDiff` | `index.html:1560` | `实验` | `computeWordDiff` 在 `AlignCore` 不存在时兜底；离线预览版会走到它，别删 |
-| `loadLocalState` | `index.html:1025` | `存疑` | 定义了但没有任何调用点。后端在线时状态从 `/api/state` 来，所以看着是死代码；但 `ENABLE_BACKEND_API=false` 的纯前端预览版因此完全不留痕。**要删先补一条调用，别直接删** |
+| `loadLocalState` | `index.html`·`function loadLocalState` | `在用` | 已在 `DOMContentLoaded` 里读取并重渲染，纯前端/后端挂掉时能续上进度；`savedAt` 比后端旧就不覆盖 |
 | `sessionRecordings` | `index.html:1700` | `在用` | 未保存录音的唯一载体，5 处引用，不是缓存垃圾 |
 | `app.log` 进 zip | 构建产物 | `废` | 构建期日志被 Compress-Archive 一起打了，无害但脏，重新打包前删 |
 | `lcsLength` | `align.js` | `在用` | 对外 API + 测试在用，但页面主流程不再直接调它（语序一致性已改分母） |
@@ -328,5 +339,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | Whisper 安装/升级/离线安装 | `backend/main.py:1027-1135` + `desktop_launcher.py:132-150` + 设置面板 `index.html:813` |
 | 翻译引擎、厂商预设、缓存策略 | `backend/main.py:1486-1950` + `index.html:3143-3269` |
 | 数据目录迁移、代理 | `backend/main.py:76-218` + `index.html:3279-3358` |
-| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(2897) + `state.appearance` |
+| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(2920) + `state.appearance` |
 | 快捷键 | `state.hotkeys` + `index.html:2881-3003` |
+| 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |
+| 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |

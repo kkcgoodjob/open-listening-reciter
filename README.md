@@ -154,6 +154,16 @@ build_app.bat
 
 `docs/dev/CODE_MAP.md` 把每个功能和它对应的文件、函数、行号、状态字段、测试逐条对上，`docs/dev/PROGRESS.md` 记着每一项的来龙去脉。改功能前后都要同步这两份，否则下一次没人找得到入口。
 
+## 测试
+
+后端与前端的四套内核用 Python/Node 原生测试跑，页面本身也有 jsdom 级回归：
+
+```bash
+python -m pytest -q          # 后端冒烟（跑前先停服务并删掉 data/）
+npm install                  # 只为测试装 jsdom，业务代码零依赖
+npm test                     # 70 条：内核 59 + 页面 11
+```
+
 ## 目录结构
 
 ```text

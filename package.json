@@ -1,0 +1,14 @@
+{
+  "name": "open-listening-reciter",
+  "private": true,
+  "version": "2.7.0",
+  "description": "雅思精听复述练习器的前端测试脚手架（业务代码是 Python + 原生 JS，这里只装测试依赖）",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:ui": "node --test tests/ui.test.js",
+    "test:core": "node --test tests/align.test.js tests/speech.test.js tests/report.test.js tests/review.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

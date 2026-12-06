@@ -1022,11 +1022,21 @@
       };
     }
 
+    // 浏览器里那份兜底副本：后端在线时 /api/state 会覆盖它；纯前端预览版、或后端挂掉时靠它续上进度。
+    // 返回 true 表示确实读到了东西并改了 state，调用方据此决定要不要重渲染。
     function loadLocalState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) state = { ...state, ...JSON.parse(raw) };
-      } catch (e) {}
+        if (!raw) return false;
+        const local = JSON.parse(raw);
+        if (!local || typeof local !== 'object' || Array.isArray(local)) return false;
+        // 后端已载入更新的进度就别回退（DOMContentLoaded 与 /api/state 谁先到不保证）
+        if (Number(state.savedAt || 0) > Number(local.savedAt || 0)) return false;
+        state = { ...state, ...local };
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
 
     let saveDebounce = null;
@@ -1097,9 +1107,13 @@
           }
         }
       } catch (e) {
-        backendOnline = false;
-        pill.textContent = '离线模式';
-        document.getElementById('rssPreviewNotice').classList.remove('hidden');
+        // 只有真的连不上才算离线：健康检查通过后出的错多半是渲染/解析，别把状态标歪
+        if (!backendOnline) {
+          backendOnline = false;
+          pill.textContent = '离线模式';
+          document.getElementById('rssPreviewNotice').classList.remove('hidden');
+        }
+        console.warn('载入后端进度失败', e);
       }
     }
 
@@ -1124,7 +1138,10 @@
     function getActivePassage() {
       const all = getAllPassages();
       if (!all.length) return null;
-      return all.find(p => p.id === state.activeId) || all[0];
+      // 归档的篇目不能再当"当前篇目"：素材库已经把它收起，编辑器却还停在上面，用户会以为没生效
+      const open = all.filter(p => !isArchived(p.id));
+      if (!open.length) return null;  // 全归档了：回到空态，从「显示已归档」里恢复
+      return open.find(p => p.id === state.activeId) || open[0];
     }
     function tsKey(pid, idx) { return `${pid}::${idx}`; }
 
@@ -2234,6 +2251,8 @@
     }
 
     function getDueSentenceKeys() {
+      // 六个内核脚本在页面内联脚本之后才加载，早渲染时 ReviewCore 可能还没到位
+      if (!window.ReviewCore) return [];
       const now = Date.now();
       return Object.keys(state.sentenceReviews || {}).filter(k => ReviewCore.isDue(state.sentenceReviews[k], now));
     }
@@ -2258,7 +2277,11 @@
       saveState();
       showToast(`「${p.title}」已归档，数据与录音都保留在原处`);
       const next = getAllPassages().find(item => !isArchived(item.id) && item.id !== pid);
-      if (state.activeId === pid && next) { state.activeId = next.id; state.sentenceIdx = 0; }
+      if (state.activeId === pid) {
+        // 归档最后一篇时 next 为空，要把当前篇目清掉，否则编辑器还停在已归档的篇目上
+        state.activeId = next ? next.id : null;
+        state.sentenceIdx = 0;
+      }
       renderAll();
     }
 
@@ -4278,6 +4301,16 @@
     bindEvents();
     renderAll();
     initBackendIfAvailable();
+
+    // 兜底进度：等六个内核脚本都到位再读 localStorage 并重渲染，
+    // 这样后端没起、或 ENABLE_BACKEND_API=false 的预览版也能接着上次练。
+    window.addEventListener('DOMContentLoaded', () => {
+      const restored = loadLocalState();
+      applyAppearance();
+      // 内联脚本比六个内核脚本先执行，这里再渲染一次：徽标计数、时间轴这些依赖内核的部分才是准的
+      renderAll();
+      if (restored) showToast('已恢复浏览器里上次的练习进度');
+    });
   </script>
   <script src="/static/align.js"></script>
   <script src="/static/speech.js"></script>

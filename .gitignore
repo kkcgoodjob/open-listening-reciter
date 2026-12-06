@@ -53,3 +53,6 @@ desktop.ini
 !.env.example
 *.pem
 *.key
+
+# Node（前端测试脚手架）
+node_modules/

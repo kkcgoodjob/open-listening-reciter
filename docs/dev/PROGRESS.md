@@ -307,3 +307,27 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 - `loadLocalState()` 定义了却没有任何调用点：后端在线时不影响，但 `ENABLE_BACKEND_API=false` 的纯前端预览版因此完全不存进度——是坑不是垃圾。
 - 前端逻辑（渲染与交互）没有任何自动化测试，只有四个内核 + 后端冒烟；这是目前最大缺口。
 
+
+### 2026-12-06 · 补上页面级测试，顺手修掉三个真 bug
+
+**为什么做**：上一条自陈"前端渲染与交互没有任何自动化测试"，等于承认改界面全靠人眼。这次把 index.html 真跑起来点按钮，并修掉写测试时撞出来的坑。
+
+**做了什么**
+1. 新增 `tests/helpers/page.js`：jsdom 脚手架，把 `/static/*.js` 从磁盘喂给页面、假 `fetch` 顶掉后端、补齐 `audio.play` / `createObjectURL` / `clipboard`；可传 `state`、`backendOffline`、`localState`、`routes` 定制场景。
+2. 新增 `tests/ui.test.js`：11 条页面级用例 —— 首屏渲染、步骤切换、听写批改（含错词本与漏虚词提示）、复述时间轴、自检报告、归档与恢复、归档自动切篇、复习徽标、设置面板、离线兜底与"旧副本不回退"。
+3. `package.json` + `package-lock.json`（唯一开发依赖 jsdom），`.gitignore` 加 `node_modules/`；`npm test` 现在是 70 条。
+
+**测试撞出来的三个真 bug（都有对应用例兜住）**
+- `getActivePassage()` 会兜底 `all[0]`，而 `all` 包含已归档篇目：归档最后一篇后素材库已经收起，编辑器却还停在它上面，用户会以为归档没生效。改为只在未归档篇目里挑，全归档则返回 null（回到空态）。
+- `archivePassage()` 只在"有下一篇"时改 `activeId`，归档最后一篇时 `activeId` 仍指着它。改为无下一篇就置 null。
+- 徽标计数可能显示 0：内联脚本比六个内核脚本先执行，早渲染时 `ReviewCore` 还没到位，`getDueSentenceKeys` 抛错又被 `initBackendIfAvailable` 的 catch 吞掉，于是徽标停在初始值、还被误标成"离线模式"。改动：`getDueSentenceKeys` 缺内核时返回空数组；`DOMContentLoaded` 时无条件再渲染一次；catch 里只有从未连上后端才标离线，其余走 `console.warn`。
+
+**回补上一项的坑**：`loadLocalState()` 从"存疑死代码"变成"在用"——`DOMContentLoaded` 里读 localStorage 后重渲染，纯前端预览版/后端挂掉都能续上进度；并用 `savedAt` 比大小，保证不会用浏览器里的旧副本盖掉数据库里的新进度。
+
+**验收**
+- `npm test`：70 条全过（内核 59 + 页面 11）。
+- `pytest -q`：5 条照常。
+
+**遗留**
+- CI 还没跑 `npm test`：改 `.github/workflows/ci.yml` 需要 `workflow` scope，当前 token 没有，push 被 remote 拒绝（已回滚该文件）。要么网页端改，要么补 token scope。
+- jsdom 只覆盖逻辑与 DOM 状态，样式/动画/真实录音链路仍需人工过一眼。
