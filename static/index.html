@@ -155,6 +155,10 @@
           <button data-cat="有趣的雅思口语" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">雅思口语</button>
           <button data-cat="官方实时音频" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">官方/自选</button>
         </div>
+        <button id="chkShowArchived" class="mt-1.5 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800">
+          <span id="archivedDot" class="w-2.5 h-2.5 rounded border border-slate-300 inline-block"></span>
+          <span>显示已归档（<span id="archivedCount">0</span>）</span>
+        </button>
 
         <!-- Passage List -->
         <div id="passageList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
@@ -215,6 +219,10 @@
             </div>
             <button id="btnAddEbbinghaus" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="加入艾宾浩斯复习计划">
               加入复习
+            </button>
+            <button id="btnArchivePassage" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="练完收尾：从素材库收起，数据全部保留">
+              <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+              <span id="btnArchiveLabel">归档</span>
             </button>
             <button id="btnDeleteCustom" class="hidden p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="删除自定义篇目">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -938,6 +946,8 @@
       timestamps: {},    // { "pid::idx": { start: num, end: num } }
       notes: {},
       reviews: {},
+      archived: {},
+      sentenceReviews: {},
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
@@ -985,6 +995,8 @@
         timestamps: state.timestamps,
         notes: state.notes,
         reviews: state.reviews,
+        archived: state.archived || {},
+        sentenceReviews: state.sentenceReviews || {},
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
         speech: state.speech,
@@ -1233,7 +1245,7 @@
     }
 
     function renderReviewBadge() {
-      const due = getDueReviewIds().length;
+      const due = getDueReviewIds().length + getDueSentenceKeys().length;
       const badge = document.getElementById('dueReviewBadge');
       badge.textContent = due;
       badge.className = due > 0
@@ -1243,34 +1255,74 @@
 
     function renderReviewModal() {
       const container = document.getElementById('reviewListContainer');
-      const entries = Object.entries(state.reviews);
-      if (entries.length === 0) {
-        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无复习计划。背熟任意篇目或点击右上角“加入复习”，系统会自动按 1/2/4/7/15 天排期提醒。</div>`;
-        return;
-      }
       const now = Date.now();
       const all = getAllPassages();
-      entries.sort((a, b) => (a[1].nextReviewTs || Infinity) - (b[1].nextReviewTs || Infinity));
-      container.innerHTML = entries.map(([pid, r]) => {
-        const p = all.find(item => item.id === pid);
-        if (!p) return '';
-        const isDone = r.stage >= EBBINGHAUS_DAYS.length;
-        const isDue = !isDone && r.nextReviewTs <= now;
-        const daysLeft = isDone ? 0 : Math.max(0, Math.ceil((r.nextReviewTs - now) / 86400000));
-        const statusText = isDone ? '已完成全部 5 轮复习' : (isDue ? `第 ${r.stage + 1}/5 轮 · 今日到期需复习` : `第 ${r.stage + 1}/5 轮 · ${daysLeft} 天后复习`);
+      const passageEntries = Object.entries(state.reviews);
+      const sentenceEntries = Object.entries(state.sentenceReviews || {});
+
+      const renderPassageList = () => {
+        if (!passageEntries.length) return '';
+        passageEntries.sort((a, b) => (a[1].nextReviewTs || Infinity) - (b[1].nextReviewTs || Infinity));
         return `
-          <div class="p-3.5 rounded-xl border ${isDue ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} flex flex-wrap items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
-              <div class="text-xs ${isDue ? 'text-rose-600 font-semibold' : 'text-slate-500'} mt-0.5">${statusText}</div>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button data-goto-review="${pid}" class="btn-goto-review px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">去复习</button>
-              ${!isDone ? `<button data-checkin-review="${pid}" class="btn-checkin-review px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">复习打卡</button>` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
+          <div class="text-[11px] font-bold text-slate-500 mt-1">按篇目（1 / 2 / 4 / 7 / 15 天）</div>
+          ${passageEntries.map(([pid, r]) => {
+            const p = all.find(item => item.id === pid);
+            if (!p) return '';
+            const isDone = r.stage >= EBBINGHAUS_DAYS.length;
+            const isDue = !isDone && r.nextReviewTs <= now;
+            const daysLeft = isDone ? 0 : Math.max(0, Math.ceil((r.nextReviewTs - now) / 86400000));
+            const statusText = isDone ? '已完成全部 5 轮复习' : (isDue ? `第 ${r.stage + 1}/5 轮 · 今日到期需复习` : `第 ${r.stage + 1}/5 轮 · ${daysLeft} 天后复习`);
+            return `
+              <div class="p-3.5 rounded-xl border ${isDue ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
+                  <div class="text-xs ${isDue ? 'text-rose-600 font-semibold' : 'text-slate-500'} mt-0.5">${statusText}</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button data-goto-review="${pid}" class="btn-goto-review px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">去复习</button>
+                  ${!isDone ? `<button data-checkin-review="${pid}" class="btn-checkin-review px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">复习打卡</button>` : ''}
+                </div>
+              </div>`;
+          }).join('')}`;
+      };
+
+      const renderSentenceList = () => {
+        if (!sentenceEntries.length) return '';
+        const rows = sentenceEntries.map(([key, rec]) => {
+          const [pid, idxStr] = key.split('::');
+          const p = all.find(item => item.id === pid);
+          if (!p) return '';
+          const idx = Number(idxStr);
+          const sent = (p.sentences || [])[idx] || {};
+          const due = ReviewCore.isDue(rec, now);
+          const done = rec.stage >= EBBINGHAUS_DAYS.length;
+          return `
+            <div class="p-3 rounded-xl border ${due ? 'border-rose-300 bg-rose-50/50' : done ? 'border-slate-200 bg-slate-50/40' : 'border-slate-200 bg-slate-50/60'}">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-semibold text-slate-500">${escapeHtml(p.title)} · 第 ${idx + 1} 句${rec.score !== null && rec.score !== undefined ? ' · 上次 ' + rec.score + ' 分' : ''}${rec.source === 'dictation' ? ' · 听写' : ''}</div>
+                  <div class="text-xs text-slate-800 mt-0.5 leading-relaxed line-clamp-2">${escapeHtml(sent.en || '')}</div>
+                  <div class="text-[11px] ${due ? 'text-rose-600 font-semibold' : 'text-slate-500'} mt-1">${ReviewCore.statusText(rec, now)}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-goto-sentence="${key}" class="btn-goto-sentence px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">去复述</button>
+                  ${!done ? `<button data-checkin-sentence="${key}" class="btn-checkin-sentence px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">打卡</button>` : ''}
+                </div>
+              </div>
+            </div>`;
+        }).filter(Boolean);
+        if (!rows.length) return '';
+        // 到期的排前面
+        return `
+          <div class="text-[11px] font-bold text-slate-500 mt-1">按句子（复述/听写低于 70 分自动排入）</div>
+          ${rows.join('')}`;
+      };
+
+      if (!passageEntries.length && !sentenceEntries.length) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无复习计划。复述或听写低于 70 分的句子会自动排进来；也可以点右上角“加入复习”整篇排期（1 / 2 / 4 / 7 / 15 天）。</div>`;
+        return;
+      }
+      container.innerHTML = `<div class="space-y-2">${renderPassageList()}${renderSentenceList()}</div>`;
     }
 
     // ---------- Pure Native Audio Engine (Zero Machine TTS) ----------
@@ -1744,6 +1796,7 @@
         };
         saveState();
         renderScoreTimeline();
+        maybeEnqueueSentence(tsKey(p.id, idx), r.score, 'speech', `第 ${idx + 1} 句`);
       } catch (err) {
         card.className = 'rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800';
         card.textContent = '这段录音解析失败（浏览器没解开这个音频格式），换 Chrome 或重新录一次即可。';
@@ -2064,14 +2117,102 @@
       document.getElementById('hardCountBadge').textContent = state.hardSentences.length;
       renderMistakeBadge();
       renderReviewBadge();
+      renderArchiveState();
+    }
+
+    // ---------- 句子级艾宾浩斯联动 ----------
+    function scheduleSentenceReview(key, meta) {
+      if (!window.ReviewCore || !key) return null;
+      if (!state.sentenceReviews) state.sentenceReviews = {};
+      if (state.sentenceReviews[key]) return null;   // 已在计划里就不重启轮次
+      state.sentenceReviews[key] = ReviewCore.create(Date.now(), meta);
+      saveState();
+      renderReviewBadge();
+      return state.sentenceReviews[key];
+    }
+
+    function maybeEnqueueSentence(key, score, source, label) {
+      if (!window.ReviewCore || !ReviewCore.shouldAutoEnqueue(score)) return;
+      const rec = scheduleSentenceReview(key, { score, source });
+      if (!rec) return;
+      const days = ReviewCore.EBBINGHAUS_DAYS[0];
+      showToast(`${label || '这句'}只有 ${score} 分，已排进复习：${days} 天后提醒`);
+    }
+
+    function completeSentenceReview(key) {
+      const rec = (state.sentenceReviews || {})[key];
+      const res = ReviewCore.advance(rec, Date.now());
+      showToast(res.message);
+      if (!res.ok) return;
+      state.sentenceReviews[key] = res.rec;
+      saveState();
+      renderReviewBadge();
+      renderReviewModal();
+    }
+
+    function getDueSentenceKeys() {
+      const now = Date.now();
+      return Object.keys(state.sentenceReviews || {}).filter(k => ReviewCore.isDue(state.sentenceReviews[k], now));
+    }
+
+    // ---------- 收尾归档 ----------
+    function isArchived(pid) { return Boolean((state.archived || {})[pid]); }
+
+    function archivePassage(pid) {
+      const p = getAllPassages().find(item => item.id === pid);
+      if (!p) return;
+      if (!state.archived) state.archived = {};
+      const recs = (p.sentences || []).map((_, i) => state.speech[tsKey(pid, i)] || {});
+      const scored = recs.map(r => r.score).filter(v => typeof v === 'number');
+      const avg = scored.length ? Math.round(scored.reduce((a, b) => a + b, 0) / scored.length) : null;
+      state.archived[pid] = {
+        at: Date.now(),
+        sentences: (p.sentences || []).length,
+        recorded: scored.length,
+        avgScore: avg,
+        mastered: (state.mastered[pid] || []).length
+      };
+      saveState();
+      showToast(`「${p.title}」已归档，数据与录音都保留在原处`);
+      const next = getAllPassages().find(item => !isArchived(item.id) && item.id !== pid);
+      if (state.activeId === pid && next) { state.activeId = next.id; state.sentenceIdx = 0; }
+      renderAll();
+    }
+
+    function restorePassage(pid) {
+      if (!state.archived) return;
+      delete state.archived[pid];
+      saveState();
+      showToast('已恢复到素材库');
+      renderAll();
+    }
+
+    function renderArchiveState() {
+      const n = Object.keys(state.archived || {}).length;
+      const cnt = document.getElementById('archivedCount');
+      if (cnt) cnt.textContent = n;
+      const dot = document.getElementById('archivedDot');
+      if (dot) dot.className = n ? 'w-2.5 h-2.5 rounded bg-slate-700 inline-block' : 'w-2.5 h-2.5 rounded border border-slate-300 inline-block';
+      const p = getActivePassage();
+      const btn = document.getElementById('btnArchivePassage');
+      const label = document.getElementById('btnArchiveLabel');
+      if (!btn || !label) return;
+      const archived = p ? isArchived(p.id) : false;
+      label.textContent = archived ? '已归档' : '归档';
+      btn.className = archived
+        ? 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition';
     }
 
     function renderPassageList() {
+      const showArchived = Boolean(state.showArchived);
       const all = getAllPassages();
-      const filtered = state.activeCategory === 'all'
+      const byCat = state.activeCategory === 'all'
         ? all
         : all.filter(p => p.category === state.activeCategory || (state.activeCategory === '官方实时音频' && p.category === '自定义'));
+      const filtered = showArchived ? byCat : byCat.filter(p => !isArchived(p.id));
       document.getElementById('libraryCount').textContent = `${filtered.length} 篇`;
+      renderArchiveState();
       const html = filtered.length === 0
         ? `<div class="text-xs text-slate-400 text-center py-6">该分类暂无篇目，可点击顶部“官方音频源”或“导入”添加</div>`
         : filtered.map(p => {
@@ -2079,6 +2220,19 @@
             const masteredArr = state.mastered[p.id] || [];
             const pct = p.sentences.length ? Math.round((masteredArr.length / p.sentences.length) * 100) : 0;
             const hasAudio = Boolean(sessionAudioUrls[p.id] || p.audioUrl);
+            const arch = state.archived[p.id];
+            if (arch) {
+              const when = new Date(arch.at).toLocaleDateString('zh-CN');
+              return `
+              <div class="w-full p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/80">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-700 text-white">已归档</span>
+                  <button data-restore-pid="${p.id}" class="text-[11px] font-semibold text-indigo-600 hover:underline">恢复</button>
+                </div>
+                <div class="text-sm font-bold text-slate-500 truncate">${escapeHtml(p.title)}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${when} 收尾 · 录 ${arch.recorded}/${arch.sentences} 句${arch.avgScore !== null ? ' · 平均 ' + arch.avgScore + ' 分' : ''}</div>
+              </div>`;
+            }
             return `
               <button data-pid="${p.id}" class="passage-item w-full text-left p-3 rounded-xl border transition ${isActive ? 'border-indigo-500 bg-indigo-50/70 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}">
                 <div class="flex items-center justify-between gap-2 mb-1">
@@ -3253,6 +3407,26 @@
         document.getElementById('mobileLibraryModal').classList.add('hidden');
         renderAll();
       };
+      const handleRestore = e => {
+        const btn = e.target.closest('[data-restore-pid]');
+        if (!btn) return;
+        e.stopPropagation();
+        restorePassage(btn.getAttribute('data-restore-pid'));
+      };
+      document.getElementById('passageList').addEventListener('click', handleRestore);
+      document.getElementById('mobilePassageList').addEventListener('click', handleRestore);
+
+      document.getElementById('chkShowArchived').addEventListener('click', () => {
+        state.showArchived = !state.showArchived;
+        renderPassageList();
+      });
+      document.getElementById('btnArchivePassage').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        if (isArchived(p.id)) { restorePassage(p.id); return; }
+        archivePassage(p.id);
+      });
+
       document.getElementById('passageList').addEventListener('click', handlePassagePick);
       document.getElementById('mobilePassageList').addEventListener('click', handlePassagePick);
 
@@ -3419,6 +3593,7 @@
         badge.classList.remove('hidden');
 
         // 错词沉淀：写错/写漏的实词进错词本，同一句连错两次进难句本
+        maybeEnqueueSentence(tsKey(p.id, state.sentenceIdx), accuracy, 'dictation', '听写');
         const miss = recordMistakes(p, state.sentenceIdx, result);
         if (miss.added.length) {
           const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
@@ -3864,7 +4039,20 @@
           return;
         }
         const checkBtn = e.target.closest('.btn-checkin-review');
-        if (checkBtn) completeReviewStep(checkBtn.dataset.checkinReview);
+        if (checkBtn) { completeReviewStep(checkBtn.dataset.checkinReview); return; }
+
+        const goSent = e.target.closest('.btn-goto-sentence');
+        if (goSent) {
+          const [pid, idxStr] = goSent.getAttribute('data-goto-sentence').split('::');
+          state.activeId = pid;
+          state.sentenceIdx = Number(idxStr);
+          state.activeStep = 4;
+          document.getElementById('reviewModal').classList.add('hidden');
+          renderAll();
+          return;
+        }
+        const checkSent = e.target.closest('.btn-checkin-sentence');
+        if (checkSent) { completeSentenceReview(checkSent.getAttribute('data-checkin-sentence')); }
       });
 
       document.getElementById('btnExportBackup').addEventListener('click', () => {
@@ -3997,6 +4185,7 @@
   <script src="/static/speech.js"></script>
   <script src="/static/vocab.js"></script>
   <script src="/static/gloss.js"></script>
+  <script src="/static/review.js"></script>
   <script src="/static/report.js"></script>
 </body>
 </html>
