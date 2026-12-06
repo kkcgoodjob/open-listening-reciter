@@ -96,6 +96,11 @@
           <span class="hidden sm:inline">难句本/Anki</span>
           <span id="hardCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-violet-600 text-white font-bold">0</span>
         </button>
+        <button id="btnOpenMistakes" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs sm:text-sm font-semibold transition">
+          <i data-lucide="book-open-check" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">错词本</span>
+          <span id="mistakeCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-rose-600 text-white font-bold">0</span>
+        </button>
         <button id="btnOpenReview" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="calendar-clock" class="w-4 h-4"></i>
           <span class="hidden sm:inline">艾宾浩斯复习</span>
@@ -499,6 +504,8 @@
           </div>
           <audio id="recordedAudioPlayer" controls class="hidden h-9 max-w-full"></audio>
         </div>
+
+        <div id="recitationCard" class="hidden"></div>
       </div>
 
       </div>
@@ -537,6 +544,29 @@
             <i data-lucide="download" class="w-4 h-4"></i>
             <span>导出 Anki 卡片 (.txt)</span>
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mistake Notebook Modal -->
+  <div id="mistakesModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="book-open-check" class="w-4 h-4 text-rose-600"></i>
+            错词本（听写自动沉淀）
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">每次红笔批改都会记下写错、写漏的实词；同一句错两次自动进难句本</p>
+        </div>
+        <button id="btnCloseMistakes" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="mistakesList" class="space-y-2.5"></div>
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
+          <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
         </div>
       </div>
     </div>
@@ -855,6 +885,9 @@
       timestamps: {},    // { "pid::idx": { start: num, end: num } }
       notes: {},
       reviews: {},
+      mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
+      mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
+      speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, at } } 复述量化战绩
       studySeconds: 0,
       studyDay: new Date().toISOString().slice(0, 10),
       savedAt: 0,
@@ -897,6 +930,9 @@
         timestamps: state.timestamps,
         notes: state.notes,
         reviews: state.reviews,
+        mistakes: state.mistakes,
+        mistakeSentences: state.mistakeSentences,
+        speech: state.speech,
         studySeconds: state.studySeconds,
         studyDay: state.studyDay,
         savedAt: state.savedAt || 0
@@ -1458,6 +1494,140 @@
       }).join('');
     }
 
+    // ---------- 听写错词沉淀 ----------
+    // 虚词不算"错词"：漏掉 the/of 是连读没听出来，放到错词本里没有复习价值
+    const WEAK_WORDS = new Set(('a an the of to and or but in on at for with as is are was were be been being am ' +
+      'that this these those it its he she they we you i his her their our your my me him them us do does did ' +
+      'have has had not no so if then than from by about into over after before up down out off will would can ' +
+      'could should may might must there here what which who when where how why').split(' '));
+
+    function recordMistakes(p, idx, ops) {
+      const key = tsKey(p.id, idx);
+      const added = [];
+      let errs = 0;
+      (ops || []).forEach(op => {
+        let word = '', kind = '';
+        if (op.type === 'sub') {
+          word = op.ref;
+          kind = (window.AlignCore && AlignCore.wordDistance(op.ref, op.hyp) <= 2) ? 'spell' : 'wrong';
+        } else if (op.type === 'miss') {
+          if (WEAK_WORDS.has(op.ref) || op.ref.length <= 2) return;
+          word = op.ref; kind = 'miss';
+        } else {
+          return;   // 多写的词不进错词本
+        }
+        if (!word) return;
+        errs++;
+        const rec = state.mistakes[word] || { count: 0, spell: 0, wrong: 0, miss: 0 };
+        rec.count++;
+        rec[kind] = (rec[kind] || 0) + 1;
+        rec.lastAt = Date.now();
+        state.mistakes[word] = rec;
+        added.push(word);
+      });
+      if (errs > 0) {
+        const n = (state.mistakeSentences[key] || 0) + 1;
+        state.mistakeSentences[key] = n;
+        if (n >= 2 && !state.hardSentences.some(h => h.key === key)) {
+          state.hardSentences.unshift({
+            key, pid: p.id, idx, title: p.title,
+            en: p.sentences[idx].en, cn: p.sentences[idx].cn || ''
+          });
+          showToast('这句已连错 2 次，自动加入难句本');
+          renderStats();
+        }
+      }
+      renderMistakeBadge();
+      saveState();
+      return { added: Array.from(new Set(added)), sentenceErrors: errs };
+    }
+
+    function renderMistakeBadge() {
+      const el = document.getElementById('mistakeCountBadge');
+      if (el) el.textContent = Object.keys(state.mistakes || {}).length;
+    }
+
+    function renderMistakesModal() {
+      const box = document.getElementById('mistakesList');
+      if (!box) return;
+      const words = Object.entries(state.mistakes || {})
+        .sort((a, b) => b[1].count - a[1].count || (b[1].lastAt || 0) - (a[1].lastAt || 0));
+      if (!words.length) {
+        box.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">还没有错词。去第 1 步跑一次听写批改，写错、写漏的实词会自动记到这里；同一句连错两次会自动进难句本。</div>`;
+        return;
+      }
+      box.innerHTML = words.map(([w, r]) => {
+        const tags = [];
+        if (r.spell) tags.push(`<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">拼错 ${r.spell}</span>`);
+        if (r.wrong) tags.push(`<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">写错 ${r.wrong}</span>`);
+        if (r.miss) tags.push(`<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">漏写 ${r.miss}</span>`);
+        return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-slate-900">${escapeHtml(w)}</div>
+            <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1 mt-1">${tags.join('')}<span class="ml-1">累计 ${r.count} 次</span></div>
+          </div>
+          <button data-add-vocab="${escapeHtml(w)}" class="btn-add-vocab shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">加入词汇工作台</button>
+        </div>`;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // ---------- 同速复述量化 ----------
+    async function analyzeRecording(blob) {
+      const p = getActivePassage();
+      const card = document.getElementById('recitationCard');
+      if (!p || !card || !window.SpeechCore) return;
+      const idx = state.sentenceIdx;
+      const s = p.sentences[idx] || {};
+      try {
+        const raw = await blob.arrayBuffer();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC();
+        const audio = await ctx.decodeAudioData(raw.slice(0));
+        const pcm = audio.getChannelData(0);
+        const ts = getSentenceTimestamp(p, idx);
+        const words = String(s.en || '').trim().split(/\s+/).filter(Boolean).length;
+        const hasRef = ts.start !== null && ts.end !== null && ts.end > ts.start;
+        const ref = hasRef ? { durationMs: (ts.end - ts.start) * 1000, words } : { words };
+        const r = window.SpeechCore.measureRecitation(pcm, audio.sampleRate, ref);
+        if (ctx.close) ctx.close();
+        renderRecitationCard(r, hasRef);
+        state.speech[tsKey(p.id, idx)] = {
+          score: r.score, ratio: r.ratio, wpm: r.wpm, pauseCount: r.pauseCount, at: Date.now()
+        };
+        saveState();
+      } catch (err) {
+        card.className = 'rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800';
+        card.textContent = '这段录音解析失败（浏览器没解开这个音频格式），换 Chrome 或重新录一次即可。';
+        card.classList.remove('hidden');
+      }
+    }
+
+    function renderRecitationCard(r, hasRef) {
+      const card = document.getElementById('recitationCard');
+      if (!card) return;
+      const tone = r.level === 'smooth' ? ['border-emerald-200', 'bg-emerald-50', 'text-emerald-700']
+        : r.level === 'close' ? ['border-amber-200', 'bg-amber-50', 'text-amber-700']
+          : ['border-rose-200', 'bg-rose-50', 'text-rose-700'];
+      const chip = (label, val) => `<span class="px-2 py-0.5 rounded-full bg-white/80 border border-slate-200 text-[11px] font-semibold text-slate-700">${label} <b>${val}</b></span>`;
+      const chips = [chip('综合', r.score + ' 分')];
+      if (r.ratio !== null) chips.push(chip('时长比', Math.round(r.ratio * 100) + '%'));
+      if (r.wpm !== null) chips.push(chip('语速', r.wpm + ' WPM' + (r.refWpm ? ' / 原声 ' + r.refWpm : '')));
+      chips.push(chip('停顿', r.pauseCount + ' 处' + (r.pauseCount ? ' · ' + (r.pauseTotalMs / 1000).toFixed(1) + 's' : '')));
+      chips.push(chip('起句延迟', (r.startMs / 1000).toFixed(1) + 's'));
+
+      card.className = `rounded-xl border ${tone[0]} ${tone[1]} p-3.5 space-y-2`;
+      card.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-bold ${tone[2]}">同速复述自检${hasRef ? '' : '（本句没打时间轴，只算停顿与起句）'}</div>
+          <div class="flex flex-wrap items-center gap-1.5">${chips.join('')}</div>
+        </div>
+        <ul class="text-xs text-slate-700 space-y-1 list-disc pl-4">
+          ${r.advice.map(t => `<li>${escapeHtml(t)}</li>`).join('')}
+        </ul>`;
+      card.classList.remove('hidden');
+    }
+
     // ---------- Render Functions ----------
     function renderStats() {
       let totalMastered = 0;
@@ -1465,6 +1635,7 @@
       document.getElementById('statMastered').textContent = totalMastered;
       document.getElementById('statMinutes').textContent = Math.floor(state.studySeconds / 60);
       document.getElementById('hardCountBadge').textContent = state.hardSentences.length;
+      renderMistakeBadge();
       renderReviewBadge();
     }
 
@@ -2775,6 +2946,13 @@
           ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700'
           : 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700';
         badge.classList.remove('hidden');
+
+        // 错词沉淀：写错/写漏的实词进错词本，同一句连错两次进难句本
+        const miss = recordMistakes(p, state.sentenceIdx, result);
+        if (miss.added.length) {
+          const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
+          document.getElementById('dictationErrorDetail').textContent += `；已记入错词本：${shown}`;
+        }
       });
       document.getElementById('btnRevealSentence').addEventListener('click', () => {
         const p = getActivePassage();
@@ -2973,9 +3151,14 @@
           mediaRecorder = new MediaRecorder(stream);
           mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
           mediaRecorder.onstop = () => {
-            player.src = URL.createObjectURL(new Blob(recordedChunks, { type: 'audio/webm' }));
+            const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+            player.src = URL.createObjectURL(blob);
             player.classList.remove('hidden');
             stream.getTracks().forEach(t => t.stop());
+            status.textContent = '正在算语速与停顿…';
+            analyzeRecording(blob).then(() => {
+              status.textContent = '已出分：看下方「同速复述自检」，可回听对比';
+            }).catch(() => { status.textContent = '录音已生成，点击右侧播放器回听检查'; });
           };
           mediaRecorder.start();
           isRecording = true;
@@ -2995,6 +3178,42 @@
       });
       document.getElementById('btnCloseHardModal').addEventListener('click', () => document.getElementById('hardSentencesModal').classList.add('hidden'));
       document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
+
+      // 错词本
+      document.getElementById('btnOpenMistakes').addEventListener('click', () => {
+        renderMistakesModal();
+        document.getElementById('mistakesModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseMistakes').addEventListener('click', () => document.getElementById('mistakesModal').classList.add('hidden'));
+      document.getElementById('btnClearMistakes').addEventListener('click', () => {
+        state.mistakes = {};
+        state.mistakeSentences = {};
+        saveState();
+        renderMistakeBadge();
+        renderMistakesModal();
+        showToast('错词本已清空');
+      });
+      document.getElementById('mistakesList').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-add-vocab');
+        if (!btn) return;
+        const word = btn.dataset.addVocab;
+        btn.disabled = true;
+        try {
+          if (ENABLE_BACKEND_API && backendOnline) {
+            const res = await fetch('/api/vocab', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ word })
+            });
+            const data = await res.json();
+            btn.textContent = data.added ? '已加入' : '已在生词本';
+          } else {
+            btn.textContent = '需本地后端';
+          }
+        } catch (err) {
+          btn.textContent = '加入失败';
+        }
+      });
       document.getElementById('hardSentencesList').addEventListener('click', e => {
         const jumpBtn = e.target.closest('.btn-jump-hard');
         if (jumpBtn) {
@@ -3237,6 +3456,7 @@
     initBackendIfAvailable();
   </script>
   <script src="/static/align.js"></script>
+  <script src="/static/speech.js"></script>
   <script src="/static/vocab.js"></script>
   <script src="/static/gloss.js"></script>
 </body>

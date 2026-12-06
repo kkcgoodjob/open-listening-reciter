@@ -1,0 +1,81 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const S = require('../static/speech.js');
+
+const SR = 16000;
+
+// 合成一段音频：静音 / 正弦波（模拟说话），durMs 毫秒
+function build(parts) {
+  const total = parts.reduce((n, p) => n + Math.round(SR * p.ms / 1000), 0);
+  const pcm = new Float32Array(total);
+  let off = 0;
+  for (const p of parts) {
+    const n = Math.round(SR * p.ms / 1000);
+    if (p.tone) {
+      const amp = p.amp || 0.35;
+      for (let i = 0; i < n; i++) pcm[off + i] = amp * Math.sin(2 * Math.PI * 180 * i / SR);
+    }
+    off += n;
+  }
+  return pcm;
+}
+
+test('切出两段说话、中间一次 500ms 停顿', () => {
+  const pcm = build([
+    { ms: 200 },                       // 起句前静音
+    { ms: 600, tone: true },
+    { ms: 500 },                       // 卡住
+    { ms: 400, tone: true },
+  ]);
+  const { env, frameMs } = S.buildEnvelope(pcm, SR, 20);
+  const a = S.analyzeEnvelope(env, frameMs);
+
+  assert.strictEqual(a.segments.length, 2);
+  assert.strictEqual(a.pauses.length, 1);
+  assert.ok(Math.abs(a.startMs - 200) < 60, `startMs=${a.startMs}`);
+  assert.ok(Math.abs(a.pauseTotalMs - 500) < 80, `pause=${a.pauseTotalMs}`);
+  assert.ok(Math.abs(a.speechMs - 1000) < 80, `speech=${a.speechMs}`);
+});
+
+test('时长贴合原声 -> 高分且提示节奏跟上', () => {
+  const pcm = build([{ ms: 100 }, { ms: 1400, tone: true }, { ms: 100 }]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1400, words: 28 });
+  assert.ok(r.ratio > 0.95 && r.ratio < 1.05, `ratio=${r.ratio}`);
+  assert.ok(r.score >= 85, `score=${r.score}`);
+  assert.ok(r.advice.join(' ').includes('贴合'));
+});
+
+test('比原声慢 60% -> 扣分并提示放慢', () => {
+  const pcm = build([{ ms: 100 }, { ms: 2240, tone: true }, { ms: 100 }]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1400, words: 28 });
+  assert.ok(r.ratio > 1.4, `ratio=${r.ratio}`);
+  assert.ok(r.score < 75, `score=${r.score}`);
+  assert.ok(r.advice.join(' ').includes('慢'));
+});
+
+test('多次停顿 -> 停顿分被扣，提示卡顿次数', () => {
+  const pcm = build([
+    { ms: 100 }, { ms: 400, tone: true }, { ms: 450 },
+    { ms: 400, tone: true }, { ms: 450 },
+    { ms: 400, tone: true }, { ms: 100 },
+  ]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1200, words: 24 });
+  assert.strictEqual(r.pauseCount, 2);
+  assert.ok(r.advice.join(' ').includes('停 2 次'));
+  assert.ok(r.score < 85, `score=${r.score}`);
+});
+
+test('全静音不崩，也不会被当成说完', () => {
+  const pcm = build([{ ms: 1200 }]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1000, words: 20 });
+  assert.strictEqual(r.segments.length, 0);
+  assert.strictEqual(r.spanMs, 0);
+  assert.ok(Number.isFinite(r.score));
+});
+
+test('没有原声参考时只给停顿与起句评分，不崩', () => {
+  const pcm = build([{ ms: 100 }, { ms: 800, tone: true }]);
+  const r = S.measureRecitation(pcm, SR, {});
+  assert.strictEqual(r.ratio, null);
+  assert.ok(r.score > 0);
+});
