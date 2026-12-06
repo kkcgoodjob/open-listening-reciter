@@ -1,0 +1,332 @@
+# 功能—代码地图（CODE_MAP）
+
+这份文档的作用只有一个：**想改某个功能时，三秒内知道该动哪个文件的哪一段**。
+
+规矩（每次改功能都要遵守）：
+
+1. 改完功能，先更新本文件里对应的那一行（功能 → 文件 → 函数/行号 → 状态），再写 `PROGRESS.md` 和 `CHANGELOG.md`，最后提交。三者缺一，下次就找不到。
+2. 行号是「当前 commit 的近似值」，用来缩小范围，不作为精确定位依据；**函数名才是稳定锚点**。大改后顺手把行号刷新一遍。
+3. 状态图例：`在用` / `实验`（有开关或只在特定模式生效）/ `废`（确认无用，可删）/ `存疑`（疑似无用但其实有坑，删之前先看备注）。
+4. 新增功能必须在本文件注册；**如果新写的东西和这里某一项重叠，先合并再写，不要出现两套**（逐句默写就是这么被回退的）。
+
+最后同步：commit `0939d63`（v0.2.0 + 便携版自装 Whisper 验证）。文件总量：后端 2186 行，前端 `index.html` 4289 行 + 6 个内核模块 2036 行。
+
+---
+
+## 1. 运行链路
+
+```
+双击 IELTSRecite.exe（打包版）        或   start.bat（源码版）
+        │                                     │
+        └── desktop_launcher.py ──────────────┘
+              ├─ 决定数据目录  APP_DIR/data  （可用 config.json / IELTS_DATA_DIR 改）
+              ├─ 注入 libs/ 到 sys.path + DLL 目录（faster-whisper 这类可选组件）
+              ├─ 起 uvicorn  backend.main:app  @ 127.0.0.1:8000
+              └─ 等 /api/health 通 → 打开默认浏览器
+                        │
+                 static/index.html（单页，样式+主逻辑全内联）
+                        └─ 末尾按顺序加载  align.js → speech.js → vocab.js → gloss.js → review.js → report.js
+                           状态 state（约 40 个字段）通过 /api/state 整包存进 SQLite kv_store
+```
+
+- `desktop_launcher.py:19-38` — `FROZEN / BUNDLE_DIR / APP_DIR / DATA_DIR / LIBS_DIR` 全部路径来源，改目录结构先看这里。
+- `desktop_launcher.py:132-150` — `--pip install --target <libs>`：把 exe 自己当解释器跑 pip，这是「便携版能装 Whisper」的全部秘密。
+- `static/index.html:931` — `ENABLE_BACKEND_API`（关掉就是纯前端预览版，很多能力会退化）。
+- `static/index.html:949` — `STORAGE_KEY = 'swj_ielts_recite_v3_pro'`（localStorage 兜底副本的键）。
+
+---
+
+## 2. 目录速览
+
+| 路径 | 行数 | 干什么 |
+| --- | --- | --- |
+| `backend/main.py` | 2186 | 唯一后端文件：接口 + 内核 + SQLite + 代理 + 翻译 + Whisper |
+| `static/index.html` | 4289 | 唯一页面：结构 + 样式 + 全部交互逻辑 |
+| `static/align.js` | 308 | 听写批改内核（对齐/错因分类/漏虚词） |
+| `static/speech.js` | 293 | 录音能量分析（复述量化 / FC 折算 / 时间轴 / 录音清理） |
+| `static/report.js` | 499 | 自检报告（单篇 + 跨篇汇总 + Markdown 导出） |
+| `static/review.js` | 119 | 句子级艾宾浩斯排期 |
+| `static/vocab.js` | 547 | 词汇工作台（词典面板、生词本、复习） |
+| `static/gloss.js` | 460 | 正文划词/句译（悬停取词、整篇翻译、行内译文） |
+| `desktop_launcher.py` | 196 | 桌面入口 / 装组件 / 起服务 |
+| `start.bat` / `build_app.bat` / `make_wheels.bat` | 64 / 57 / 39 | 源码启动 / 打包 / 生成离线 wheels |
+| `tests/*.test.js` | 579 | 四个内核的 Node 单测（59 条） |
+| `tests/test_smoke.py` | 65 | 后端冒烟（5 条） |
+
+---
+
+## 3. 后端接口表（`backend/main.py`）
+
+### 3.1 状态与设置
+
+| 功能 | 路由 | 处理函数 | 行号 | 状态 |
+| --- | --- | --- | --- | --- |
+| 首页 | `GET /` | `serve_index` | 810 | 在用 |
+| 健康检查（前端据此判断在线/离线） | `GET /api/health` | `health_check` | 817 | 在用 |
+| 读设置 | `GET /api/settings` | `get_settings` | 882 | 在用 |
+| 写设置（数据目录/代理/翻译/录音策略） | `POST /api/settings` | `update_settings` | 954 | 在用 |
+| 网络与代理探测 | `GET /api/net/status` | `net_status` | 908 | 在用 |
+| 读全量进度 | `GET /api/state` | `get_state` | 2130 | 在用 |
+| 写全量进度 | `POST /api/state` | `put_state` | 2139 | 在用 |
+
+### 3.2 Whisper（可选组件）
+
+| 功能 | 路由 | 处理函数 | 行号 | 状态 |
+| --- | --- | --- | --- | --- |
+| 组件状态（已装？多大？可否离线装） | `GET /api/whisper/status` | `whisper_status` | 1089 | 在用 |
+| 一键安装 / 升级 | `POST /api/whisper/install` | `whisper_install` | 1119 | 在用 |
+| 依赖是否可 import | — | `_whisper_importable` | 1027 | 在用 |
+| 组 pip 命令（frozen 走 exe 自举） | — | `_pip_cmd` | 1040 | 在用 |
+| 后台线程装包 + 写日志 | — | `_run_whisper_install` | 1047 | 在用 |
+| 模型缓存（懒加载，进程内单例） | — | `get_whisper_model` | 673 | 在用 |
+| av 版本兼容性闸门（<19） | — | `_ensure_whisper_deps` | 710 | 在用 |
+| 音频 → 逐句带时间戳 | — | `transcribe_audio_to_sentences` | 728 | 在用 |
+
+### 3.3 素材导入与音频
+
+| 功能 | 路由 | 处理函数 | 行号 | 状态 |
+| --- | --- | --- | --- | --- |
+| 内置官方源列表 | `GET /api/sources` | `get_sources` | 849 | 在用 |
+| RSS 抓取（BBC 等） | `POST /api/rss/fetch` | `fetch_rss` | 1952 | 在用 |
+| 导入单集（网页/音频链接，含转写） | `POST /api/episodes/import` | `import_episode` | 2018 | 在用 |
+| 缓存音频转文字 | `POST /api/audio/transcribe` | `transcribe_cached_audio` | 1996 | 在用 |
+| 上传录音/音频 | `POST /api/audio/upload` | `upload_audio` | 2075 | 在用 |
+| 取音频文件 | `GET /audio/{filename}` | `serve_audio` | 2111 | 在用 |
+| 删音频文件 | `DELETE /api/audio/{filename}` | `delete_audio` | 2120 | 在用 |
+| 网页正文/字幕抓取 | — | `try_scrape_transcript` | 634 | 在用 |
+| 下载远端音频 | — | `download_audio` | 757 | 在用 |
+| URL 猜扩展名 | — | `_guess_ext` | 750 | 在用 |
+
+### 3.4 句子切分（决定「一句」的边界，影响所有逐句功能）
+
+| 功能 | 函数 | 行号 | 备注 |
+| --- | --- | --- | --- |
+| 文本切句 | `split_into_sentences` | 571 | 缩写保护表 `_ABBREV` 在 560 附近；小数点保护 `_protect_multi_dot_token` 560 |
+| Whisper 片段合并成句 | `merge_segments_into_sentences` | 593 | 按标点+时长合并，改时间轴精度看这里 |
+
+### 3.5 词典 / 生词本 / 词汇
+
+| 功能 | 路由 | 处理函数 | 行号 | 状态 |
+| --- | --- | --- | --- | --- |
+| 查词（缓存优先，可强制刷新） | `GET /api/dict/{word}` | `dict_lookup` | 1245 | 在用 |
+| 扫描生词（按 Zipf 低频） | `GET /api/words/scan` | `scan_words` | 1299 | 在用 |
+| 生词本列表 | `GET /api/vocab` | `vocab_list` | 1339 | 在用 |
+| 加词 | `POST /api/vocab` | `vocab_add` | 1385 | 在用 |
+| 删词 | `DELETE /api/vocab/{word}` | `vocab_delete` | 1407 | 在用 |
+| SM-2 复习打分 | `POST /api/vocab/review` | `vocab_review` | 1421 | 在用 |
+| 词汇统计 | `GET /api/dict-stats` | `dict_stats` | 1462 | 在用 |
+| 词频/难度分级 | — | `_freq_table` / `_zipf` / `_freq_band` | 1136 / 1146 / 1165 | 在用 |
+| 有道解析与抓取 | — | `_parse_youdao` / `_fetch_youdao` | 1177 / 1218 | 在用 |
+| 语料例句 | — | `_corpus_hits` | 1226 | 在用 |
+
+### 3.6 翻译（句子 / 整篇）
+
+| 功能 | 路由 | 处理函数 | 行号 | 状态 |
+| --- | --- | --- | --- | --- |
+| 批量翻译 | `POST /api/translate` | `translate_texts` | 1772 | 在用 |
+| 引擎清单（含是否已配置） | `GET /api/translate/engines` | `translate_engines` | 1782 | 在用 |
+| 厂商预设（百炼/DeepSeek 等） | `GET /api/translate/presets` | `translate_presets` | 1826 | 在用 |
+| 本地 Ollama 模型 | `GET /api/ollama/models` | `ollama_models` | 1850 | 在用 |
+| 连通性测试 | `POST /api/translate/test` | `translate_test` | 1874 | 在用 |
+| 整篇翻译（分段+落库） | `POST /api/passage/translate` | `translate_passage` | 1894 | 在用 |
+| 翻译编排（AI 批量 / 机器兜底） | — | `_translate_many` / `_translate_one` | 1723 / 1670 | 在用 |
+| AI 品牌分发 | — | `_mt_ai_batch` / `_ai_batch_split` / `_parse_json_array` | 1591 / 1578 / 1524 | 在用 |
+| 机器翻译通道 | — | `_mt_baidu` / `_mt_google` / `_mt_mymemory` | 1636 / 1649 / 1658 | 在用 |
+| 译文缓存 | — | `_trans_cached` / `_trans_store` | 1486 / 1492 | 在用 |
+| 识别用户填的是哪家 | — | `_ai_cfg` | 1501 | 在用 |
+
+### 3.7 基础设施
+
+| 功能 | 函数 | 行号 | 备注 |
+| --- | --- | --- | --- |
+| 建表 | `init_db` | 487 | 4 张表见第 4 节 |
+| 数据目录解析（env > config.json > data/） | `_resolve_data_dir` | 176 | 换盘靠它，前端「保存」调 `/api/settings` |
+| 新目录播种旧数据 | `_seed_new_data_dir` | 184 | 换目录时复制进度与音频 |
+| 代理探测与解析 | `_env_proxy` / `_registry_proxy` / `_port_alive` / `_proxy_candidates` / `_resolve_proxy` | 76–157 | 墙内下载模型依赖这套 |
+| httpx 客户端工厂 | `_http_client` | 158 | 统一超时/重定向/代理 |
+| libs 注入 | `_ensure_libs_on_path` | 219 | 与 launcher 的注入互为兜底 |
+
+请求体模型：`FetchRSSRequest`(784)、`ImportEpisodeRequest`(789)、`TranscribeRequest`(800)、`StatePayload`(805)、`SettingsPayload`(861)、`TranslatePayload`(872)、`PassageTranslatePayload`(876)、`VocabAdd`(1376)、`ReviewReq`(1416)、`TranslateTestPayload`(1872)。
+
+---
+
+## 4. 数据层
+
+SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`。
+
+| 表 | 存什么 | 谁写 |
+| --- | --- | --- |
+| `kv_store` | 唯一一行 `app_state` = 前端整个 `state` 的 JSON | `POST /api/state` |
+| `dict_cache` | 查词结果缓存（断网可回看） | `dict_lookup` |
+| `vocab` | 生词本 + SM-2 复习参数（interval/ease/reps/lapses） | `vocab_add` / `vocab_review` |
+| `trans_cache` | 句级译文缓存（同一句只翻一次） | `_trans_store` |
+
+磁盘目录：`<DATA_DIR>/audio/`（上传与录音，命名 `upload_<ts>_<hash>.wav`）、`<DATA_DIR>/models/`（Whisper 模型缓存，走 `hf-mirror.com`）、`libs/`（可选组件，跟程序目录走而不跟数据目录走）、`config.json`（数据目录与代理等覆盖项）。
+
+---
+
+## 5. 前端页面结构（`static/index.html`）
+
+### 5.1 四步主流程（顶部 `data-step` 页签在 313–322，面板 `panelStep1..4`）
+
+| 步骤 | 面板 | 渲染函数 | 主要功能 | DOM 关键 id |
+| --- | --- | --- | --- | --- |
+| 第 1 步 盲听听写 | `panelStep1`(369) | `renderStep1`(2394) / `sentenceCardHtml`(2406) | 逐句听写 + 批改 + 错词沉淀 + 漏虚词提示 | `btnCheckDictation`、`btnRevealSentence`、`weakHintBox` |
+| 第 2 步 逐句精读 | `panelStep2`(402) | `renderStep2`(2573) / `buildParagraphs`(2517) / `paragraphBlockHtml`(2481) / `paintParaCn`(2463) | 精读视图（按句/按段切换）、原生音频时间轴、行内译文、划词 | `btnModeSentence`、`btnModePara`、`btnTranslateAll`、`btnToggleTranslation` |
+| 第 3 步 挖空背诵 / 模糊跟读 | `panelStep3`(441) | `renderStep3`(2603) / `buildClozeHtml`(1595) | 阶梯挖空（1–3 级）、Blur 模糊、原速影子跟读 | `btnReshuffleCloze`、`btnStartSync`、`btnResetSync` |
+| 第 4 步 复述 | `panelStep4`(477) | `renderStep4`(2643) / `renderRecitationCard`(1822) / `renderScoreTimeline`(2665) | 录音 → 量化评分 → 句子时间轴 → 回听 | `btnRecordToggle`、`btnSaveRecording`、`btnPlaySentence` |
+
+### 5.2 弹窗一览（都靠 `classList` 显隐，没有路由）
+
+| 弹窗 | id / 行号 | 渲染函数 | 内容 |
+| --- | --- | --- | --- |
+| 素材库（手机） | `mobileLibraryModal` 538 | `renderPassageList` 2290 | 篇目列表、分类、归档区 |
+| 难句本 | `hardSentencesModal` 549 | `renderHardSentencesModal` 1176 | 手动标记的难句 + 导出 Anki TSV |
+| 错词本 | `mistakesModal` 575 | `renderMistakesModal` 1674 | 按出错次数排序，可一键入词汇工作台 |
+| 自检报告 | `reportModal` 598 | `renderReportModal` 1911 / `renderRollup` 2008 | 本篇 / 近 7 天 / 近 30 天，导出 Markdown |
+| RSS 源 | `rssModal` 627 | `openRssModal` 2705 / `renderOfficialSources` 2715 / `fetchOfficialRss` 2767 | 官方源与自定义 feed |
+| 复习中心 | `reviewModal` 664 | `renderReviewModal` 1271（含按篇目 / 按句子两段） | 到期篇目与到期句子、打卡、跳句 |
+| 导入 | `importModal` 695 | 绑定在 `bindEvents` 4181 起 | 链接/文件导入、Whisper 开关 |
+| 设置 | `settingsModal` 727 | `openSettings` 3084 / `closeSettings` 3134 | 录音保留策略、数据目录、Whisper、翻译、代理、外观、快捷键 |
+| 词汇工作台 | 由 `vocab.js` 管理 | `window.Vocab.open*` | 查词 / 生词本 / 复习 |
+
+### 5.3 前端主要逻辑函数
+
+| 功能 | 函数（行号） | 依赖 |
+| --- | --- | --- |
+| 进度整包存取 | `persistPayload`(1002) / `saveState`(1033) / `initBackendIfAvailable`(1054) | `/api/state`、localStorage |
+| 篇目与当前句 | `getAllPassages`(1106) / `getActivePassage`(1124) / `tsKey`(1129) / `getSentenceTimestamp`(1131) | state |
+| 播放控制 | `playSentenceAt`(1349) / `playRangeAt`(1381) / `playFullPassage`(1408) / `stopSpeech`(1344) / `updateABText`(1422) | 原生 `<audio>`、TTS |
+| 原生音频时间轴 | `syncNativeAudioUI`(1433) / `transcribeCurrentNativeAudio`(1458) | `/api/audio/transcribe` |
+| 听写批改 | `computeWordDiff`(1541) / `normalizeWord`(1532) / `describeAlignErrors`(1546) / `legacyWordDiff`(1560) / `renderWeakHint`(2139) | `AlignCore` |
+| 错词沉淀 | `recordMistakes`(1628) / `renderMistakeBadge`(1669) | state.mistakes、难句本 |
+| 挖空 | `buildClozeHtml`(1595) / `seededRand`(1590) | state.clozeLevel/Scope/Seed |
+| 录音 | `recordingKey`(1702) / `paintRecordingRow`(1707) / `saveRecording`(1746) / `deleteRecording`(1765) / `analyzeRecording`(1787) | `SpeechCore`、`/api/audio/upload` |
+| 录音清理策略 | `collectSavedRecordings`(2158) / `pruneRecordings`(2166) / `renderRetentionHint`(2195) / `policyLabel`(2191) | `SpeechCore.pickExpired`、state.recRetention |
+| 时间轴 | `renderScoreTimeline`(2665) | `SpeechCore.summarizeTimeline` |
+| 自检报告 | `collectSentenceRows`(1861) / `buildCurrentReport`(1874) / `downloadReport`(2096) / `copyReport`(2113) | `ReportCore` |
+| 句子级复习 | `scheduleSentenceReview`(2207) / `maybeEnqueueSentence`(2217) / `completeSentenceReview`(2225) / `getDueSentenceKeys`(2236) | `ReviewCore` |
+| 篇目级复习 | `schedulePassageReview`(1224) / `completeReviewStep`(1235) / `getDueReviewIds`(1257) / `renderReviewBadge`(1262) | state.reviews |
+| 归档 | `archivePassage`(2244) / `restorePassage`(2265) / `renderArchiveState`(2273) / `isArchived`(2242) | state.archived |
+| 列表与头部渲染 | `renderPassageList`(2290) / `renderHeader`(2337) / `renderSentenceNav`(2358) / `renderActiveStep`(2808) / `renderAll`(2824) | 全部 |
+| 设置与外观 | `applyAppearance`(2897) / `renderAccentPresets`(3004) / `paintWhisper`(3016) / `refreshWhisper`(3054) / `startWhisperInstall`(3069) | `/api/settings`、`/api/whisper/*` |
+| 翻译设置 | `paintEngineCards`(3143) / `paintTranslateBadge`(3156) / `applyVendorPreset`(3173) / `saveTranslateSettings`(3218) / `testTranslate`(3251) / `detectOllama`(3271) | `/api/translate/*` |
+| 数据目录与代理 | `saveDataDir`(3279) / `saveProxy`(3303) / `testProxy`(3328) | `/api/settings`、`/api/net/status` |
+| 快捷键 | `getHotkeys`(2881) / `comboFromEvent`(2912) / `findHotkeyAction`(2948) / `runHotkeyAction`(2953) / `assignHotkey`(2964) / `renderHotkeyRows`(2981) / `renderHotkeyHints`(2995) | state.hotkeys |
+| 全局事件绑定 | `bindEvents`(3360) | 所有 `btn*` |
+| 统计 | `renderStats`(2127) | state.studyByDay |
+| 工具 | `showToast`(1142) / `escapeHtml`(1150) / `formatTime`(2633) / `splitSentences`(1509, 前端兜底切句) | — |
+
+---
+
+## 6. 前端内核模块 API（都是 UMD：浏览器挂 `window.*`，Node 下 `require` 可测）
+
+### `AlignCore` — `static/align.js`（听写批改的唯一真相）
+
+`analyze(text)` 分词归一 · `expandToken` 缩写展开 · `numberToWords` 数字读法 · `wordDistance` 词级编辑距离 · `alignTokens(a,b)` Levenshtein DP + 回溯 · `lcsLength` · `commonTokenCount` · `classify(ops)` 分 spelling/wrongWord/missing/weak/extra · `weakMissing(ops)` 漏掉的功能词及位置（连读嫌疑提示） · `diffText` · `diffSentences` · `CONTRACTIONS`。
+
+改判定标准（什么算错、错因怎么分）只改这里，`index.html` 的 `computeWordDiff` 只是转接。
+
+### `SpeechCore` — `static/speech.js`（录音 → 数字）
+
+`buildEnvelope(blob|buffer, frameMs=20)` 能量包络 · `analyzeEnvelope` 切说话段/停顿（阈值=10% 分位且不高于峰值一半） · `measureRecitation` 时长比/WPM/0–100 分 · `estimateFluencyBand` 只折算口语 FC · `summarizeTimeline` 时间轴统计 · `pickExpired(list,{policy,now,keepLast})` 录音保留策略 · `percentile`。
+
+### `ReportCore` — `static/report.js`（把数字写成话）
+
+`buildReport`(单篇) · `buildRollup`(近 7/30 天) · `toMarkdown`(按 kind 分派) · `sentenceAdvice`(单句评语，含 74 分兜底话术) · `fmtStamp` / `fmtTime` · `PASS_SCORE`(85，报告里"通过"的线)。
+
+### `ReviewCore` — `static/review.js`（句子级排期）
+
+`EBBINGHAUS_DAYS=[1,2,4,7,15]` · `AUTO_THRESHOLD=70` · `nextAt` · `create` · `isDue` · `advance`（未到期拒绝，5 轮毕业） · `shouldAutoEnqueue(score)` · `summarize`（`total = active + finished`，别再把 due 加一遍） · `statusText`。
+
+### `Vocab` — `static/vocab.js`（词汇工作台）
+
+`Vocab.openWord(word)` 打开词典并查词 · `Vocab.open(tab)` 打开指定页签（`dict` / `book` / `review`）。面板内部状态自管，不与主 `state` 混。
+
+### `Gloss` — `static/gloss.js`（正文译文/划词）
+
+`wrap` 给正文挂事件 · `onRender` 渲染后补挂 · `fillAll` / `translateAll` 整篇翻译 · `refreshCn` 刷新行内译文 · `ensureSentenceCn` 单句补译 · `hide` 关浮层 · `lookup` 取词 · `_batch` 批量。
+
+---
+
+## 7. 状态字段（`static/index.html:950` 的 `state`）
+
+| 字段 | 用途 | 主要读写点 |
+| --- | --- | --- |
+| `customPassages` / `activeId` / `activeCategory` | 篇目数据、当前篇、分类筛选 | `getAllPassages`、`renderPassageList` |
+| `activeStep` / `sentenceIdx` | 第几步、第几句 | 页签点击 3525、`renderSentenceNav` |
+| `mastered` / `hardSentences` / `notes` | 已掌握标记、难句本、笔记 | `toggleHardSentence`、`renderStep*` |
+| `timestamps` | 每句起止时间（原生音频对齐） | `transcribeCurrentNativeAudio` |
+| `reviews` | 篇目级艾宾浩斯 | `schedulePassageReview`、`completeReviewStep` |
+| `sentenceReviews` | 句子级艾宾浩斯（key=`pid::idx`） | `maybeEnqueueSentence`、`completeSentenceReview` |
+| `mistakes` / `mistakeSentences` | 错词本 / 同句连错计数 | `recordMistakes` |
+| `speech` | 每句复述战绩 `{score,ratio,wpm,pauseCount,recUrl,at}` | `analyzeRecording`、`renderRecitationCard` |
+| `archived` | 归档快照 `{at,sentences,recorded,avgScore,mastered}` | `archivePassage`、`restorePassage` |
+| `recRetention` / `autoSaveRecording` | 录音保留策略 / 是否自动存盘 | `pruneRecordings`、设置面板 |
+| `studySeconds` / `studyByDay` / `studyDay` | 今日专注、按天记账（跨篇汇总靠它） | `renderStats`、`buildRollup` |
+| `clozeLevel` / `clozeScope` / `clozeSeed` | 挖空难度、范围、随机种子 | `buildClozeHtml` |
+| `wpm` | 参考语速（FC 折算的基准之一） | `renderStep4` |
+| `hotkeys` | 快捷键绑定（`KeyboardEvent.code` 形式） | `assignHotkey`、`runHotkeyAction` |
+| `appearance` | 主题 / 主色 / 字号 / 行高 / 圆角（写 CSS 变量） | `applyAppearance` |
+| `showTranslation` / `paraMode` / `loopSentence` / `savedAt` | 显示开关、精读视图（会话级）、单句循环、最后保存时间 | 各处渲染 |
+
+不进 `state`、只活在内存的：`backendOnline`、`whisperAvailable`、`sessionAudioUrls`、`sessionRecordings`（未保存的录音，关页即失）、`abPointA/B`、`mediaRecorder`、`recordedChunks`、`syncTimerId`。
+
+---
+
+## 8. 测试覆盖映射（`node --test tests/*.test.js` 59 条 + `pytest -q` 5 条）
+
+| 测试文件 | 条数 | 覆盖模块 | 说人话 |
+| --- | --- | --- | --- |
+| `tests/align.test.js` | 17 | `AlignCore` | 拼错/写错/漏词/多写/语序/漏虚词 |
+| `tests/speech.test.js` | 16 | `SpeechCore` | 包络切段、停顿阈值、FC 扣分、时间轴、保留策略 |
+| `tests/report.test.js` | 18 | `ReportCore` | 单篇报告字段、跨篇汇总口径、Markdown 文案 |
+| `tests/review.test.js` | 8 | `ReviewCore` | 排期推进、未到期拒绝、70 分门槛、毕业 |
+| `tests/test_smoke.py` | 5 | 后端 | 首启空库、state 存取、健康检查 |
+
+**跑测试前必须停服务并删 `data/`**，否则 `tests/conftest.py` 复制过来的 `recite.db` 会让「首次运行 state 必须为 null」失败。前端 `index.html` 里的逻辑（渲染、交互）没有自动化测试，只能靠页面实测——这一点是当前最大缺口。
+
+---
+
+## 9. 打包与发布
+
+| 文件 | 干什么 | 关键点 |
+| --- | --- | --- |
+| `start.bat` | 建 `.venv` → 装依赖 → 起服务 | 源码用户入口 |
+| `build_app.bat` | PyInstaller one-dir → `dist\IELTSRecite\` | 打包前必须删 `dist\IELTSRecite\data` 和 `app.log`，否则混进发布包 |
+| `make_wheels.bat` | 下载 wheels 到本地目录 | 放 exe 旁边 → 安装按钮自动变「离线安装」 |
+| `desktop_launcher.py` | 入口 / 装组件 / 起服务 | `--pip install --target libs` 是便携版装 Whisper 的核心 |
+| `wait_ready.py` | 等端口就绪 | 打包与 CI 用 |
+
+发布流程：`git tag` → `gh release create` → 上传 zip + `SHA256SUMS.txt` → `PROGRESS.md` / `CHANGELOG.md` / 本文档同步。
+
+---
+
+## 10. 废弃 / 存疑清单（删之前看备注）
+
+| 项 | 位置 | 判定 | 说明 |
+| --- | --- | --- | --- |
+| 逐句默写 | — | `废`（已删） | 与第 1 步听写重叠，`git checkout` 回退，PROGRESS 标 ⛔ |
+| `legacyWordDiff` | `index.html:1560` | `实验` | `computeWordDiff` 在 `AlignCore` 不存在时兜底；离线预览版会走到它，别删 |
+| `loadLocalState` | `index.html:1025` | `存疑` | 定义了但没有任何调用点。后端在线时状态从 `/api/state` 来，所以看着是死代码；但 `ENABLE_BACKEND_API=false` 的纯前端预览版因此完全不留痕。**要删先补一条调用，别直接删** |
+| `sessionRecordings` | `index.html:1700` | `在用` | 未保存录音的唯一载体，5 处引用，不是缓存垃圾 |
+| `app.log` 进 zip | 构建产物 | `废` | 构建期日志被 Compress-Archive 一起打了，无害但脏，重新打包前删 |
+| `lcsLength` | `align.js` | `在用` | 对外 API + 测试在用，但页面主流程不再直接调它（语序一致性已改分母） |
+
+---
+
+## 11. 改动落点速查（「我想改 X」→「去哪改」）
+
+| 想改什么 | 先看这里 |
+| --- | --- |
+| 听写判错标准、错因分类、连读提示 | `static/align.js` + `index.html:1541 computeWordDiff` |
+| 复述评分、FC 档位、停顿阈值 | `static/speech.js`（`analyzeEnvelope` / `measureRecitation` / `estimateFluencyBand`） |
+| 时间轴柱子颜色/文案/点击行为 | `index.html:2665 renderScoreTimeline` + `SpeechCore.summarizeTimeline` |
+| 报告口径、评语话术、导出格式 | `static/report.js`（`buildReport` / `buildRollup` / `toMarkdown` / `sentenceAdvice`） |
+| 复习间隔、自动入队门槛 | `static/review.js`（`EBBINGHAUS_DAYS` / `AUTO_THRESHOLD`） |
+| 切句边界（一句变长变短） | `backend/main.py:571 split_into_sentences`（缩写表在 560 附近） |
+| Whisper 安装/升级/离线安装 | `backend/main.py:1027-1135` + `desktop_launcher.py:132-150` + 设置面板 `index.html:813` |
+| 翻译引擎、厂商预设、缓存策略 | `backend/main.py:1486-1950` + `index.html:3143-3269` |
+| 数据目录迁移、代理 | `backend/main.py:76-218` + `index.html:3279-3358` |
+| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(2897) + `state.appearance` |
+| 快捷键 | `state.hotkeys` + `index.html:2881-3003` |

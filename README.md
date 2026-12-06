@@ -150,13 +150,17 @@ build_app.bat
 
 完整说明见 [`LICENSE`](LICENSE)、[`NOTICE`](NOTICE) 和 [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md)。
 
+## 想改代码先看这张地图
+
+`docs/dev/CODE_MAP.md` 把每个功能和它对应的文件、函数、行号、状态字段、测试逐条对上，`docs/dev/PROGRESS.md` 记着每一项的来龙去脉。改功能前后都要同步这两份，否则下一次没人找得到入口。
+
 ## 目录结构
 
 ```text
 backend/                 FastAPI API、本地数据、RSS、转写和翻译
 static/                  浏览器界面与本地化前端资源
 tests/                   API 与首次启动冒烟测试
-docs/                    发布、商标、内容和第三方说明
+docs/                    发布、商标、内容和第三方说明；docs/dev/ 放功能—代码地图与开发进度
 .github/workflows/       Windows CI
 desktop_launcher.py      PyInstaller 桌面启动入口
 IELTSRecite.spec         Windows 构建配置
