@@ -210,3 +210,34 @@ def test_word_level_sentences_still_respect_min_words():
     out = sentences_from_words(words)
     assert len(out) == 1, [s["en"] for s in out]
     assert out[0]["start"] == 0.0
+
+def test_energy_valley_cuts_between_sentences():
+    """有音频包络时，句尾切在两句之间的静音谷底，句首切在真正起声处。"""
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+    from backend.main import sentences_from_words
+
+    hop = 0.01
+    db = np.full(400, -70.0)          # 4s，默认静音
+    db[100:230] = -20.0               # 第一句语音 1.00–2.30
+    db[230:236] = -35.0               # 尾音衰减
+    db[260:340] = -20.0               # 第二句语音 2.60–3.40
+
+    words = [
+        SimpleNamespace(word=" The", start=1.00, end=1.15),
+        SimpleNamespace(word=" majority", start=1.15, end=1.55),
+        SimpleNamespace(word=" of", start=1.55, end=1.65),
+        SimpleNamespace(word=" students", start=1.65, end=1.95),
+        SimpleNamespace(word=" procrastinates.", start=1.95, end=2.30),
+        SimpleNamespace(word=" They", start=2.60, end=2.75),
+        SimpleNamespace(word=" always", start=2.75, end=2.90),
+        SimpleNamespace(word=" delay", start=2.90, end=3.00),
+        SimpleNamespace(word=" their", start=3.00, end=3.20),
+        SimpleNamespace(word=" work.", start=3.20, end=3.40),
+    ]
+    out = sentences_from_words(words, envelope=(db, hop))
+    assert len(out) == 2
+    # 句尾落在谷底（2.36–2.60 之间最静的地方），不许碰到第二句首词 2.60
+    assert 2.35 <= out[0]["end"] <= 2.60
+    # 句首要能听到起声，不能带半秒空白
+    assert 2.50 <= out[1]["start"] <= 2.62

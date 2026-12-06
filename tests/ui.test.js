@@ -702,3 +702,55 @@ test('篇目被重建（标题与句数一致）时，旧状态会自动搬过�
     page.close();
   }
 });
+
+// ---------------- 句尾停点 ----------------
+
+test('句尾落点会被下一句句首夹住，不吞掉下一个词', async () => {
+  const page = await mountPage({
+    state: makeState({
+      timestamps: {
+        'p-test::0': { start: 0, end: 5.9, source: 'manual' },
+        'p-test::1': { start: 6.1, end: 9, source: 'manual' }
+      }
+    })
+  });
+  try {
+    const stop = page.eval('segmentStopFor(getActivePassage(), 0, 5.9)');
+    assert.ok(Math.abs(stop - 6.05) < 1e-6, 'should clamp to next.start - 0.05, got ' + stop);
+    // 下一句很远时不动
+    const stop2 = page.eval(`(() => {
+      state.timestamps['p-test::1'] = { start: 20, end: 22 };
+      return segmentStopFor(getActivePassage(), 0, 5.9);
+    })()`);
+    assert.equal(stop2, 5.9);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('定点停：currentTime 到点就暂停并回落到句尾', async () => {
+  const page = await mountPage();
+  try {
+    const done = page.eval(`(() => {
+      const player = document.getElementById('nativeAudioPlayer');
+      let paused = false, t = 0;
+      Object.defineProperty(player, 'paused', { get: () => paused, configurable: true });
+      Object.defineProperty(player, 'currentTime', {
+        get: () => t, set: v => { t = v; }, configurable: true
+      });
+      player.pause = () => { paused = true; };
+      abPointA = 0; abPointB = 3;
+      armSegmentStop();
+      return new Promise(resolve => {
+        t = 3.5;
+        setTimeout(() => { resolve({ paused: paused, t: t }); }, 80);
+      });
+    })()`);
+    assert.equal(done.paused, true);
+    assert.ok(done.t <= 3.01, 'currentTime should be snapped back to B, got ' + done.t);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

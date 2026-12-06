@@ -775,14 +775,84 @@ _SENT_END_RE = re.compile(r"[.!?][\"'\u201d\u2019)]*$")
 # 所以播放时会出现"少一个词 / 念到一半就断了"的错觉。
 # 这里按词级时间戳给两头各留一点余量，同时不允许压到相邻句的实际词。
 PAD_HEAD = 0.18
-PAD_TAIL = 0.30
+# 句尾留白：whisper 的 word_end 平均比真实收音早 0.2s 左右，留 0.24 既补回尾音，
+# 又不至于和下一句首词撞上（旧值 0.30 在 gap 只有 0.5s 的句子上会顶到下一句）
+PAD_TAIL = 0.24
+# 有音频时改为"按能量找真实收音终点"：whisper 的 word_end 普遍早 0.2~0.5s，
+# 纯靠常数补会两头不讨好——补少了尾巴被切，补多了把下一句第一个词吞进来。
+TAIL_MARGIN = 0.06      # 找到最后一个有声帧后再留一点，收住尾音
+HEAD_MARGIN = 0.05      # 句首同理
+VOICED_DROP_DB = 22.0   # 比该句峰值低 22dB 视作静音（口播底噪一般低于此）
+# 句尾离下一句首词的保险距离：宁可少留一点，也不要把下一句的第一个词吞进来
+GAP_GUARD = 0.10
 
 
-def sentences_from_words(words: List[Any], min_words: int = None) -> List[Dict[str, Any]]:
-    """把 whisper 的词级时间戳拼成句子，并按词边界前后留白。
+def audio_envelope_db(audio_path: Any, sr: int = 16000, hop_ms: int = 10):
+    """把音频解码成 10ms 一帧的 dB 包络；解码不了就返回 None（调用方退回常数留白）。
 
-    行内不做任何语音判断：只按词尾标点切句，再用真实词时间做 padding，
-    并且保证前一句的 end 不会越过后一句第一个词的起点。
+    用 faster_whisper 自带的 decode_audio，跟转写走同一条解码链，
+    便携版里不用额外装 ffmpeg。
+    """
+    try:
+        import numpy as np  # type: ignore
+        from faster_whisper import decode_audio  # type: ignore
+
+        samples = decode_audio(str(audio_path), sampling_rate=sr)
+        hop = max(1, int(sr * hop_ms / 1000))
+        n = len(samples) // hop
+        if n < 10:
+            return None
+        frames = samples[: n * hop].reshape(n, hop).astype("float32")
+        rms = np.sqrt((frames ** 2).mean(axis=1) + 1e-12)
+        return 20.0 * np.log10(rms + 1e-9), hop_ms / 1000.0
+    except Exception:
+        return None
+
+
+def _gap_valley(db, t_lo: float, t_hi: float, hop: float):
+    """在 [t_lo, t_hi] 里找能量最低的一帧（两句之间的静音谷底），返回时间点。
+
+    两句之间只要真有停顿，谷底就在停顿中间，从这里切既不会切掉尾音，
+    也不会把下一句的第一个词带进来。
+    """
+    import numpy as np  # type: ignore
+
+    lo = max(0, int(t_lo / hop))
+    hi = min(len(db), int(t_hi / hop))
+    if hi - lo < 4:
+        return None
+    idx = lo + int(np.argmin(db[lo:hi]))
+    return idx * hop
+
+
+def _trim_energy_start(db, t_word_start: float, floor_t: float, hop: float) -> float:
+    """句首落点：从 t_word_start 往前找能量起来的那一帧（不早于 floor_t）。"""
+    import numpy as np  # type: ignore
+
+    lo = max(0, int(max(floor_t, t_word_start - 0.5) / hop))
+    hi = min(len(db), int((t_word_start + 0.08) / hop))
+    if hi - lo < 4:
+        return max(0.0, t_word_start - PAD_HEAD)
+    seg = db[lo:hi]
+    peak = float(np.percentile(seg, 95))
+    voiced = seg > (peak - VOICED_DROP_DB)
+    idx = np.where(voiced[:-1] & voiced[1:])[0]
+    if len(idx) == 0:
+        return max(0.0, t_word_start - PAD_HEAD)
+    return max(0.0, (lo + int(idx[0])) * hop - HEAD_MARGIN)
+
+
+def sentences_from_words(
+    words: List[Any],
+    min_words: int = None,
+    envelope=None,
+) -> List[Dict[str, Any]]:
+    """把 whisper 的词级时间戳拼成句子，并按真实收音位置前后留白。
+
+    切句只按词尾标点，不做语音判断；但句首/句尾的落点会优先用音频能量包络校准：
+    whisper 的 word_start / word_end 系统性偏晚/偏早，只靠常数 pad 会一边切掉尾音、
+    一边把下一句第一个词吞进来。给了 envelope（`audio_envelope_db()` 的返回值）时，
+    句尾取"最后一个有声帧"，句首取"第一个有声帧"；没给就退回常数留白。
     """
     units: List[List[Any]] = []
     buf: List[Any] = []
@@ -816,14 +886,48 @@ def sentences_from_words(words: List[Any], min_words: int = None) -> List[Dict[s
 
     raw = merge_short_sentences(raw, min_words if min_words is not None else MIN_SENTENCE_WORDS)
 
+    db, hop = (envelope if envelope else (None, 0.01))
+    total = (len(db) * hop) if db is not None else None
+
+    # 先算每两句之间的静音谷底，再据此给两句定边
+    valleys: List[Optional[float]] = [None] * max(0, len(raw) - 1)
+    if db is not None:
+        for i in range(len(raw) - 1):
+            lo_t = float(raw[i]["word_end"])
+            hi_t = float(raw[i + 1]["word_start"])
+            if hi_t - lo_t >= 0.08:
+                valleys[i] = _gap_valley(db, lo_t, hi_t, hop)
+
     out: List[Dict[str, Any]] = []
     for i, item in enumerate(raw):
-        start = max(0.0, item["word_start"] - PAD_HEAD)
-        end = item["word_end"] + PAD_TAIL
-        if i + 1 < len(raw):
-            end = min(end, raw[i + 1]["word_start"] - 0.02)
-        if i > 0:
-            start = max(start, raw[i - 1]["word_end"] + 0.02)
+        ws, we = float(item["word_start"]), float(item["word_end"])
+
+        # 句首：落在"第一个词真正起声"的地方（不是谷底，谷底会带来半秒空白），
+        # 下限卡在上一句的谷底之后，保证不会把上一句的尾音拖进来
+        start = max(0.0, ws - PAD_HEAD)
+        floor = 0.0
+        if i > 0 and valleys[i - 1] is not None:
+            floor = valleys[i - 1] + 0.04
+        if db is not None:
+            start = _trim_energy_start(db, ws, floor, hop)
+            start = max(start, floor)
+
+        # 句尾：本句的谷底；没有谷底（两句连读）就退回常数留白
+        end = we + PAD_TAIL
+        if i < len(raw) - 1 and valleys[i] is not None:
+            end = valleys[i] + 0.02
+
+        # 夹逼：句首最多提前 0.5s、句尾最多延后 0.45s，且不许越到相邻句的谷底之外
+        start = max(start, ws - 0.5)
+        start = min(start, ws + 0.04)
+        end = max(end, we + 0.06)
+        end = min(end, we + 0.45)
+        if i < len(raw) - 1 and valleys[i] is not None:
+            end = min(end, valleys[i] + 0.02)
+        if i > 0 and valleys[i - 1] is not None:
+            start = max(start, valleys[i - 1] + 0.02)
+        start = max(0.0, start)
+
         out.append(
             {
                 "en": item["en"],
@@ -832,6 +936,7 @@ def sentences_from_words(words: List[Any], min_words: int = None) -> List[Dict[s
                 "end": round(max(end, start + 0.2), 2),
             }
         )
+
     return out
 
 
@@ -861,7 +966,8 @@ def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en")
                 }
             )
     # 优先用词级时间戳拼句：这条路径不存在"段级时间戳挪半个词"的问题
-    by_words = sentences_from_words(words)
+    # 同时把音频包络传进去，让句首/句尾落在真实收音位置上（而不是 whisper 估的位置）
+    by_words = sentences_from_words(words, envelope=audio_envelope_db(audio_path))
     if by_words:
         return by_words
     # 模型没吐词级时间戳时退回段级合并（边界会略松，但不会崩）

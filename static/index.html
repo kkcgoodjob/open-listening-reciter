@@ -1593,6 +1593,57 @@
       if (player && !player.paused) player.pause();
     }
 
+    // ---------- 定点停（精确到一帧，替掉 timeupdate） ----------
+    let segmentStopRaf = null;
+    const STOP_LEAD = 0.03;   // 提前 30ms 停，抵消浏览器解码/输出缓冲
+    // 有的环境（jsdom / 老浏览器）没有 rAF，退化成 16ms 定时器
+    const RAF = (typeof window !== 'undefined' && window.requestAnimationFrame)
+      ? window.requestAnimationFrame.bind(window)
+      : (cb => setTimeout(() => cb(Date.now()), 16));
+    const CAF = (typeof window !== 'undefined' && window.cancelAnimationFrame)
+      ? window.cancelAnimationFrame.bind(window)
+      : clearTimeout;
+
+    function cancelSegmentStop() {
+      if (segmentStopRaf) CAF(segmentStopRaf);
+      segmentStopRaf = null;
+    }
+
+    function armSegmentStop() {
+      cancelSegmentStop();
+      const player = document.getElementById('nativeAudioPlayer');
+      if (!player) return;
+      const tick = () => {
+        if (abPointA === null || abPointB === null || abPointB <= abPointA || player.paused) {
+          segmentStopRaf = null;
+          return;
+        }
+        if (player.currentTime >= abPointB - STOP_LEAD) {
+          if (state.loopSentence) {
+            player.currentTime = abPointA;
+            segmentStopRaf = RAF(tick);
+            return;
+          }
+          player.pause();
+          try { player.currentTime = abPointB; } catch (err) {}
+          segmentStopRaf = null;
+          return;
+        }
+        segmentStopRaf = RAF(tick);
+      };
+      segmentStopRaf = RAF(tick);
+    }
+
+    // 播放落点：end 再被下一句句首夹一次，防止相邻两句靠得近时吞掉下一个词
+    function segmentStopFor(p, idx, end) {
+      let stop = end;
+      const next = p && p.sentences && p.sentences[idx + 1] ? getSentenceTimestamp(p, idx + 1) : null;
+      if (next && next.start !== null && next.start > (getSentenceTimestamp(p, idx).start || 0)) {
+        stop = Math.min(stop, next.start - 0.05);
+      }
+      return stop;
+    }
+
     function playSentenceAt(idx) {
       const p = getActivePassage();
       if (!p) return;
@@ -1608,9 +1659,10 @@
       player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
       if (ts.start !== null) {
         abPointA = ts.start;
-        abPointB = ts.end;
+        abPointB = segmentStopFor(p, idx, ts.end);
         player.currentTime = ts.start;
         player.play().catch(() => {});
+        armSegmentStop();
         updateABText();
       } else {
         if (!player.paused) {
@@ -1649,6 +1701,7 @@
       player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
       player.currentTime = start;
       player.play().catch(() => {});
+      armSegmentStop();
       updateABText();
     }
 
@@ -1662,6 +1715,7 @@
         return;
       }
       abPointA = null; abPointB = null; updateABText();
+      cancelSegmentStop();
       player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
       player.play().catch(() => {});
     }
@@ -5122,18 +5176,12 @@
       });
 
       // Native Audio Player A-B Loop
+      // timeupdate 只有 4 次/秒，靠它停在句尾会晚 0.2~0.25s，正好把下一句第一个词咬掉半截，
+      // 所以停点改成 requestAnimationFrame 逐帧比对 currentTime（约 16ms 一次）。
       const nativePlayer = document.getElementById('nativeAudioPlayer');
-      nativePlayer.addEventListener('timeupdate', () => {
-        if (abPointA !== null && abPointB !== null && abPointB > abPointA) {
-          if (nativePlayer.currentTime >= abPointB) {
-            if (state.loopSentence) {
-              nativePlayer.currentTime = abPointA;
-            } else {
-              nativePlayer.pause();
-            }
-          }
-        }
-      });
+      nativePlayer.addEventListener('play', () => { if (abPointB !== null) armSegmentStop(); });
+      nativePlayer.addEventListener('pause', cancelSegmentStop);
+      nativePlayer.addEventListener('ended', cancelSegmentStop);
       document.getElementById('btnRewind3s').addEventListener('click', () => {
         nativePlayer.currentTime = Math.max(0, nativePlayer.currentTime - 3);
       });
