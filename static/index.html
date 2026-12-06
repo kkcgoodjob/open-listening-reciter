@@ -393,6 +393,7 @@
           <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写，橙底=拼错/写错，灰线=多写）</div>
           <div id="dictationDiffOutput" class="text-sm sm:text-base leading-relaxed"></div>
           <div id="dictationErrorDetail" class="text-xs text-slate-500"></div>
+          <div id="weakHintBox" class="hidden mt-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-900 leading-relaxed"></div>
           <div id="dictationCnHint" class="text-xs text-slate-500 pt-2 border-t border-slate-200"></div>
         </div>
       </div>
@@ -786,6 +787,17 @@
               <span class="block text-[11px] text-slate-500">默认关闭：录音只在本次会话里临时保留，关掉页面即释放。打开后每段录音写进本地 <code>data/audio</code>，以后随时能回听对比（会占磁盘）。</span>
             </span>
           </label>
+          <div class="pl-6 flex flex-wrap items-center gap-2">
+            <span class="text-xs text-slate-600">保留策略</span>
+            <select id="selRecRetention" class="rounded-lg border border-slate-200 px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="keep">永久保留（默认）</option>
+              <option value="days30">只保留最近 30 天</option>
+              <option value="days90">只保留最近 90 天</option>
+              <option value="count50">只保留最近 50 段</option>
+            </select>
+            <button id="btnPruneNow" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">立即清理</button>
+            <span id="recRetentionHint" class="text-[11px] text-slate-400"></span>
+          </div>
         </section>
 
         <section class="space-y-2">
@@ -948,6 +960,7 @@
       reviews: {},
       archived: {},
       sentenceReviews: {},
+      recRetention: 'keep',
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
@@ -997,6 +1010,7 @@
         reviews: state.reviews,
         archived: state.archived || {},
         sentenceReviews: state.sentenceReviews || {},
+        recRetention: state.recRetention || 'keep',
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
         speech: state.speech,
@@ -1074,6 +1088,7 @@
               state = { ...state, ...remote };
               renderAll();
               showToast('已载入本地数据库里的最新进度');
+              pruneRecordings(false).then(n => { if (n) renderRetentionHint(); });
             } else if (localTs > remoteTs) {
               saveState();  // 本地更新，反向推给后端
             }
@@ -2120,6 +2135,74 @@
       renderArchiveState();
     }
 
+    // ---------- 连读/弱读嫌疑提示 ----------
+    function renderWeakHint(spots) {
+      const box = document.getElementById('weakHintBox');
+      if (!box) return;
+      if (!spots || !spots.length) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      const uniq = [];
+      spots.forEach(sp => { if (!uniq.some(u => u.word === sp.word)) uniq.push(sp); });
+      const words = uniq.slice(0, 6).map(sp => `<b>${escapeHtml(sp.word)}</b>`).join('、');
+      box.innerHTML = `
+        <span class="font-semibold">可能卡在连读/弱读：</span>${words}
+        <span class="text-amber-700">（漏了 ${spots.length} 处虚词）</span>
+        <div class="mt-1 text-amber-800/90">这些词在原声里被压得很轻，不是你没认真听。把播放速度调到 0.75 倍，先单独跟读这几处，再回原速整句过一遍。</div>`;
+      box.classList.remove('hidden');
+    }
+
+    // ---------- 录音保留策略 ----------
+    function collectSavedRecordings() {
+      const out = [];
+      Object.entries(state.speech || {}).forEach(([key, rec]) => {
+        if (rec && rec.recUrl) out.push({ key, recAt: rec.recAt, recUrl: rec.recUrl });
+      });
+      return out;
+    }
+
+    async function pruneRecordings(manual) {
+      if (!window.SpeechCore || !SpeechCore.pickExpired) return 0;
+      const policy = state.recRetention || 'keep';
+      const list = collectSavedRecordings();
+      const expired = SpeechCore.pickExpired(list, { policy, now: Date.now(), keepLast: 50 });
+      if (!expired.length) {
+        if (manual) showToast(policy === 'keep' ? '当前策略是永久保留，没有可清理的录音' : '没有需要清理的录音');
+        return 0;
+      }
+      let removed = 0;
+      for (const item of expired) {
+        const rec = state.speech[item.key];
+        if (!rec || !rec.recUrl) continue;
+        const name = rec.recUrl.split('/').pop();
+        try { await fetch('/api/audio/' + encodeURIComponent(name), { method: 'DELETE' }); } catch (e) {}
+        delete rec.recUrl;
+        delete rec.recAt;
+        state.speech[item.key] = rec;
+        removed += 1;
+      }
+      saveState();
+      if (removed) showToast(`已清理 ${removed} 段旧录音（策略：${policyLabel(policy)}）`);
+      return removed;
+    }
+
+    function policyLabel(policy) {
+      return policy === 'days30' ? '保留 30 天' : policy === 'days90' ? '保留 90 天' : policy === 'count50' ? '保留最近 50 段' : '永久保留';
+    }
+
+    function renderRetentionHint() {
+      const hint = document.getElementById('recRetentionHint');
+      if (!hint) return;
+      const policy = state.recRetention || 'keep';
+      const n = collectSavedRecordings().length;
+      if (policy === 'keep') { hint.textContent = `已保存 ${n} 段录音，不会自动删除`; return; }
+      const list = collectSavedRecordings();
+      const willDelete = SpeechCore.pickExpired(list, { policy, now: Date.now(), keepLast: 50 }).length;
+      hint.textContent = `已保存 ${n} 段，其中 ${willDelete} 段会被清掉`;
+    }
+
     // ---------- 句子级艾宾浩斯联动 ----------
     function scheduleSentenceReview(key, meta) {
       if (!window.ReviewCore || !key) return null;
@@ -3009,6 +3092,8 @@
       document.getElementById('appRadius').value = a.radius;
       document.getElementById('appRadiusLabel').textContent = a.radius;
       document.getElementById('chkAutoSaveRecording').checked = Boolean(state.autoSaveRecording);
+      document.getElementById('selRecRetention').value = state.recRetention || 'keep';
+      renderRetentionHint();
       renderHotkeyRows();
       renderAccentPresets();
       refreshWhisper();
@@ -3583,6 +3668,7 @@
         }).join(' ');
         document.getElementById('dictationErrorDetail').textContent =
           describeAlignErrors(counts, orderConsistency, refLength);
+        renderWeakHint(window.AlignCore ? AlignCore.weakMissing(result) : []);
         document.getElementById('dictationCnHint').textContent = s.cn ? `参考中文：${s.cn}` : '';
         document.getElementById('dictationResultBox').classList.remove('hidden');
         const badge = document.getElementById('dictationScoreBadge');
@@ -3859,6 +3945,18 @@
         saveState();
         paintRecordingRow();
         showToast(state.autoSaveRecording ? '已开启：每次录音自动存到本地' : '已关闭：录音只在本次会话临时保留');
+      });
+
+      document.getElementById('selRecRetention').addEventListener('change', async e => {
+        state.recRetention = e.target.value;
+        saveState();
+        renderRetentionHint();
+        const n = await pruneRecordings(false);
+        if (n) renderRetentionHint();
+      });
+      document.getElementById('btnPruneNow').addEventListener('click', async () => {
+        await pruneRecordings(true);
+        renderRetentionHint();
       });
 
       // Hard Sentences & Anki Modal

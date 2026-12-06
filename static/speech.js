@@ -256,12 +256,38 @@
     };
   }
 
+  /**
+   * 录音保留策略：只算出"该清理哪几段"，删文件交给调用方。
+   * @param {Array<{key:string, recAt:number}>} list 已保存到本地的录音（带 recAt）
+   * @param {{policy:string, now?:number, keepLast?:number}} opts
+   *   policy: 'keep'(默认，永久保留) | 'days30' | 'days90' | 'count50'
+   * @returns {Array} 需要清理的条目
+   */
+  function pickExpired(list, opts) {
+    var o = opts || {};
+    var policy = o.policy || 'keep';
+    var now = typeof o.now === 'number' ? o.now : Date.now();
+    var items = (list || []).filter(function (x) { return x && typeof x.recAt === 'number'; })
+      .slice().sort(function (a, b) { return b.recAt - a.recAt; }); // 新的在前
+
+    if (policy === 'keep') return [];
+    if (policy === 'count50') {
+      var keep = o.keepLast || 50;
+      return items.slice(keep);
+    }
+    var days = policy === 'days30' ? 30 : policy === 'days90' ? 90 : 0;
+    if (!days) return [];
+    var cutoff = now - days * 86400000;
+    return items.filter(function (x) { return x.recAt < cutoff; });
+  }
+
   return {
     estimateFluencyBand: estimateFluencyBand,
     buildEnvelope: buildEnvelope,
     analyzeEnvelope: analyzeEnvelope,
     measureRecitation: measureRecitation,
     summarizeTimeline: summarizeTimeline,
+    pickExpired: pickExpired,
     percentile: percentile,
   };
 });

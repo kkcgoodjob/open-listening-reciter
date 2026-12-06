@@ -217,6 +217,25 @@
   }
 
   /**
+   * 连读/弱读嫌疑点：用户漏掉的"功能词"（the / of / a / to ...）。
+   * 只做提示，不做发音判断——漏听虚词通常意味着那里的连读、弱读没抓住。
+   * @param {Array} ops diffText().result
+   * @returns {Array<{word:string, index:number}>} index 是它在原文里的词序号（从 0 开始）
+   */
+  function weakMissing(ops) {
+    var out = [];
+    var refIdx = -1;
+    (ops || []).forEach(function (op) {
+      if (op.type === 'extra') return;      // 多写的词不占原文位置
+      refIdx += 1;
+      if (op.type === 'miss' && FUNCTION_WORDS[String(op.ref).toLowerCase()]) {
+        out.push({ word: op.ref, index: refIdx });
+      }
+    });
+    return out;
+  }
+
+  /**
    * 主入口：对齐一段文本
    * @param {string} reference 标准原文
    * @param {string} attempt   用户输入
@@ -282,6 +301,7 @@
     lcsLength: lcsLength,
     commonTokenCount: commonTokenCount,
     classify: classify,
+    weakMissing: weakMissing,
     diffText: diffText,
     diffSentences: diffSentences,
   };

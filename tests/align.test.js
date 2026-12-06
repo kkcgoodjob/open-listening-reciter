@@ -95,3 +95,23 @@ test('多句汇总：句准确率按整句全对计算', () => {
   assert.strictEqual(r.sentences.length, 2);
   assert.strictEqual(r.counts.spelling, 1);
 });
+
+test('漏虚词 → 连读嫌疑点，带原文位置', () => {
+  const d = A.diffText('He walked to the shop and bought a book', 'He walked shop bought book');
+  const spots = A.weakMissing(d.result);
+  assert.deepEqual(spots.map(s => s.word), ['to', 'the', 'and', 'a']);
+  assert.deepEqual(spots.map(s => s.index), [2, 3, 5, 7]);
+});
+
+test('没漏虚词时连读嫌疑点为空', () => {
+  const d = A.diffText('The funding was restored.', 'The funding was restored');
+  assert.deepEqual(A.weakMissing(d.result), []);
+});
+
+test('漏实词不算连读嫌疑', () => {
+  const d = A.diffText('Researchers recommend that students review notes.',
+                       'Researchers recommend students review notes');
+  const spots = A.weakMissing(d.result);
+  assert.deepEqual(spots.map(s => s.word), ['that']);
+  assert.equal(spots[0].index, 2);
+});

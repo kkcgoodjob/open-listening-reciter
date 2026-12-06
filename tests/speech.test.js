@@ -138,3 +138,35 @@ test('FC 折算：没录到人声时给 null 而不是瞎打分', () => {
   const b = S.estimateFluencyBand(r);
   assert.strictEqual(b.band, null);
 });
+
+// ---------- 录音保留策略 ----------
+const rec = (key, daysAgo, now) => ({ key, recAt: now - daysAgo * 86400000 });
+
+test('保留策略 keep：一条都不清', () => {
+  const now = Date.now();
+  const list = [rec('a', 100, now), rec('b', 1, now)];
+  assert.deepEqual(S.pickExpired(list, { policy: 'keep', now }), []);
+});
+
+test('保留策略 days30：只清 30 天以前的', () => {
+  const now = Date.now();
+  const list = [rec('a', 45, now), rec('b', 10, now), rec('c', 31, now)];
+  const out = S.pickExpired(list, { policy: 'days30', now }).map(x => x.key);
+  assert.deepEqual(out.sort(), ['a', 'c']);
+});
+
+test('保留策略 count50：只清超出条数的老录音', () => {
+  const now = Date.now();
+  const list = [];
+  for (let i = 0; i < 55; i++) list.push(rec('k' + i, i, now));
+  const out = S.pickExpired(list, { policy: 'count50', now, keepLast: 50 });
+  assert.equal(out.length, 5);
+  assert.deepEqual(out.map(x => x.key).sort(), ['k50', 'k51', 'k52', 'k53', 'k54']);
+});
+
+test('保留策略：没有 recAt 的条目不动，避免误删临时录音', () => {
+  const now = Date.now();
+  const list = [{ key: 'tmp' }, rec('old', 60, now)];
+  const out = S.pickExpired(list, { policy: 'days30', now });
+  assert.deepEqual(out.map(x => x.key), ['old']);
+});
