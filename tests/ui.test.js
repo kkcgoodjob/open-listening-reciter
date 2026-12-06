@@ -755,3 +755,135 @@ test('定点停：currentTime 到点就暂停并回落到句尾', async () => {
     page.close();
   }
 });
+
+// ---------------- 学习节律 / 批量导入 / 错词分析 ----------------
+
+test('今日目标：分钟和句数各算比例，两者都达标才算完成', async () => {
+  const page = await mountPage();
+  try {
+    const out = page.eval(`(() => {
+      const t = todayKey();
+      state.studyByDay = {}; state.studyByDay[t] = 12 * 60;
+      state.sentencesByDay = {}; state.sentencesByDay[t] = 20;
+      state.dailyGoal = { minutes: 25, sentences: 20 };
+      const a = goalProgress();
+      state.sentencesByDay[t] = 5;
+      const b = goalProgress();
+      return { a, b, ring: RING_LEN };
+    })()`);
+    assert.equal(out.a.minutes, 12);
+    assert.equal(out.a.goal.minutes, 25);
+    assert.ok(Math.abs(out.a.mRatio - 0.48) < 1e-6);
+    assert.equal(out.a.sRatio, 1);
+    assert.equal(out.a.done, false, '分钟没达标就不算完成');
+    assert.equal(out.b.done, false);
+    assert.ok(out.ring > 170 && out.ring < 180, '环周长应为 2πr ≈ 175.9');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('连续天数：今天没学不算断，从昨天往前数', async () => {
+  const page = await mountPage();
+  try {
+    const n = page.eval(`(() => {
+      const day = (offset) => {
+        const d = new Date(); d.setDate(d.getDate() - offset);
+        return d.toISOString().slice(0, 10);
+      };
+      return studyStreak({ [day(1)]: 600, [day(2)]: 600, [day(3)]: 0, [day(4)]: 600 });
+    })()`);
+    assert.equal(n, 2);
+    const zero = page.eval('studyStreak({})');
+    assert.equal(zero, 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('学习热力图：26 周 182 格，最后一格是今天', async () => {
+  const page = await mountPage();
+  try {
+    const out = page.eval(`(() => {
+      const cells = heatCells(26);
+      const t = todayKey();
+      state.studyByDay[t] = 50 * 60;
+      return { len: cells.length, last: cells[cells.length - 1], first: cells[0], color0: heatColor(0), color45: heatColor(50) };
+    })()`);
+    assert.equal(out.len, 26 * 7);
+    assert.equal(out.last.key, page.eval('todayKey()'));
+    assert.equal(out.color0, '#f1f5f9');
+    assert.equal(out.color45, '#1d4ed8');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('错词本分析：按写错/写漏/拼错分组，高频词排前面', async () => {
+  const page = await mountPage();
+  try {
+    const st = page.eval(`(() => {
+      state.mistakes = {
+        nowadays: { count: 4, spell: 3, miss: 1, wrong: 0, lastAt: 1 },
+        subtle:   { count: 2, spell: 0, miss: 0, wrong: 2, lastAt: 2 },
+        albeit:   { count: 1, spell: 1, miss: 0, wrong: 0, lastAt: 3 }
+      };
+      return mistakeStats();
+    })()`);
+    assert.equal(st.words, 3);
+    assert.equal(st.total, 7);
+    assert.equal(st.spell, 4);
+    assert.equal(st.miss, 1);
+    assert.equal(st.wrong, 2);
+    assert.deepEqual(st.top.map(t => t.word), ['nowadays', 'subtle', 'albeit']);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('批量导入：多文件排队、逐个转写、失败可重试', async () => {
+  let transcribeCalls = 0;
+  const page = await mountPage({
+    routes: {
+      '/api/audio/upload': () => ({ ok: true, status: 200, json: async () => ({ audioUrl: '/audio/fake.mp3' }) }),
+      '/api/audio/transcribe': () => {
+        transcribeCalls += 1;
+        if (transcribeCalls === 1) {
+          return { ok: false, status: 400, json: async () => ({ detail: '模型没装' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ count: 3, model_size: 'base.en', sentences: [{ en: 'A b c d e.', cn: '' }] }) };
+      }
+    }
+  });
+  try {
+    page.eval("state.customPassages = []; state.activeId = null;");
+    const before = page.state.customPassages.length;
+    page.eval(`(() => {
+      const f1 = new window.File(['x'], 'first.mp3', { type: 'audio/mpeg' });
+      const f2 = new window.File(['x'], 'second.mp3', { type: 'audio/mpeg' });
+      enqueueBatch([f1, f2]);
+    })()`);
+    assert.equal(page.eval('batchQueue.length'), 2);
+    await page.settle(8);
+    const st = page.eval('batchSummary()');
+    assert.equal(st.total, 2);
+    assert.equal(st.done, 1);
+    assert.equal(st.failed, 1);
+    const rows = page.document.querySelectorAll('#batchPanel .btn-batch-retry');
+    assert.equal(rows.length, 1, '失败的那条要有重试按钮');
+    // 重试：第二次转写会成功
+    page.eval("batchQueue.find(x => x.status === 'failed').status = 'queued'; runBatchQueue();");
+    await page.settle(8);
+    const st2 = page.eval('batchSummary()');
+    assert.equal(st2.done, 2);
+    assert.equal(st2.failed, 0);
+    assert.equal(page.state.customPassages.length, before + 2);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

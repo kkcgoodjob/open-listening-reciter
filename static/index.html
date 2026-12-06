@@ -174,6 +174,29 @@
         <div id="hotkeyHints" class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600"></div>
         <button id="btnOpenSettingsMini" class="text-[11px] text-indigo-600 hover:underline">改快捷键 / 调外观 →</button>
       </div>
+
+      <!-- 今日目标 + 热力图入口 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="target" class="w-4 h-4 text-emerald-500"></i>今日目标
+          </h2>
+          <button id="btnEditGoal" class="text-[11px] text-slate-500 hover:text-emerald-700">改目标</button>
+        </div>
+        <div class="flex items-center gap-3">
+          <svg id="goalRing" viewBox="0 0 72 72" class="w-16 h-16 shrink-0 -rotate-90">
+            <circle cx="36" cy="36" r="28" fill="none" stroke="#e2e8f0" stroke-width="8"></circle>
+            <circle id="goalArc" cx="36" cy="36" r="28" fill="none" stroke="#10b981" stroke-width="8"
+                    stroke-linecap="round" stroke-dasharray="0 175.93"></circle>
+          </svg>
+          <div class="min-w-0 text-xs text-slate-600 space-y-0.5">
+            <div><strong id="goalMinutesText" class="text-slate-900">0 / 25</strong> 分钟</div>
+            <div><strong id="goalSentencesText" class="text-slate-900">0 / 20</strong> 句</div>
+            <div id="goalStreakText" class="text-[11px] text-slate-400">连续 0 天</div>
+          </div>
+        </div>
+        <button id="btnHeatmap" class="mt-2.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">学习热力图 →</button>
+      </div>
     </aside>
 
     <!-- Right Main Panel -->
@@ -607,11 +630,43 @@
         <button id="btnCloseMistakes" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="mistakeStats" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">还没有错词数据</div>
         <div id="mistakesList" class="space-y-2.5"></div>
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 学习热力图 Modal -->
+  <div id="heatmapModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="calendar-days" class="w-4 h-4 text-indigo-600"></i>学习热力图
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">最近 26 周每天的专注分钟数；点一格看当天明细</p>
+        </div>
+        <button id="btnCloseHeatmap" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3 overflow-y-auto">
+        <div id="heatmapSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+        <div class="overflow-x-auto">
+          <div id="heatmapGrid" class="grid gap-[3px] w-max" style="grid-template-rows: repeat(7, 12px); grid-auto-flow: column;"></div>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] text-slate-500">
+          <span>少</span>
+          <span class="w-3 h-3 rounded-sm" style="background:#f1f5f9"></span>
+          <span class="w-3 h-3 rounded-sm" style="background:#dbeafe"></span>
+          <span class="w-3 h-3 rounded-sm" style="background:#93c5fd"></span>
+          <span class="w-3 h-3 rounded-sm" style="background:#3b82f6"></span>
+          <span class="w-3 h-3 rounded-sm" style="background:#1d4ed8"></span>
+          <span>多（≥45 分钟）</span>
+        </div>
+        <div id="heatmapDetail" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">点上面的格子看某一天</div>
       </div>
     </div>
   </div>
@@ -857,6 +912,13 @@
         <div>
           <label for="importAudioFile" class="block text-xs font-semibold text-slate-700 mb-1">配套原声音频（选填，MP3 / WAV / M4A）</label>
           <input id="importAudioFile" type="file" accept="audio/*" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-semibold hover:file:bg-indigo-100" />
+
+        <div class="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
+          <div class="text-xs font-semibold text-indigo-800">批量导入（一次多篇）</div>
+          <input id="importBatchFiles" type="file" accept="audio/*" multiple class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-white file:text-indigo-700 file:font-semibold hover:file:bg-indigo-100" />
+          <div class="text-[11px] text-indigo-700/80">选多个音频，按文件名各建一篇，依次上传并自动转写；关掉弹窗也会在后台继续，失败的可以单条重试。</div>
+          <div id="batchPanel" class="hidden space-y-1.5"></div>
+        </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button id="btnCancelImport" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">取消</button>
@@ -1119,6 +1181,8 @@
       autoSaveRecording: false,  // 默认只临时保留录音，打开后写入本地 data/audio
       studySeconds: 0,
       studyByDay: {},
+      sentencesByDay: {},            // { "2026-12-06": 12 } 当天标记背熟的句数
+      dailyGoal: { minutes: 25, sentences: 20 },
       studyDay: new Date().toISOString().slice(0, 10),
       savedAt: 0,
       loopSentence: false,
@@ -1173,6 +1237,8 @@
         autoSaveRecording: Boolean(state.autoSaveRecording),
         studySeconds: state.studySeconds,
         studyByDay: state.studyByDay || {},
+        sentencesByDay: state.sentencesByDay || {},
+        dailyGoal: state.dailyGoal || { minutes: 25, sentences: 20 },
         studyDay: state.studyDay,
         savedAt: state.savedAt || 0
       };
@@ -2003,6 +2069,7 @@
     }
 
     function renderMistakesModal() {
+      renderMistakeStats();
       const box = document.getElementById('mistakesList');
       if (!box) return;
       const words = Object.entries(state.mistakes || {})
@@ -2760,6 +2827,328 @@
 
 
     // ---------- Render Functions ----------
+    // ---------- 学习节律：今日目标 / 热力图 ----------
+    const GOAL_DEFAULT = { minutes: 25, sentences: 20 };
+    const RING_LEN = 2 * Math.PI * 28;   // 与 SVG 里 r=28 对应
+
+    function todayKey() { return new Date().toISOString().slice(0, 10); }
+
+    function goalOf() {
+      const g = state.dailyGoal || {};
+      return {
+        minutes: Math.max(1, Number(g.minutes) || GOAL_DEFAULT.minutes),
+        sentences: Math.max(1, Number(g.sentences) || GOAL_DEFAULT.sentences)
+      };
+    }
+
+    function goalProgress() {
+      const t = todayKey();
+      const minutes = Math.floor(((state.studyByDay || {})[t] || 0) / 60);
+      const sentences = (state.sentencesByDay || {})[t] || 0;
+      const g = goalOf();
+      const mRatio = Math.min(1, minutes / g.minutes);
+      const sRatio = Math.min(1, sentences / g.sentences);
+      return { minutes, sentences, goal: g, mRatio, sRatio, done: mRatio >= 1 && sRatio >= 1 };
+    }
+
+    // 连续学习天数：今天没学不算断，从昨天往前数
+    function studyStreak(byDay) {
+      const days = byDay || state.studyByDay || {};
+      const d = new Date();
+      let n = 0;
+      for (let i = 0; i < 400; i++) {
+        const key = d.toISOString().slice(0, 10);
+        const v = days[key] || 0;
+        if (v > 0) { n++; d.setDate(d.getDate() - 1); continue; }
+        if (i === 0) { d.setDate(d.getDate() - 1); continue; }   // 今天还没开始，看昨天
+        break;
+      }
+      return n;
+    }
+
+    function renderGoalCard() {
+      const arc = document.getElementById('goalArc');
+      if (!arc) return;
+      const pr = goalProgress();
+      const ratio = Math.max(pr.mRatio, pr.sRatio);
+      arc.setAttribute('stroke-dasharray', `${(ratio * RING_LEN).toFixed(2)} ${RING_LEN.toFixed(2)}`);
+      arc.setAttribute('stroke', pr.done ? '#059669' : (ratio >= 0.6 ? '#10b981' : '#34d399'));
+      document.getElementById('goalMinutesText').textContent = `${pr.minutes} / ${pr.goal.minutes}`;
+      document.getElementById('goalSentencesText').textContent = `${pr.sentences} / ${pr.goal.sentences}`;
+      document.getElementById('goalStreakText').textContent =
+        `连续 ${studyStreak()} 天${pr.done ? ' · 今日已达标' : ''}`;
+    }
+
+    function editDailyGoal() {
+      const g = goalOf();
+      const m = prompt('每日专注目标（分钟）', String(g.minutes));
+      if (m === null) return;
+      const s = prompt('每日背熟句数目标', String(g.sentences));
+      if (s === null) return;
+      const mm = Math.round(Number(m)), ss = Math.round(Number(s));
+      if (!(mm > 0) || !(ss > 0)) { showToast('目标要是大于 0 的整数'); return; }
+      state.dailyGoal = { minutes: Math.min(600, mm), sentences: Math.min(500, ss) };
+      saveState();
+      renderGoalCard();
+      showToast(`目标已设为 ${state.dailyGoal.minutes} 分钟 / ${state.dailyGoal.sentences} 句`);
+    }
+
+    // 最近 N 周的学习格子（按天，最后一个是今天）
+    function heatCells(weeks) {
+      const total = (weeks || 26) * 7;
+      const byDay = state.studyByDay || {};
+      const today = new Date();
+      const cells = [];
+      for (let i = total - 1; i >= 0; i--) {
+        const d = new Date(today);
+        d.setDate(d.getDate() - i);
+        const key = d.toISOString().slice(0, 10);
+        cells.push({
+          key,
+          minutes: Math.floor((byDay[key] || 0) / 60),
+          dow: d.getDay(),
+          label: `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+        });
+      }
+      return cells;
+    }
+
+    function heatColor(minutes) {
+      if (!minutes) return '#f1f5f9';
+      if (minutes < 10) return '#dbeafe';
+      if (minutes < 25) return '#93c5fd';
+      if (minutes < 45) return '#3b82f6';
+      return '#1d4ed8';
+    }
+
+    function renderHeatmap() {
+      const grid = document.getElementById('heatmapGrid');
+      if (!grid) return;
+      const cells = heatCells(26);
+      grid.innerHTML = cells.map(c =>
+        `<button class="heat-cell w-3 h-3 rounded-sm hover:ring-2 hover:ring-indigo-300" data-day="${c.key}"
+                 style="background:${heatColor(c.minutes)}" title="${c.label}｜${c.minutes} 分钟｜${((state.sentencesByDay || {})[c.key] || 0)} 句"></button>`
+      ).join('');
+
+      const studiedDays = cells.filter(c => c.minutes > 0).length;
+      const totalMin = cells.reduce((a, c) => a + c.minutes, 0);
+      const best = cells.reduce((a, c) => (c.minutes > a.minutes ? c : a), cells[0] || { minutes: 0 });
+      document.getElementById('heatmapSummary').innerHTML = [
+        ['学习天数', `${studiedDays} 天`],
+        ['总专注', `${totalMin} 分钟`],
+        ['连续', `${studyStreak()} 天`],
+        ['最好一天', best.key ? `${best.label} · ${best.minutes} 分` : '—']
+      ].map(([k, v]) => `
+        <div class="rounded-xl border border-slate-200 bg-white p-2">
+          <div class="text-[11px] text-slate-400">${k}</div>
+          <div class="text-sm font-bold text-slate-800">${v}</div>
+        </div>`).join('');
+    }
+
+    function bindHeatmap() {
+      const grid = document.getElementById('heatmapGrid');
+      if (!grid) return;
+      grid.addEventListener('click', e => {
+        const cell = e.target.closest('.heat-cell');
+        if (!cell) return;
+        const key = cell.dataset.day;
+        const min = Math.floor(((state.studyByDay || {})[key] || 0) / 60);
+        const sents = (state.sentencesByDay || {})[key] || 0;
+        document.getElementById('heatmapDetail').innerHTML =
+          `<span class="font-semibold text-slate-800">${key}</span> · 专注 ${min} 分钟 · 背熟 ${sents} 句${min === 0 ? ' · 这天没学习' : ''}`;
+      });
+    }
+
+    // ---------- 错词本分析 ----------
+    function mistakeStats() {
+      const m = state.mistakes || {};
+      const words = Object.keys(m);
+      let spell = 0, miss = 0, wrong = 0, total = 0;
+      const top = words.map(w => {
+        const r = m[w] || {};
+        spell += r.spell || 0;
+        miss += r.miss || 0;
+        wrong += r.wrong || 0;
+        const c = r.count || ((r.spell || 0) + (r.miss || 0) + (r.wrong || 0));
+        total += c;
+        return { word: w, count: c, lastAt: r.lastAt || 0 };
+      }).sort((a, b) => b.count - a.count || a.word.localeCompare(b.word));
+      return { words: words.length, total, spell, miss, wrong, top };
+    }
+
+    function renderMistakeStats() {
+      const box = document.getElementById('mistakeStats');
+      if (!box) return;
+      const st = mistakeStats();
+      if (!st.words) {
+        box.innerHTML = '还没有错词数据。做完一次听写批改，写错/写漏的实词会自动记到这里。';
+        return;
+      }
+      const bar = (label, n, color) => {
+        const pct = st.total ? Math.round((n / st.total) * 100) : 0;
+        return `
+          <div class="flex items-center gap-2">
+            <span class="w-10 shrink-0 text-[11px] text-slate-500">${label}</span>
+            <span class="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
+              <span class="block h-full ${color}" style="width:${pct}%"></span>
+            </span>
+            <span class="w-10 text-right text-[11px] font-semibold text-slate-700">${n}</span>
+          </div>`;
+      };
+      const chips = st.top.slice(0, 8).map(t =>
+        `<span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${escapeHtml(t.word)} <b class="text-rose-600">${t.count}</b></span>`
+      ).join(' ');
+      box.innerHTML = `
+        <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-2">
+          <span class="font-semibold text-slate-800">${st.words} 个错词 · 累计 ${st.total} 次</span>
+        </div>
+        <div class="space-y-1.5">${bar('写错', st.wrong, 'bg-rose-400')}${bar('写漏', st.miss, 'bg-amber-400')}${bar('拼错', st.spell, 'bg-indigo-400')}</div>
+        ${chips ? `<div class="mt-2 flex flex-wrap gap-1.5">${chips}</div>` : ''}`;
+    }
+
+    function bindLearning() {
+      const btnGoal = document.getElementById('btnEditGoal');
+      if (btnGoal) btnGoal.addEventListener('click', editDailyGoal);
+      const btnHeat = document.getElementById('btnHeatmap');
+      if (btnHeat) btnHeat.addEventListener('click', () => {
+        renderHeatmap();
+        document.getElementById('heatmapModal').classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      });
+      const btnClose = document.getElementById('btnCloseHeatmap');
+      if (btnClose) btnClose.addEventListener('click', () => document.getElementById('heatmapModal').classList.add('hidden'));
+      const modal = document.getElementById('heatmapModal');
+      if (modal) modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+      bindHeatmap();
+      bindBatchImport();
+    }
+
+    // ---------- 批量导入（多文件排队） ----------
+    const batchQueue = [];
+    let batchRunning = false;
+
+    function batchSummary() {
+      return {
+        total: batchQueue.length,
+        done: batchQueue.filter(it => it.status === 'done').length,
+        failed: batchQueue.filter(it => it.status === 'failed').length,
+        running: batchQueue.filter(it => it.status === 'uploading' || it.status === 'transcribing').length
+      };
+    }
+
+    function renderBatchPanel() {
+      const box = document.getElementById('batchPanel');
+      if (!box) return;
+      if (!batchQueue.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.classList.remove('hidden');
+      const st = { queued: ['排队中', 'text-slate-500'], uploading: ['上传中', 'text-indigo-600'], transcribing: ['转写中', 'text-indigo-600'], done: ['完成', 'text-emerald-600'], failed: ['失败', 'text-rose-600'] };
+      box.innerHTML = batchQueue.map((it, i) => {
+        const [label, cls] = st[it.status] || st.queued;
+        const detail = it.status === 'failed' ? escapeHtml(it.error || '转写失败') : (it.status === 'done' ? `${it.count || 0} 句` : '');
+        return `
+          <div class="flex items-center gap-2 text-[11px]">
+            <span class="min-w-0 flex-1 truncate text-slate-700">${escapeHtml(it.name)}</span>
+            <span class="${cls} font-semibold shrink-0">${label}</span>
+            <span class="text-slate-400 shrink-0 max-w-[40%] truncate">${detail}</span>
+            ${it.status === 'failed' ? `<button class="btn-batch-retry shrink-0 text-indigo-600 hover:underline" data-i="${i}">重试</button>` : ''}
+          </div>`;
+      }).join('');
+    }
+
+    function enqueueBatch(files) {
+      const list = Array.from(files || []);
+      if (!list.length) return;
+      list.forEach(f => batchQueue.push({ name: f.name, file: f, status: 'queued', error: '', count: 0, passageId: null }));
+      renderBatchPanel();
+      runBatchQueue();
+    }
+
+    async function processBatchItem(it) {
+      if (!ENABLE_BACKEND_API || !backendOnline) throw new Error('本地后端未连接');
+      it.status = 'uploading'; it.error = ''; renderBatchPanel();
+      const fd = new FormData();
+      fd.append('file', it.file);
+      const up = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+      if (!up.ok) throw new Error('上传失败');
+      const { audioUrl } = await up.json();
+
+      const newId = 'custom_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const title = it.name.replace(/\.[^.]+$/, '');
+      const passage = {
+        id: newId,
+        title,
+        subtitle: '批量导入 · 等待转写',
+        category: '官方实时音频',
+        difficulty: '自选素材',
+        audioUrl,
+        sentences: [],
+        expressions: []
+      };
+      state.customPassages.unshift(passage);
+      it.passageId = newId;
+      saveState();
+
+      it.status = 'transcribing'; renderBatchPanel();
+      const modelSize = document.getElementById('whisperModelSelect')?.value || 'base.en';
+      const res = await fetch('/api/audio/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio_url: audioUrl, model_size: modelSize })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || '转写失败');
+
+      const target = getAllPassages().find(x => x.id === newId) || passage;
+      target.sentences = data.sentences;
+      target.subtitle = `批量导入 · ${data.count} 句（${data.model_size || modelSize}）`;
+      it.count = data.count;
+      it.status = 'done';
+      saveState();
+      renderPassageList();
+    }
+
+    async function runBatchQueue() {
+      if (batchRunning) return;
+      batchRunning = true;
+      try {
+        for (;;) {
+          const next = batchQueue.find(it => it.status === 'queued');
+          if (!next) break;
+          try {
+            await processBatchItem(next);
+          } catch (err) {
+            next.status = 'failed';
+            next.error = err && err.message ? err.message : '未知错误';
+          }
+          renderBatchPanel();
+        }
+        const st = batchSummary();
+        if (st.total) showToast(`批量导入：完成 ${st.done} / ${st.total}${st.failed ? '，失败 ' + st.failed : ''}`);
+        renderAll();
+      } finally {
+        batchRunning = false;
+      }
+    }
+
+    function bindBatchImport() {
+      const input = document.getElementById('importBatchFiles');
+      if (!input) return;
+      input.addEventListener('change', () => {
+        enqueueBatch(input.files);
+        input.value = '';
+      });
+      const panel = document.getElementById('batchPanel');
+      if (panel) panel.addEventListener('click', e => {
+        const btn = e.target.closest('.btn-batch-retry');
+        if (!btn) return;
+        const it = batchQueue[Number(btn.dataset.i)];
+        if (!it) return;
+        it.status = 'queued';
+        renderBatchPanel();
+        runBatchQueue();
+      });
+    }
+
     function renderStats() {
       let totalMastered = 0;
       Object.values(state.mastered).forEach(arr => { if (Array.isArray(arr)) totalMastered += arr.length; });
@@ -2769,6 +3158,7 @@
       renderMistakeBadge();
       renderReviewBadge();
       renderArchiveState();
+      renderGoalCard();
     }
 
     // ---------- 连读/弱读嫌疑提示 ----------
@@ -5245,6 +5635,9 @@
         const pos = arr.indexOf(state.sentenceIdx);
         if (pos === -1) {
           arr.push(state.sentenceIdx);
+          const dk = todayKey();
+          state.sentencesByDay = state.sentencesByDay || {};
+          state.sentencesByDay[dk] = (state.sentencesByDay[dk] || 0) + 1;
           if (arr.length === p.sentences.length) {
             schedulePassageReview(p.id);
             showToast('整篇已背熟！已自动加入艾宾浩斯复习计划');
@@ -5895,6 +6288,7 @@
     bindRecite();
     bindSubEditor();
     bindBookmarks();
+    bindLearning();
     bindCachePanel();
     renderSavedLinks();
     renderAll();
