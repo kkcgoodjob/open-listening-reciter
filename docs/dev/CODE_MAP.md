@@ -270,6 +270,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 句子片段导出 | `clipRangesFor` / `concatSegments` / `floatToWavBlob` / `downloadBlob` / `exportClips` | 前端 `decodeAudioData` 切 wav（16bit 单声道），整篇句间 0.3s；按钮 `#btnExportClip` / `#btnExportAllClips` |
 | 素材难度分级 | `passageDifficulty` / `difficultyTone` | 句均词数/词均长度/长词占比/唯一词比 → 0~100 → A2/B1/B2/C1（启发式估算），列表 chip |
 | 四步流程推进 | `gotoStep` / `btnPrevStep` / `btnNextStep` | `state.stepByPassage[pid]` 按篇记忆，已进 `persistPayload` |
+| 今日教练 | `coachPlan` / `renderCoach` / `bindCoach` | 到期复习 + 目标差额 + 落后篇目 + 高频错词，`#coachList` / `#coachBadge` / `.coach-go` |
+| 打卡卡片 | `buildShareCanvas` / `openShareCard` | 纯 canvas 720×1000 PNG，`#shareCardModal` / `#sharePreview` / `#btnShareCard` |
+| 紧凑侧栏 | `renderCompact` | `state.compact` → 侧栏加 `lg:hidden`；`#btnCompact` / `#btnExpandSide` |
+| 艾宾浩斯三对象联动 | `ebbinghausDue` / `wordReviewsDue` / `enqueueWordReview` / `advanceWordReview` / `retentionCurves` / `drawRetention` / `renderReviewSummary` | 词级队列 `state.wordReviews`；复习中心三格汇总 + `#retentionCurve`；曲线 `R=exp(-t/(间隔×1.44))` |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -363,6 +367,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `recRetention` / `autoSaveRecording` | 录音保留策略 / 是否自动存盘 | `pruneRecordings`、设置面板 |
 | `studySeconds` / `studyByDay` / `studyDay` | 今日专注、按天记账（跨篇汇总靠它） | `renderStats`、`buildRollup` |
 | `stepByPassage` | 每篇上次停在哪一步（1–4） | `gotoStep`、篇目点击恢复 |
+| `wordReviews` | 错词的艾宾浩斯队列（与篇目/句子同口径 1/2/4/7/15 天） | `recordMistakes` 满 2 次排队、`advanceWordReview` |
+| `compact` | 侧栏是否收起 | `renderCompact` |
 | `mistakes[word].pid / .idx` | 这个错词最近一次出错的句（闪卡还原语境） | `recordMistakes`、`contextForWord` |
 | `clozeLevel` / `clozeScope` / `clozeSeed` | 挖空难度、范围、随机种子 | `buildClozeHtml` |
 | `wpm` | 参考语速（FC 折算的基准之一） | `renderStep4` |

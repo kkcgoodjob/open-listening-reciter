@@ -1011,3 +1011,135 @@ test('句子导出：切出来的 wav 是合法 PCM 头，坏时间轴会被跳�
     page.close();
   }
 });
+
+test('今日教练：到期复习 / 未达标 / 落后篇目 / 高频错词都能排出来并跳转', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakes = {};
+      state.wordReviews = {};
+      state.reviews = {};
+      state.sentenceReviews = {};
+      state.studyByDay = {};
+      state.sentencesByDay = {};
+      recordMistakes(getActivePassage(), 0, [{ type: 'miss', ref: 'reluctant' }]);
+      recordMistakes(getActivePassage(), 0, [{ type: 'miss', ref: 'reluctant' }]);
+    })()`);
+    const plan = page.eval('coachPlan()');
+    assert.ok(plan.length >= 2, '至少该有"去精听"和"错词"两条');
+    const kinds = plan.map(x => x.kind);
+    assert.ok(kinds.includes('goal'));
+    assert.ok(kinds.includes('word'));
+    const wordItem = plan.find(x => x.kind === 'word');
+    assert.match(wordItem.label, /reluctant/);
+    page.eval('renderCoach()');
+    assert.equal(page.text('#coachBadge'), `${plan.length} 项`);
+    // 点「去精听」应切回第 1 步
+    page.eval("state.activeStep = 3; renderActiveStep();");
+    const goalBtn = page.$$('#coachList .coach-go').find(b => b.dataset.kind === 'goal');
+    goalBtn.click();
+    assert.equal(page.eval('state.activeStep'), 1);
+    // 点「去复习」打开复习中心
+    const reviewBtn = page.eval(`(() => {
+      const el = [...document.querySelectorAll('#coachList .coach-go')].find(b => b.dataset.kind === 'review');
+      return el ? el.outerHTML : null;
+    })()`);
+    if (reviewBtn) {
+      page.eval(`[...document.querySelectorAll('#coachList .coach-go')].find(b => b.dataset.kind === 'review').click()`);
+      assert.equal(page.isHidden('#reviewModal'), false);
+    }
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('艾宾浩斯联动：错词满两次自动排队，三对象到期能汇总，提前打卡会被拦', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakes = {}; state.wordReviews = {};
+      state.reviews = { 'p-x': { stage: 1, lastReviewedTs: Date.now() - 9 * 86400000, nextReviewTs: Date.now() - 86400000 } };
+      state.sentenceReviews = {};
+      const p = getActivePassage();
+      recordMistakes(p, 0, [{ type: 'miss', ref: 'reluctant' }]);
+    })()`);
+    assert.equal(page.eval('Object.keys(state.wordReviews).length'), 0, '只错一次不排队');
+    page.eval(`recordMistakes(getActivePassage(), 0, [{ type: 'miss', ref: 'reluctant' }])`);
+    const rec = page.eval('state.wordReviews.reluctant');
+    assert.ok(rec, '错到第二次就该进队列');
+    assert.equal(rec.stage, 0);
+    assert.ok(rec.nextAt > Date.now(), '刚排进去是 1 天后到期，现在还不该复习');
+    const early = page.eval("advanceWordReview('reluctant')");
+    assert.equal(early.ok, false);
+    assert.equal(early.reason, 'early');
+    // 手动把它改成已到期
+    page.eval("state.wordReviews.reluctant.nextAt = Date.now() - 1000");
+    const due = page.eval('ebbinghausDue()');
+    assert.deepEqual(due.words, ['reluctant']);
+    assert.deepEqual(due.passages, ['p-x']);
+    assert.equal(due.total, due.passages.length + due.sentences.length + due.words.length);
+    const ok = page.eval("advanceWordReview('reluctant')");
+    assert.equal(ok.ok, true);
+    assert.equal(ok.stage, 1);
+    assert.ok(page.eval('state.wordReviews.reluctant.nextAt') > Date.now(), '推到第 2 轮，2 天后');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('记忆留存曲线：五轮曲线单调下降，轮次越靠后衰减越慢', async () => {
+  const page = await mountPage();
+  try {
+    const curves = page.eval('retentionCurves(15)');
+    assert.equal(curves.length, 5);
+    assert.deepEqual(curves.map(c => c.intervalDays), [1, 2, 4, 7, 15]);
+    curves.forEach(c => {
+      assert.equal(c.pts[0].r, 1, '刚复习完是 100%');
+      for (let i = 1; i < c.pts.length; i++) assert.ok(c.pts[i].r < c.pts[i - 1].r, '必须单调下降');
+    });
+    const at10 = curves.map(c => c.pts.find(p => p.d >= 10).r);
+    for (let i = 1; i < at10.length; i++) assert.ok(at10[i] > at10[i - 1], '第 15 天那轮该比第 1 天那轮剩得多');
+    page.eval("renderReviewSummary()");
+    assert.ok(page.document.querySelectorAll('#retentionCurve path').length === 5, '要画 5 条曲线');
+    assert.equal(page.text('#dueWordCount'), '0');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('打卡卡片：canvas 尺寸固定，页面能打开预览', async () => {
+  const page = await mountPage();
+  try {
+    const size = page.eval(`(() => { const cv = buildShareCanvas(); return [cv.width, cv.height]; })()`);
+    assert.deepEqual(size, [720, 1000]);
+    page.eval('openShareCard()');
+    assert.equal(page.isHidden('#shareCardModal'), false);
+    assert.equal(page.eval('typeof window.__shareDataUrl'), 'string');
+    page.click('#btnCloseShare');
+    assert.equal(page.isHidden('#shareCardModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('紧凑侧栏：收起后侧栏隐藏并留一个展开按钮，状态会存下来', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.document.querySelector('#sidebarCol').classList.contains('lg:hidden'), false);
+    page.click('#btnCompact');
+    assert.equal(page.eval('state.compact'), true);
+    assert.equal(page.document.querySelector('#sidebarCol').classList.contains('lg:hidden'), true);
+    assert.equal(page.isHidden('#btnExpandSide'), false);
+    page.click('#btnExpandSide');
+    assert.equal(page.eval('state.compact'), false);
+    assert.equal(page.document.querySelector('#sidebarCol').classList.contains('lg:hidden'), false);
+    assert.equal(page.isHidden('#btnExpandSide'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

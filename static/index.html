@@ -135,7 +135,8 @@
   <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
 
     <!-- Left Sidebar: Curated & Imported Passages -->
-    <aside id="librarySidebar" class="hidden lg:block lg:col-span-4 space-y-3">
+    <button id="btnExpandSide" class="hidden fixed left-3 top-20 z-30 px-2 py-1.5 rounded-lg bg-white border border-slate-200 shadow text-[11px] font-semibold text-slate-600">展开侧栏</button>
+    <aside id="sidebarCol" class="hidden lg:block lg:col-span-4 space-y-3">
       <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
@@ -181,7 +182,10 @@
           <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
             <i data-lucide="target" class="w-4 h-4 text-emerald-500"></i>今日目标
           </h2>
-          <button id="btnEditGoal" class="text-[11px] text-slate-500 hover:text-emerald-700">改目标</button>
+          <div class="flex items-center gap-2">
+            <button id="btnEditGoal" class="text-[11px] text-slate-500 hover:text-emerald-700">改目标</button>
+            <button id="btnCompact" class="text-[11px] text-slate-400 hover:text-slate-700" title="收起侧栏（Alt+B）">收起</button>
+          </div>
         </div>
         <div class="flex items-center gap-3">
           <svg id="goalRing" viewBox="0 0 72 72" class="w-16 h-16 shrink-0 -rotate-90">
@@ -195,7 +199,20 @@
             <div id="goalStreakText" class="text-[11px] text-slate-400">连续 0 天</div>
           </div>
         </div>
-        <button id="btnHeatmap" class="mt-2.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">学习热力图 →</button>
+        <div class="mt-2 grid grid-cols-2 gap-1.5">
+          <button id="btnHeatmap" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">热力图 →</button>
+          <button id="btnShareCard" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">打卡卡片 →</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="compass" class="w-4 h-4 text-indigo-500"></i>今日教练
+          </h2>
+          <span id="coachBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">0 项</span>
+        </div>
+        <div id="coachList" class="space-y-1.5"></div>
       </div>
     </aside>
 
@@ -674,6 +691,23 @@
     </div>
   </div>
 
+  <!-- 打卡分享卡 Modal -->
+  <div id="shareCardModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2"><i data-lucide="image" class="w-4 h-4 text-emerald-600"></i>今日打卡卡</h3>
+        <button id="btnCloseShare" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 space-y-3">
+        <img id="sharePreview" alt="打卡卡预览" class="w-full rounded-xl border border-slate-200" />
+        <div class="flex items-center gap-2">
+          <button id="btnDownloadShare" class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">下载 PNG</button>
+          <button id="btnCopyShare" class="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">复制数据</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 学习热力图 Modal -->
   <div id="heatmapModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
@@ -902,6 +936,41 @@
             <button id="btnBackfillReview" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">一键补排</button>
           </div>
         </div>
+        <div id="reviewSummary" class="grid grid-cols-3 gap-2">
+          <div class="rounded-xl border border-slate-200 p-2.5 text-center">
+            <div id="duePassageCount" class="text-lg font-bold text-slate-900">0</div>
+            <div class="text-[10px] text-slate-500">到期篇目</div>
+          </div>
+          <div class="rounded-xl border border-slate-200 p-2.5 text-center">
+            <div id="dueSentenceCount" class="text-lg font-bold text-slate-900">0</div>
+            <div class="text-[10px] text-slate-500">到期句子</div>
+          </div>
+          <div class="rounded-xl border border-slate-200 p-2.5 text-center">
+            <div id="dueWordCount" class="text-lg font-bold text-slate-900">0</div>
+            <div class="text-[10px] text-slate-500">到期错词</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-bold text-slate-700">记忆留存曲线</span>
+            <span class="text-[10px] text-slate-400">按复习轮次推算，非实测</span>
+          </div>
+          <svg id="retentionCurve" viewBox="0 0 320 110" class="w-full h-[110px]"></svg>
+          <div class="text-[10px] text-slate-400 mt-1">竖线是今天；每复习一轮曲线就抬高一截（间隔 1 / 2 / 4 / 7 / 15 天）</div>
+        </div>
+
+        <div id="wordReviewBox" class="hidden rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-amber-900">错词也进了艾宾浩斯队列：<span id="wordDueInline">0</span> 个到期</div>
+              <div class="text-[11px] text-amber-800/80 mt-0.5">写错满 2 次的词自动排 1/2/4/7/15 天；在下面点「已记住」推一轮</div>
+            </div>
+            <button id="btnWordReviewOne" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold">复习一个</button>
+          </div>
+          <div id="wordReviewList" class="mt-2 space-y-1"></div>
+        </div>
+
         <div id="reviewListContainer" class="space-y-2.5"></div>
 
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -1198,6 +1267,8 @@
       activeCategory: 'all',
       activeStep: 1,
       stepByPassage: {},             // { pid: step } 每篇上次停在那一步
+      wordReviews: {},               // { word: {stage,lastAt,nextAt} } 错词也走艾宾浩斯
+      compact: false,                // 紧凑侧栏
       sentenceIdx: 0,
       mastered: {},
       hardSentences: [], // [{ key: "pid::idx", pid, idx, title, en, cn }]
@@ -1266,6 +1337,8 @@
         archived: state.archived || {},
         sentenceReviews: state.sentenceReviews || {},
         stepByPassage: state.stepByPassage || {},
+        wordReviews: state.wordReviews || {},
+        compact: !!state.compact,
         recRetention: state.recRetention || 'keep',
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
@@ -2081,6 +2154,7 @@
         rec.lastAt = Date.now();
         rec.pid = p.id;    // 记住最近一次出错的那句，闪卡能跳回语境
         rec.idx = idx;
+        if (rec.count >= 2 && !(state.wordReviews || {})[word]) enqueueWordReview(word);
         state.mistakes[word] = rec;
         added.push(word);
       });
@@ -3207,6 +3281,339 @@
       });
     }
 
+    // ---------- 艾宾浩斯联动：篇目 / 句子 / 错词 三个对象共用一条曲线 ----------
+    const EBB_DAYS = [1, 2, 4, 7, 15];
+    const EBDAY = 86400000;
+
+    function wordReviewsDue(now) {
+      const all = state.wordReviews || {};
+      const t = now || Date.now();
+      return Object.keys(all).filter(w => all[w] && all[w].nextAt && all[w].nextAt <= t && all[w].stage < EBB_DAYS.length);
+    }
+
+    function enqueueWordReview(word, now) {
+      if (!state.wordReviews) state.wordReviews = {};
+      if (state.wordReviews[word]) return state.wordReviews[word];
+      const t = now || Date.now();
+      state.wordReviews[word] = { stage: 0, lastAt: t, nextAt: t + EBB_DAYS[0] * EBDAY };
+      return state.wordReviews[word];
+    }
+
+    function advanceWordReview(word, now) {
+      const rec = (state.wordReviews || {})[word];
+      if (!rec) return { ok: false, reason: 'missing' };
+      const t = now || Date.now();
+      if (rec.nextAt && rec.nextAt > t) return { ok: false, reason: 'early' };
+      const stage = rec.stage + 1;
+      rec.stage = stage;
+      rec.lastAt = t;
+      rec.nextAt = stage >= EBB_DAYS.length ? null : t + EBB_DAYS[stage] * EBDAY;
+      return { ok: true, stage };
+    }
+
+    /** 三对象到期汇总：篇目 / 句子 / 错词 */
+    function ebbinghausDue(now) {
+      const t = now || Date.now();
+      const passages = Object.entries(state.reviews || {})
+        .filter(([, r]) => r && r.nextReviewTs && r.nextReviewTs <= t).map(([id]) => id);
+      const sentences = Object.entries(state.sentenceReviews || {})
+        .filter(([k]) => window.ReviewCore ? ReviewCore.isDue(state.sentenceReviews[k], t) : false)
+        .map(([k]) => k);
+      const words = wordReviewsDue(t);
+      return { passages, sentences, words, total: passages.length + sentences.length + words.length };
+    }
+
+    /** 理论遗忘曲线：第 s 轮的记忆强度 = 间隔 ×1.44，画 0~15 天留存 */
+    function retentionCurves(days) {
+      const span = days || 15;
+      const steps = 60;
+      return EBB_DAYS.map((intervalDays, stage) => {
+        const strength = intervalDays * 1.44;
+        const pts = [];
+        for (let i = 0; i <= steps; i++) {
+          const d = (span * i) / steps;
+          pts.push({ d, r: Math.exp(-d / strength) });
+        }
+        return { stage, intervalDays, pts };
+      });
+    }
+
+    function drawRetention(svg) {
+      if (!svg) return;
+      const W = 320, H = 110, L = 26, B = 92, T = 8, R = 6;
+      const span = 15;
+      const x = d => L + ((W - L - R) * d) / span;
+      const y = r => B - (B - T) * r;
+      let html = '';
+      [0, 0.5, 1].forEach(r => {
+        html += `<line x1="${L}" y1="${y(r)}" x2="${W - R}" y2="${y(r - 0.001)}" stroke="#e2e8f0" stroke-width="1"/>`;
+        html += `<text x="2" y="${y(r) + 3}" font-size="8" fill="#94a3b8">${Math.round(r * 100)}%</text>`;
+      });
+      const curves = retentionCurves(span);
+      const colors = ['#fda4af', '#fcd34d', '#93c5fd', '#6ee7b7', '#5eead4'];
+      curves.forEach(c => {
+        const d = c.pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.d).toFixed(1)},${y(p.r).toFixed(1)}`).join(' ');
+        html += `<path d="${d}" fill="none" stroke="${colors[c.stage]}" stroke-width="2" stroke-linecap="round"/>`;
+        html += `<circle cx="${x(c.intervalDays)}" cy="${y(Math.exp(-1 / 1.44))}" r="2.6" fill="${colors[c.stage]}"/>`;
+      });
+      [1, 2, 4, 7, 15].forEach(d => {
+        html += `<text x="${x(d)}" y="${H - 2}" font-size="8" fill="#94a3b8" text-anchor="middle">D${d}</text>`;
+      });
+      svg.innerHTML = html;
+    }
+
+    // ---------- 打卡分享卡（D7）：纯 canvas 画图，不联网 ----------
+    function buildShareCanvas() {
+      const W = 720, H = 1000;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      if (!ctx) return cv;
+      const g = ctx.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, '#0f172a');
+      g.addColorStop(1, '#134e4a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      const pr = goalProgress();
+      const streak = studyStreak();
+      ctx.fillStyle = 'rgba(255,255,255,.62)';
+      ctx.font = '600 26px -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText('OPEN LISTENING RECITER', 60, 96);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 150px -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText(String(pr.minutes), 56, 270);
+      ctx.font = '600 34px -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      ctx.fillText(`分钟 · ${pr.sentences} 句精听`, 60, 320);
+
+      ctx.fillStyle = 'rgba(255,255,255,.2)';
+      ctx.fillRect(60, 360, W - 120, 2);
+
+      const rows = [
+        ['连续学习', `${streak} 天`],
+        ['今日目标', pr.done ? '已达标' : `${Math.round(Math.max(pr.mRatio, pr.sRatio) * 100)}%`],
+        ['累计篇目', `${getAllPassages().length} 篇`],
+        ['错词复习', `${Object.keys(state.mistakes || {}).length} 个在册`]
+      ];
+      ctx.font = '600 30px -apple-system, "Segoe UI", sans-serif';
+      rows.forEach((r, i) => {
+        ctx.fillStyle = 'rgba(255,255,255,.62)';
+        ctx.fillText(r[0], 60, 430 + i * 58);
+        ctx.fillStyle = '#ffffff';
+        const w = ctx.measureText(r[1]).width;
+        ctx.fillText(r[1], W - 60 - w, 430 + i * 58);
+      });
+
+      // 近 18 周热力小方阵
+      const days = state.studyByDay || {};
+      const cells = 18 * 7;
+      const cell = 26, gap = 4;
+      const startX = 60, startY = 690;
+      const today = new Date();
+      for (let i = 0; i < cells; i++) {
+        const d = new Date(today);
+        d.setDate(d.getDate() - (cells - 1 - i));
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const v = days[key] || 0;
+        const lvl = v <= 0 ? 0 : v < 600 ? 1 : v < 1500 ? 2 : v < 2700 ? 3 : 4;
+        ctx.fillStyle = ['rgba(255,255,255,.10)', 'rgba(110,231,183,.28)', 'rgba(110,231,183,.5)', 'rgba(110,231,183,.72)', 'rgba(110,231,183,.95)'][lvl];
+        const col = Math.floor(i / 7), row = i % 7;
+        ctx.fillRect(startX + col * (cell + gap), startY + row * (cell + gap), cell, cell);
+      }
+
+      const now = new Date();
+      ctx.fillStyle = 'rgba(255,255,255,.5)';
+      ctx.font = '500 24px -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} · 本地数据，无需登录`, 60, H - 60);
+      return cv;
+    }
+
+    function openShareCard() {
+      const cv = buildShareCanvas();
+      const url = cv.toDataURL('image/png');
+      const img = document.getElementById('sharePreview');
+      if (img) img.src = url;
+      window.__shareDataUrl = url;
+      document.getElementById('shareCardModal').classList.remove('hidden');
+    }
+
+    // ---------- 今日教练（D10）：把"今天该干什么"排成 3 条 ----------
+    function coachPlan(now) {
+      const t = now || Date.now();
+      const due = ebbinghausDue(t);
+      const items = [];
+      if (due.total > 0) {
+        const parts = [];
+        if (due.passages.length) parts.push(`${due.passages.length} 篇`);
+        if (due.sentences.length) parts.push(`${due.sentences.length} 句`);
+        if (due.words.length) parts.push(`${due.words.length} 词`);
+        items.push({ kind: 'review', label: `先复习到期的 ${parts.join(' / ')}`, hint: '按 1/2/4/7/15 天排的，过期越久越先', action: '去复习' });
+      }
+      const pr = goalProgress();
+      if (!pr.done) {
+        const leftMin = Math.max(0, pr.goal.minutes - pr.minutes);
+        const leftSen = Math.max(0, pr.goal.sentences - pr.sentences);
+        if (leftMin || leftSen) items.push({ kind: 'goal', label: `今天还差 ${leftMin} 分钟 / ${leftSen} 句`, hint: '目标可在侧栏「改目标」里调', action: '去精听' });
+      }
+      const all = getAllPassages().filter(p => !p.archived);
+      const lagging = all
+        .map(p => {
+          const total = (p.sentences || []).length || 1;
+          const done = (p.sentences || []).filter((_, i) => state.mastered[tsKey(p.id, i)]).length;
+          return { p, ratio: done / total, done, total };
+        })
+        .filter(x => x.ratio < 1)
+        .sort((a, b) => a.ratio - b.ratio)[0];
+      if (lagging) {
+        items.push({ kind: 'passage', label: `《${lagging.p.title}》还差 ${lagging.total - lagging.done} 句背熟`, hint: `进度 ${Math.round(lagging.ratio * 100)}%`, action: '打开', pid: lagging.p.id });
+      }
+      const topWord = Object.entries(state.mistakes || {}).sort((a, b) => (b[1].count || 0) - (a[1].count || 0))[0];
+      if (topWord) {
+        items.push({ kind: 'word', label: `最该看的错词：${topWord[0]}（${topWord[1].count} 次）`, hint: '闪卡里带原句和音频', action: '翻闪卡', word: topWord[0] });
+      }
+      return items;
+    }
+
+    function renderCoach() {
+      const box = document.getElementById('coachList');
+      if (!box) return;
+      const items = coachPlan();
+      const badge = document.getElementById('coachBadge');
+      if (badge) {
+        badge.textContent = `${items.length} 项`;
+        badge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded ' + (items.length ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700');
+      }
+      if (!items.length) {
+        box.innerHTML = `<div class="text-[11px] text-slate-400 py-2">今天没有硬性任务，想练就挑一篇新的。</div>`;
+        return;
+      }
+      box.innerHTML = items.map((it, i) => `
+        <div class="flex items-start gap-2">
+          <span class="mt-0.5 w-4 h-4 shrink-0 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold flex items-center justify-center">${i + 1}</span>
+          <div class="min-w-0 flex-1">
+            <div class="text-[11px] font-semibold text-slate-800 leading-snug">${escapeHtml(it.label)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(it.hint || '')}</div>
+          </div>
+          <button class="shrink-0 px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-[10px] font-semibold coach-go" data-kind="${it.kind}" data-pid="${it.pid || ''}" data-word="${it.word || ''}">${escapeHtml(it.action)}</button>
+        </div>`).join('');
+    }
+
+    function renderReviewSummary() {
+      const due = ebbinghausDue();
+      const pa = document.getElementById('duePassageCount');
+      const se = document.getElementById('dueSentenceCount');
+      const wo = document.getElementById('dueWordCount');
+      if (pa) pa.textContent = due.passages.length;
+      if (se) se.textContent = due.sentences.length;
+      if (wo) wo.textContent = due.words.length;
+      drawRetention(document.getElementById('retentionCurve'));
+      const box = document.getElementById('wordReviewBox');
+      const list = document.getElementById('wordReviewList');
+      const inline = document.getElementById('wordDueInline');
+      if (inline) inline.textContent = due.words.length;
+      if (box) box.classList.toggle('hidden', !Object.keys(state.wordReviews || {}).length);
+      if (list) {
+        list.innerHTML = due.words.slice(0, 6).map(w => {
+          const rec = state.wordReviews[w];
+          return `<div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="font-semibold text-slate-800">${escapeHtml(w)}</span>
+            <span class="text-slate-500">第 ${rec.stage + 1} / 5 轮</span>
+            <button class="px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-700 font-semibold word-done" data-word="${escapeHtml(w)}">已记住</button>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    function renderCompact() {
+      const aside = document.getElementById('sidebarCol');
+      const btn = document.getElementById('btnExpandSide');
+      if (!aside) return;
+      aside.classList.toggle('lg:hidden', !!state.compact);
+      if (btn) btn.classList.toggle('hidden', !state.compact);
+    }
+
+    function bindCoach() {
+      const wrap = document.getElementById('coachList');
+      if (wrap) wrap.addEventListener('click', e => {
+        const b = e.target.closest('.coach-go');
+        if (!b) return;
+        const kind = b.dataset.kind;
+        if (kind === 'review') {
+          document.getElementById('reviewModal').classList.remove('hidden');
+          renderReviewModal();
+        } else if (kind === 'passage' && b.dataset.pid) {
+          state.activeId = b.dataset.pid;
+          state.sentenceIdx = 0;
+          saveState();
+          renderAll();
+        } else if (kind === 'word') {
+          openFlashcards();
+        } else {
+          state.activeStep = 1;
+          renderActiveStep();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+      const share = document.getElementById('btnShareCard');
+      if (share) share.addEventListener('click', openShareCard);
+      const closeShare = document.getElementById('btnCloseShare');
+      if (closeShare) closeShare.addEventListener('click', () => document.getElementById('shareCardModal').classList.add('hidden'));
+      const dl = document.getElementById('btnDownloadShare');
+      if (dl) dl.addEventListener('click', () => {
+        const url = window.__shareDataUrl || buildShareCanvas().toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `打卡_${todayKey()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+      const copy = document.getElementById('btnCopyShare');
+      if (copy) copy.addEventListener('click', async () => {
+        const pr = goalProgress();
+        const text = `今天精听 ${pr.minutes} 分钟、${pr.sentences} 句，连续 ${studyStreak()} 天。`;
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('数据已复制');
+        } catch (e) {
+          showToast(text);
+        }
+      });
+      const cmp = document.getElementById('btnCompact');
+      if (cmp) cmp.addEventListener('click', () => {
+        state.compact = true;
+        saveState();
+        renderCompact();
+      });
+      const exp = document.getElementById('btnExpandSide');
+      if (exp) exp.addEventListener('click', () => {
+        state.compact = false;
+        saveState();
+        renderCompact();
+      });
+      const wl = document.getElementById('wordReviewList');
+      if (wl) wl.addEventListener('click', e => {
+        const b = e.target.closest('.word-done');
+        if (!b) return;
+        const res = advanceWordReview(b.dataset.word);
+        if (!res.ok) { showToast(res.reason === 'early' ? '还没到复习时间，提前打卡会让曲线失效' : '这条记录不在队列里'); return; }
+        saveState();
+        renderReviewSummary();
+        renderReviewModal();
+        showToast(res.stage >= EBB_DAYS.length ? '这个词已完成 5 轮' : `推进一步：下次 ${EBB_DAYS[res.stage]} 天后`);
+      });
+      const one = document.getElementById('btnWordReviewOne');
+      if (one) one.addEventListener('click', () => {
+        const due = wordReviewsDue();
+        if (!due.length) { showToast('暂时没有到期的错词'); return; }
+        const w = due[0];
+        openFlashcards();
+        showToast(`先看这句里的 ${w}`);
+      });
+    }
+
     // ---------- 素材难度分级（A10，纯启发式，界面标"估算"） ----------
     function passageDifficulty(p) {
       const sents = (p && p.sentences) || [];
@@ -3429,7 +3836,15 @@
       const know = document.getElementById('btnFlashKnow');
       if (know) know.addEventListener('click', () => {
         const cardNow = flashDeck[flashIdx];
-        if (cardNow) { cardNow.rec.count = Math.max(0, (cardNow.rec.count || 0) - 1); state.mistakes[cardNow.word] = cardNow.rec; saveState(); }
+        if (cardNow) {
+          cardNow.rec.count = Math.max(0, (cardNow.rec.count || 0) - 1);
+          state.mistakes[cardNow.word] = cardNow.rec;
+          // 已经排进艾宾浩斯的词，趁这次翻卡顺手打卡（没到期就静静不动）
+          const wr = (state.wordReviews || {})[cardNow.word];
+          if (wr && wr.nextAt && wr.nextAt <= Date.now()) advanceWordReview(cardNow.word);
+          saveState();
+          renderReviewSummary();
+        }
         flashMove(1);
       });
       // 导出
@@ -5091,6 +5506,8 @@
     function renderAll() {
       adoptPassageState(getActivePassage());
       renderStats();
+      renderCoach();
+      renderCompact();
       renderPassageList();
       const active = getActivePassage();
       document.getElementById('emptyState').classList.toggle('hidden', !!active);
@@ -6602,6 +7019,7 @@
     bindSubEditor();
     bindBookmarks();
     bindFlashcards();
+    bindCoach();
     bindLearning();
     bindCachePanel();
     renderSavedLinks();
