@@ -347,6 +347,7 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 6. 本机地址（127.0.0.1 / localhost）下载不走代理——否则常见 403，这是自测时踩到的。
 
 **验收**
+- 界面真机（Windows 源码版 8011 + Chrome headless 截图，见 `docs/dev/screenshots/`）：写入两条渠道后刷新页面链接仍在（`rss_saved_links.png`）；点缓存后进度 45% 且按钮变「暂停」（`rss_cache_progress.png`）；暂停后停在 48% 变「继续」（`rss_cache_paused.png`）；关掉弹窗顶栏「官方音频源 1」徽标仍在（`rss_badge_after_close.png`）。
 - 后端真机：本地慢速服务器（100KB/0.2s）跑 5MB 文件 → 暂停 2.5s 内字节数零增长，继续后涨到 2.9MB，取消后 `.mp3` 与 `.part` 都没了；正常任务 5MB 一秒内完成并写进素材库。
 - `npm test` 75 条全过（新增 5 条：链接常驻、渠道 ×、进度渲染、暂停请求、Whisper 进度条）；`pytest -q` 9 条全过（新增 4 条）。
 

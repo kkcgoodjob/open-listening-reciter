@@ -56,3 +56,6 @@ desktop.ini
 
 # Node（前端测试脚手架）
 node_modules/
+
+# 本地打包产物（1GB，不进仓库）
+release/
