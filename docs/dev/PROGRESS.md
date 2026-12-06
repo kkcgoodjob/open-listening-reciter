@@ -270,3 +270,21 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 - 默认键盘输入、句子级时间轴均未触碰，原有功能全部保留。
 - 这套内核接下来会被 #2 逐句默写、#4 同速复述直接复用，不再各写一套比对。
 - 尚未做的：把每次批改结果写入持久化（错词本 / 历史正确率曲线），留给 #3。
+
+### 2026-12-06 · 打包验证：便携版能自己装 Whisper
+
+**为什么做**：用户要的发布包是 20 MB 级便携版，不塞几百 MB 的模型/依赖大包；但"没装 Python 的机器"上音频转文字不能就此消失。所以验证的是：解压即用的 `IELTSRecite.exe` 能不能在应用内把 faster-whisper 装好。
+
+**机制**
+- `desktop_launcher.py`：`IELTSRecite.exe --pip install --target <程序目录>/libs`，把打包进去的 pip 当解释器用（frozen 模式没有别的 python）。
+- `backend/main.py`：`_pip_cmd()` 在 frozen 时走上面这个子命令，`--target` 指向 `APP_DIR/libs`；支持本地 wheels 目录离线安装、继承系统代理；`_ensure_libs_on_path()` 把 `libs` 追加进 `sys.path` 并 `os.add_dll_directory`，装完即时生效、不用重装软件。
+
+**真机验收（解压 v0.2.0 发布包副本，未装 Python 依赖目录）**
+1. `POST /api/whisper/install` → 约 40 秒完成，`libs` 286.3 MB，`installed=true`，日志末尾"安装完成，现在可以直接转文本了"。
+2. `/api/health` → `whisper_available=true`、`whisper_deps_ok=true`、`av_version=18.1.1`（<19，避开 `av.open` 不再接受 `metadata_errors` 的坑）。
+3. 端到端转写：用系统 TTS 合成一句英文 → 上传 → `POST /api/audio/transcribe`（base.en，首次含模型下载）47.6 秒返回，合成句逐词一致，一句 `en` + 时间戳 `0.0–7.6s`。
+4. 界面侧：「设置 → AI 转文本组件」徽标为「已就绪」，显示「已占用 286.3 MB」，安装日志可见 `faster-whisper-1.2.1 / ctranslate2-4.9.2 / av-18.1.1`。
+
+**遗留**
+- 首次转写要下模型（base.en 约 145 MB，走 `hf-mirror.com`），完全离线仍需 `make_wheels.bat` 生成 wheels 目录 + 事先下好模型缓存。
+- 发布 zip 里混进了构建期生成的 `app.log`（几百字节），无害但不够干净；下次打包前删掉再压缩。
