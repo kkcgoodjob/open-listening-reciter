@@ -185,7 +185,7 @@
             <i data-lucide="library" class="w-6 h-6"></i>
           </div>
           <h2 class="text-base font-bold text-slate-900">素材库是空的</h2>
-          <p class="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto leading-relaxed">
+          <p id="emptyStateHint" class="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto leading-relaxed">
             内置语料已清空。下面 4 个分类都是实测可直连的官方播客源，挑一期点「缓存音频并导入」，
             系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。
           </p>
@@ -2851,12 +2851,23 @@
       document.getElementById('emptyState').classList.toggle('hidden', !!active);
       document.getElementById('workArea').classList.toggle('hidden', !active);
       if (!active) {
+        paintEmptyHint();
         renderEmptyCategories();
         if (window.lucide) lucide.createIcons();
         return;
       }
       renderHeader();
       renderActiveStep();
+    }
+
+    // 空态文案分两种：真没素材 / 全收进归档了。后者要告诉用户去哪儿捞回来
+    function paintEmptyHint() {
+      const hint = document.getElementById('emptyStateHint');
+      if (!hint) return;
+      const n = Object.keys(state.archived || {}).length;
+      hint.textContent = n
+        ? `还有 ${n} 篇收在归档里。点左下角「显示已归档（${n}）」，卡片上的「恢复」就能接着练，录音和分数都还在。`
+        : '内置语料已清空。下面 4 个分类都是实测可直连的官方播客源，挑一期点「缓存音频并导入」，系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。';
     }
 
     function renderEmptyCategories() {

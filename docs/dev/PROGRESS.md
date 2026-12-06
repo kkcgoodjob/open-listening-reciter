@@ -328,6 +328,8 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 - `npm test`：70 条全过（内核 59 + 页面 11）。
 - `pytest -q`：5 条照常。
 
+**顺手补的文案**：全归档时的空态不再说"内置语料已清空"，改成"还有 N 篇收在归档里，点左下角「显示已归档」恢复"，页面测试也加了这条断言。
+
 **遗留**
 - CI 还没跑 `npm test`：改 `.github/workflows/ci.yml` 需要 `workflow` scope，当前 token 没有，push 被 remote 拒绝（已回滚该文件）。要么网页端改，要么补 token scope。
 - jsdom 只覆盖逻辑与 DOM 状态，样式/动画/真实录音链路仍需人工过一眼。

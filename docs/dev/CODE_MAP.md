@@ -209,12 +209,13 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 句子级复习 | `scheduleSentenceReview`(2224) / `maybeEnqueueSentence`(2234) / `completeSentenceReview`(2242) / `getDueSentenceKeys`(2253) | `ReviewCore` |
 | 篇目级复习 | `schedulePassageReview`(1241) / `completeReviewStep`(1252) / `getDueReviewIds`(1274) / `renderReviewBadge`(1279) | state.reviews |
 | 归档 | `archivePassage`(2263) / `restorePassage`(2288) / `renderArchiveState`(2296) / `isArchived`(2261) | state.archived |
+| 空态文案 | `paintEmptyHint`(2864) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1295) / `renderHeader`(2360) / `renderSentenceNav`(2381) / `renderActiveStep`(2831) / `renderAll`(2847) | 全部 |
-| 设置与外观 | `applyAppearance`(2920) / `renderAccentPresets`(3027) / `paintWhisper`(3039) / `refreshWhisper`(3077) / `startWhisperInstall`(3092) | `/api/settings`、`/api/whisper/*` |
-| 翻译设置 | `paintEngineCards`(3166) / `paintTranslateBadge`(3179) / `applyVendorPreset`(3196) / `saveTranslateSettings`(3241) / `testTranslate`(3274) / `detectOllama`(3294) | `/api/translate/*` |
-| 数据目录与代理 | `saveDataDir`(3302) / `saveProxy`(3326) / `testProxy`(3351) | `/api/settings`、`/api/net/status` |
-| 快捷键 | `getHotkeys`(2904) / `comboFromEvent`(2935) / `findHotkeyAction`(2971) / `runHotkeyAction`(2976) / `assignHotkey`(2987) / `renderHotkeyRows`(3004) / `renderHotkeyHints`(3018) | state.hotkeys |
-| 全局事件绑定 | `bindEvents`(3383) | 所有 `btn*` |
+| 设置与外观 | `applyAppearance`(2931) / `renderAccentPresets`(3038) / `paintWhisper`(3050) / `refreshWhisper`(3088) / `startWhisperInstall`(3103) | `/api/settings`、`/api/whisper/*` |
+| 翻译设置 | `paintEngineCards`(3177) / `paintTranslateBadge`(3190) / `applyVendorPreset`(3207) / `saveTranslateSettings`(3252) / `testTranslate`(3285) / `detectOllama`(3305) | `/api/translate/*` |
+| 数据目录与代理 | `saveDataDir`(3313) / `saveProxy`(3337) / `testProxy`(3362) | `/api/settings`、`/api/net/status` |
+| 快捷键 | `getHotkeys`(2915) / `comboFromEvent`(2946) / `findHotkeyAction`(2982) / `runHotkeyAction`(2987) / `assignHotkey`(2998) / `renderHotkeyRows`(3015) / `renderHotkeyHints`(3029) | state.hotkeys |
+| 全局事件绑定 | `bindEvents`(3394) | 所有 `btn*` |
 | 统计 | `renderStats`(2144) | state.studyByDay |
 | 工具 | `showToast`(1159) / `escapeHtml`(1167) / `formatTime`(2656) / `splitSentences`(1509, 前端兜底切句) | — |
 
@@ -339,7 +340,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | Whisper 安装/升级/离线安装 | `backend/main.py:1027-1135` + `desktop_launcher.py:132-150` + 设置面板 `index.html:813` |
 | 翻译引擎、厂商预设、缓存策略 | `backend/main.py:1486-1950` + `index.html:3143-3269` |
 | 数据目录迁移、代理 | `backend/main.py:76-218` + `index.html:3279-3358` |
-| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(2920) + `state.appearance` |
+| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(2931) + `state.appearance` |
 | 快捷键 | `state.hotkeys` + `index.html:2881-3003` |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |
 | 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |

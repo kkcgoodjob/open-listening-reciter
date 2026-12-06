@@ -144,6 +144,7 @@ test('归档：点一下就收起、记下快照，列表里不再出现', async
     assert.equal(page.$$('#passageList .passage-item').length, 0, '归档后默认从列表收起');
     assert.equal(page.isHidden('#emptyState'), false, '没有可练篇目时回到空态');
     assert.equal(page.state.activeId, null, '归档最后一篇后不该还停在它上面');
+    assert.match(page.text('#emptyStateHint'), /归档/, '空态文案要指路到「显示已归档」');
 
     // 从「显示已归档」里点恢复，篇目要回到列表并重新成为当前篇目
     page.setState({ showArchived: true });
