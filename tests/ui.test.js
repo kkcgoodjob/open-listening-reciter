@@ -260,3 +260,150 @@ test('归档自动切篇：还有别的篇目时，当前篇目自动挪到下�
     page.close();
   }
 });
+
+// ---------------- 拉取中心：链接常驻 / 进度 / 暂停 / 停止 ----------------
+
+function makeFeedLinks() {
+  return [{
+    id: 'feed-1',
+    rssUrl: 'https://example.com/feed.rss',
+    feedLabel: 'BBC 6 Minute English',
+    category: '官方实时音频',
+    fetchedAt: Date.now(),
+    episodes: [
+      { title: 'Ep 1 拖延症', published: '2026-12-01', duration: '06:12', audio_url: 'https://example.com/ep1.mp3', episode_url: 'https://example.com/ep1', summary: 'summary one' },
+      { title: 'Ep 2 睡眠', published: '2026-11-24', duration: '06:30', audio_url: 'https://example.com/ep2.mp3', episode_url: 'https://example.com/ep2', summary: 'summary two' }
+    ]
+  }];
+}
+
+test('拉取中心的链接会留在列表里，关掉再打开也还在', async () => {
+  const page = await mountPage({ state: makeState({ feedLinks: makeFeedLinks() }) });
+  try {
+    page.click('#btnOpenRss');
+    await page.settle();
+
+    const rows = page.$$('#rssSavedLinks [data-ep-row]');
+    assert.equal(rows.length, 2, '两条节目都要列出来');
+    assert.match(page.text('#rssSavedLinks'), /BBC 6 Minute English/);
+    assert.match(page.text('#savedLinksCount'), /1 个渠道 · 2 条节目/);
+
+    page.click('#btnCloseRss');
+    await page.settle();
+    assert.equal(page.isHidden('#rssModal'), true);
+
+    page.click('#btnOpenRss');
+    await page.settle();
+    assert.equal(page.$$('#rssSavedLinks [data-ep-row]').length, 2, '重开窗口链接不能消失');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('渠道 × 只去掉这个渠道的链接，不碰其他渠道', async () => {
+  const twoFeeds = makeFeedLinks().concat([{
+    id: 'feed-2', rssUrl: 'https://example.com/ted.rss', feedLabel: 'TED Talks Daily',
+    category: '名人访谈/TED', fetchedAt: Date.now(),
+    episodes: [{ title: 'TED Ep', published: '2026-12-02', audio_url: 'https://example.com/ted.mp3', summary: '' }]
+  }]);
+  const page = await mountPage({ state: makeState({ feedLinks: twoFeeds }) });
+  try {
+    page.click('#btnOpenRss');
+    await page.settle();
+    assert.equal(page.$$('#rssSavedLinks [data-ep-row]').length, 3);
+
+    page.click('#rssSavedLinks [data-remove-feed="feed-1"]');
+    await page.settle();
+
+    assert.equal(page.state.feedLinks.length, 1, '只剩另一个渠道');
+    assert.equal(page.state.feedLinks[0].id, 'feed-2');
+    assert.equal(page.$$('#rssSavedLinks [data-ep-row]').length, 1);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('缓存进度可视化：下载中显示百分比，按钮变「暂停」', async () => {
+  const page = await mountPage({
+    state: makeState({ feedLinks: makeFeedLinks() }),
+    cacheJobs: [{
+      id: 'job-1', title: 'Ep 1 拖延症', audio_url: 'https://example.com/ep1.mp3',
+      status: 'downloading', phase: '下载音频', progress: 0.42, bytes: 4200000, total: 10000000,
+      active: true, paused: false, created_at: Date.now()
+    }]
+  });
+  try {
+    page.click('#btnOpenRss');
+    await page.settle();
+
+    const row = page.$('#rssSavedLinks [data-ep-row="feed-1::0"]');
+    assert.ok(row, '第一条要有对应的行');
+    assert.match(row.textContent, /42%/, '进度要显示成百分比');
+    assert.match(row.textContent, /4\.0 MB \/ 9\.5 MB/);
+    assert.ok(row.querySelector('.btn-pause-cache'), '下载中要能暂停');
+    assert.ok(row.querySelector('.btn-cancel-cache'), '要有 × 停止');
+    assert.match(page.text('#cacheBadge'), /1/, '顶栏徽标要显示后台任务数');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('点暂停会打 /api/cache/pause；关掉弹窗任务仍在后台（徽标还在）', async () => {
+  const page = await mountPage({
+    state: makeState({ feedLinks: makeFeedLinks() }),
+    cacheJobs: [{
+      id: 'job-1', title: 'Ep 1 拖延症', audio_url: 'https://example.com/ep1.mp3',
+      status: 'downloading', phase: '下载音频', progress: 0.42, bytes: 4200000, total: 10000000,
+      active: true, paused: false, created_at: Date.now()
+    }]
+  });
+  try {
+    page.click('#btnOpenRss');
+    await page.settle();
+    page.click('#rssSavedLinks .btn-pause-cache');
+    await page.settle();
+
+    const paused = page.calls.filter(c => c.pathname === '/api/cache/pause');
+    assert.equal(paused.length, 1, '应该请求暂停接口');
+    assert.match(paused[0].init.body, /job-1/);
+
+    page.click('#btnCloseRss');
+    await page.settle();
+    assert.equal(page.isHidden('#rssModal'), true);
+    assert.match(page.text('#cacheBadge'), /1/, '关掉弹窗后后台任务数还要显示');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('Whisper 安装进度可视化：进度条宽度跟着后端进度走', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/whisper/status': () => ({
+        ok: true, status: 200,
+        json: async () => ({
+          installed: false, running: true, ok: null, message: '正在下载并安装组件…',
+          install_progress: 0.35, install_bytes: 110100480, install_total: 314572800,
+          model_running: false, libs_mb: 105, packaged: true, offline_wheels: 0
+        }),
+        text: async () => ''
+      })
+    }
+  });
+  try {
+    page.click('#btnOpenSettings');
+    await page.settle();
+
+    assert.equal(page.isHidden('#whisperProgress'), false, '安装中要显示进度条');
+    assert.equal(page.$('#whisperProgressBar').style.width, '35%');
+    assert.match(page.text('#whisperProgressText'), /35%/);
+    assert.match(page.text('#whisperProgressText'), /105 MB/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

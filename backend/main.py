@@ -695,6 +695,8 @@ def get_whisper_model(model_size: str = "base.en") -> Any:
             size, device="cpu", compute_type="int8", download_root=str(MODELS_DIR), local_files_only=True
         )
     except Exception:
+        stop_model = threading.Event()
+        threading.Thread(target=_watch_model_progress, args=(size, stop_model), daemon=True).start()
         try:
             model = WhisperModel(size, device="cpu", compute_type="int8", download_root=str(MODELS_DIR))
         except Exception as exc:
@@ -702,6 +704,9 @@ def get_whisper_model(model_size: str = "base.en") -> Any:
                 f"Whisper 模型 {size} 加载失败（当前下载源：{os.environ.get('HF_ENDPOINT')}）。"
                 f"请检查网络，或手动把模型放到 {MODELS_DIR}。原始错误：{type(exc).__name__}: {exc}"
             ) from exc
+        finally:
+            stop_model.set()
+            _MODEL_JOB.update(running=False, progress=1.0, message=f"模型 {size} 已就绪")
 
     _WHISPER_CACHE[size] = model
     return model
@@ -1021,7 +1026,12 @@ async def update_settings(req: SettingsPayload):
 
 
 WHISPER_LOG = DATA_DIR / "whisper_install.log"
-_WHISPER_JOB: Dict[str, Any] = {"running": False, "ok": None, "message": "", "started_at": 0.0}
+_WHISPER_JOB: Dict[str, Any] = {"running": False, "ok": None, "message": "", "started_at": 0.0, "progress": 0.0}
+# 组件装完约 286MB（faster-whisper + ctranslate2 + av），用目录体积估进度，比解析 pip 输出稳
+WHISPER_INSTALL_TARGET_BYTES = 300 * 1024 * 1024
+# 模型体积（MB，四舍五入），下载进度用 models 目录体积 / 这个值估
+MODEL_SIZE_MB = {"tiny.en": 76, "base.en": 145, "small.en": 484}
+_MODEL_JOB: Dict[str, Any] = {"running": False, "model": "", "progress": 0.0, "message": "", "bytes": 0, "total": 0}
 
 
 def _whisper_importable() -> bool:
@@ -1044,10 +1054,32 @@ def _pip_cmd(args: List[str]) -> List[str]:
     return [sys.executable, "-m", "pip", *args]
 
 
+def _watch_whisper_install(libs: Path, stop: threading.Event) -> None:
+    """按 libs 目录体积估算安装进度：pip 边下边写，体积涨得比较线性。"""
+    while not stop.wait(1.5):
+        if not _WHISPER_JOB.get("running"):
+            return
+        size = sum(p.stat().st_size for p in libs.rglob("*") if p.is_file()) if libs.exists() else 0
+        pct = min(0.9, 0.9 * size / WHISPER_INSTALL_TARGET_BYTES)
+        _WHISPER_JOB["progress"] = round(max(_WHISPER_JOB.get("progress", 0.0), pct), 3)
+
+
+def _watch_model_progress(model: str, stop: threading.Event) -> None:
+    target = MODEL_SIZE_MB.get(model, 145) * 1024 * 1024
+    _MODEL_JOB.update(running=True, model=model, progress=0.02, total=int(target),
+                      message=f"正在下载模型 {model}（首次约 {MODEL_SIZE_MB.get(model, 145)}MB，只下一次）")
+    while not stop.wait(1.0):
+        size = sum(p.stat().st_size for p in MODELS_DIR.rglob("*") if p.is_file()) if MODELS_DIR.exists() else 0
+        pct = min(0.95, 0.95 * size / target) if target else 0.5
+        _MODEL_JOB.update(progress=round(max(_MODEL_JOB.get("progress", 0.0), pct), 3), bytes=size)
+
+
 def _run_whisper_install() -> None:
     libs = _ensure_libs_on_path()
     libs.mkdir(parents=True, exist_ok=True)
-    _WHISPER_JOB.update(running=True, ok=None, message="正在下载并安装组件…", started_at=time.time())
+    _WHISPER_JOB.update(running=True, ok=None, message="正在下载并安装组件…", started_at=time.time(), progress=0.02)
+    stop_flag = threading.Event()
+    threading.Thread(target=_watch_whisper_install, args=(libs, stop_flag), daemon=True).start()
     args = [
         "install",
         "--no-input",
@@ -1080,10 +1112,16 @@ def _run_whisper_install() -> None:
         _WHISPER_JOB.update(
             running=False,
             ok=ok,
+            progress=1.0 if ok else _WHISPER_JOB.get("progress", 0.0),
             message="安装完成，现在可以直接转文本了" if ok else f"安装失败（退出码 {proc.returncode}），看下方日志末尾",
         )
     except Exception as exc:
         _WHISPER_JOB.update(running=False, ok=False, message=f"安装失败：{type(exc).__name__}: {exc}")
+    finally:
+        try:
+            stop_flag.set()
+        except Exception:
+            pass
 
 
 @app.get("/api/whisper/status")
@@ -1109,6 +1147,14 @@ async def whisper_status():
         "ok": _WHISPER_JOB["ok"],
         "message": _WHISPER_JOB["message"],
         "log_tail": tail,
+        "install_progress": round(float(_WHISPER_JOB.get("progress") or 0.0), 3),
+        "install_started_at": _WHISPER_JOB.get("started_at") or 0,
+        "install_bytes": int(size_mb * 1048576),
+        "install_total": WHISPER_INSTALL_TARGET_BYTES,
+        "model_running": bool(_MODEL_JOB.get("running")),
+        "model_name": _MODEL_JOB.get("model") or "",
+        "model_progress": round(float(_MODEL_JOB.get("progress") or 0.0), 3),
+        "model_message": _MODEL_JOB.get("message") or "",
         "libs_dir": str(libs),
         "libs_mb": size_mb,
         "wheels_dir": str(WHEELS_DIR) if WHEELS_DIR.exists() else "",
@@ -2070,6 +2116,303 @@ async def import_episode(req: ImportEpisodeRequest):
     if whisper_error:
         passage["subtitle"] += f"（Whisper 未生效：{whisper_error[:120]}）"
     return {"passage": passage, "transcript_source": transcript_source, "whisper_error": whisper_error}
+
+
+# ---------------------------------------------------------------------------
+# 缓存任务（拉取中心）：下载可暂停/取消、进度可看、关掉页面也继续跑
+# ---------------------------------------------------------------------------
+_CACHE_JOBS: Dict[str, Dict[str, Any]] = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_JOB_TTL = 3600  # 结束超过一小时的记录在下次查询时清掉
+
+
+class _CacheCancelled(Exception):
+    """用户点了 ×：停止下载并删掉半截文件。"""
+
+
+def _dir_bytes(path: Path) -> int:
+    if not path.exists():
+        return 0
+    total = 0
+    try:
+        for item in path.rglob("*"):
+            if item.is_file():
+                total += item.stat().st_size
+    except Exception:
+        pass
+    return total
+
+
+def _prune_cache_jobs() -> None:
+    now = time.time()
+    with _CACHE_LOCK:
+        for jid, job in list(_CACHE_JOBS.items()):
+            if job.get("status") in ("done", "error", "cancelled") and now - job.get("finished_at", now) > _CACHE_JOB_TTL:
+                _CACHE_JOBS.pop(jid, None)
+
+
+def _public_job(job: Dict[str, Any]) -> Dict[str, Any]:
+    keys = (
+        "id", "title", "status", "phase", "progress", "bytes", "total",
+        "message", "audio_url", "episode_url", "category", "filename",
+        "passage_id", "use_whisper", "created_at", "finished_at", "paused",
+    )
+    out = {k: job.get(k) for k in keys}
+    out["paused"] = bool(job.get("pause")) and job.get("status") == "downloading"
+    out["active"] = job.get("status") in ("queued", "downloading", "transcribing", "scraping", "importing")
+    return out
+
+
+def _merge_passage_into_state(passage: Dict[str, Any]) -> None:
+    """把拉取到的篇目直接写进库，前端刷新 /api/state 就能看到（页面关着也一样）。"""
+    st = _load_state()
+    passages = [p for p in (st.get("customPassages") or []) if p.get("id") != passage["id"]]
+    st["customPassages"] = [passage] + passages
+    st["activeId"] = passage["id"]
+    st["sentenceIdx"] = 0
+    st["activeStep"] = 1
+    st["savedAt"] = int(time.time() * 1000)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO kv_store (key, value, updated_at)
+            VALUES ('app_state', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (json.dumps(st, ensure_ascii=False), time.time()),
+        )
+        conn.commit()
+
+
+def _download_with_progress(job: Dict[str, Any], url: str, dest: Path) -> None:
+    """支持 Range 续传、暂停、取消的流式下载。下载段占总进度 0–68%。"""
+    tmp = dest.with_name(dest.name + ".part")
+    existing = tmp.stat().st_size if tmp.exists() else 0
+    headers = {"Range": f"bytes={existing}-"} if existing else {}
+    proxy_url = _resolve_proxy()["url"]
+    host = (urlparse(url).hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "0.0.0.0", "::1"):
+        proxy_url = ""  # 本机地址别走代理，否则常见的 403
+    written = existing
+    with httpx.Client(timeout=120.0, follow_redirects=True, proxy=proxy_url or None) as client:
+        with client.stream("GET", url, headers=headers) as resp:
+            resp.raise_for_status()
+            if existing and resp.status_code == 200:
+                # 服务端不认 Range，只能从头写
+                existing = 0
+                written = 0
+                headers = {}
+            total = int(resp.headers.get("content-length") or 0) + existing
+            job.update(total=total, bytes=written)
+            mode = "ab" if existing else "wb"
+            with open(tmp, mode) as f:
+                for chunk in resp.iter_bytes(65536):
+                    while job.get("pause") and not job.get("cancel"):
+                        time.sleep(0.2)
+                    if job.get("cancel"):
+                        raise _CacheCancelled()
+                    f.write(chunk)
+                    written += len(chunk)
+                    if written > MAX_DOWNLOAD_BYTES:
+                        raise RuntimeError(
+                            f"音频超过 {MAX_DOWNLOAD_BYTES // (1024 * 1024)}MB 上限，已中止下载"
+                        )
+                    job["bytes"] = written
+                    if total:
+                        job["progress"] = round(min(0.68, 0.68 * written / total), 3)
+    tmp.replace(dest)
+
+
+def _tick_progress(job: Dict[str, Any], start: float, cap: float, stop: threading.Event,
+                   expected_sec: float = 150.0) -> None:
+    """转写/抓网页这类没法报真实进度的阶段：按耗时给一个渐近的估计值。"""
+    t0 = time.time()
+    while not stop.wait(1.0):
+        elapsed = time.time() - t0
+        ratio = 1 - pow(2.718281828, -elapsed / max(10.0, expected_sec / 2))
+        job["progress"] = round(min(cap, start + (cap - start) * ratio), 3)
+
+
+def _transcribe_for_job(job: Dict[str, Any], audio_path: Path) -> tuple:
+    sentences: List[Dict[str, Any]] = []
+    source = "summary"
+    whisper_error = ""
+    if job.get("use_whisper"):
+        try:
+            sentences = transcribe_audio_to_sentences(audio_path, job.get("model_size") or "base.en")
+            if sentences:
+                source = f"whisper ({job.get('model_size') or 'base.en'})"
+        except Exception as exc:
+            whisper_error = f"{type(exc).__name__}: {exc}"
+            sentences = []
+    if not sentences and job.get("episode_url"):
+        job.update(phase="抓取网页文稿")
+        try:
+            scraped = asyncio.run(try_scrape_transcript(job["episode_url"]))
+            if scraped:
+                sentences = split_into_sentences(scraped)[:45]
+                source = "official_webpage"
+        except Exception:
+            pass
+    if not sentences:
+        fallback_text = (job.get("summary") or "").strip() or f"{job.get('title')}."
+        sentences = split_into_sentences(fallback_text)
+        source = "summary"
+    return sentences, source, whisper_error
+
+
+def _run_cache_job(job: Dict[str, Any]) -> None:
+    dest = AUDIO_DIR / job["filename"]
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        job.update(status="downloading", phase="下载音频", progress=job.get("progress") or 0.0)
+        if dest.exists():
+            job.update(bytes=dest.stat().st_size, total=dest.stat().st_size, progress=0.68, phase="音频已在本地")
+        else:
+            _download_with_progress(job, job["audio_url"], dest)
+
+        if job.get("cancel"):
+            raise _CacheCancelled()
+
+        job.update(status="transcribing", phase="语音转文字", progress=max(0.68, job.get("progress") or 0))
+        stop = threading.Event()
+        ticker = threading.Thread(target=_tick_progress, args=(job, 0.7, 0.95, stop), daemon=True)
+        ticker.start()
+        try:
+            sentences, source, whisper_error = _transcribe_for_job(job, dest)
+        finally:
+            stop.set()
+
+        job.update(status="importing", phase="写入素材库", progress=0.97)
+        ep_hash = hashlib.md5(job["audio_url"].encode("utf-8")).hexdigest()[:12]
+        passage = {
+            "id": f"rss_{ep_hash}",
+            "title": job["title"],
+            "subtitle": f"原生音频已缓存本地 · 文本库来源：{source}",
+            "category": job.get("category") or "官方实时音频",
+            "difficulty": "原生音频",
+            "audioUrl": f"/audio/{job['filename']}",
+            "sourceUrl": job.get("episode_url") or job["audio_url"],
+            "sentences": sentences,
+            "expressions": [],
+        }
+        if whisper_error:
+            passage["subtitle"] += f"（Whisper 未生效：{whisper_error[:120]}）"
+        _merge_passage_into_state(passage)
+        job.update(
+            status="done",
+            progress=1.0,
+            phase="已导入素材库",
+            passage_id=passage["id"],
+            finished_at=time.time(),
+            message=f"已缓存并导入（文本来源：{source}）",
+        )
+    except _CacheCancelled:
+        tmp.unlink(missing_ok=True)
+        dest.unlink(missing_ok=True)
+        job.update(status="cancelled", progress=0.0, phase="已取消",
+                   finished_at=time.time(), message="已停止下载并删除缓存文件")
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        job.update(status="error", phase="失败", finished_at=time.time(),
+                   message=f"{type(exc).__name__}: {exc}")
+
+
+class CacheStartRequest(BaseModel):
+    title: str
+    audio_url: str
+    category: str = "官方实时音频"
+    episode_url: Optional[str] = None
+    summary: Optional[str] = ""
+    use_whisper: bool = True
+    model_size: str = "base.en"
+
+
+class CacheJobAction(BaseModel):
+    job_id: str
+
+
+@app.get("/api/cache/jobs")
+async def cache_jobs():
+    _prune_cache_jobs()
+    with _CACHE_LOCK:
+        jobs = [_public_job(j) for j in _CACHE_JOBS.values()]
+    jobs.sort(key=lambda j: j.get("created_at") or 0, reverse=True)
+    return {"jobs": jobs}
+
+
+@app.post("/api/cache/start")
+async def cache_start(req: CacheStartRequest):
+    if not req.audio_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="无效的音频链接")
+    ep_hash = hashlib.md5(req.audio_url.encode("utf-8")).hexdigest()[:12]
+    filename = f"ep_{ep_hash}{_guess_ext(req.audio_url)}"
+    with _CACHE_LOCK:
+        for job in _CACHE_JOBS.values():
+            if job.get("filename") == filename and job.get("status") in ("queued", "downloading", "transcribing", "scraping", "importing"):
+                return {"started": False, "job": _public_job(job), "message": "这一集正在缓存"}
+        job_id = hashlib.md5(f"{req.audio_url}{time.time()}".encode()).hexdigest()[:8]
+        job: Dict[str, Any] = {
+            "id": job_id,
+            "title": req.title,
+            "audio_url": req.audio_url,
+            "episode_url": req.episode_url,
+            "summary": req.summary or "",
+            "category": req.category,
+            "use_whisper": req.use_whisper,
+            "model_size": req.model_size,
+            "filename": filename,
+            "status": "queued",
+            "phase": "排队中",
+            "progress": 0.0,
+            "bytes": 0,
+            "total": 0,
+            "message": "",
+            "pause": False,
+            "cancel": False,
+            "created_at": time.time(),
+        }
+        _CACHE_JOBS[job_id] = job
+    threading.Thread(target=_run_cache_job, args=(job,), daemon=True).start()
+    return {"started": True, "job": _public_job(job), "message": "已开始缓存"}
+
+
+def _cache_job_or_404(job_id: str) -> Dict[str, Any]:
+    with _CACHE_LOCK:
+        job = _CACHE_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="找不到这个缓存任务（可能已经结束并清理）")
+    return job
+
+
+@app.post("/api/cache/pause")
+async def cache_pause(req: CacheJobAction):
+    job = _cache_job_or_404(req.job_id)
+    if job.get("status") != "downloading":
+        return {"ok": False, "job": _public_job(job), "message": "当前阶段不能暂停"}
+    job["pause"] = True
+    job["message"] = "已暂停，点「继续」接着下载"
+    return {"ok": True, "job": _public_job(job), "message": "已暂停"}
+
+
+@app.post("/api/cache/resume")
+async def cache_resume(req: CacheJobAction):
+    job = _cache_job_or_404(req.job_id)
+    job["pause"] = False
+    job["message"] = ""
+    return {"ok": True, "job": _public_job(job), "message": "继续下载"}
+
+
+@app.post("/api/cache/cancel")
+async def cache_cancel(req: CacheJobAction):
+    job = _cache_job_or_404(req.job_id)
+    if job.get("status") in ("done", "error", "cancelled"):
+        job.update(status="cancelled", finished_at=time.time(), message="已从列表移除")
+        return {"ok": True, "job": _public_job(job), "message": "已移除记录"}
+    job["cancel"] = True
+    job["pause"] = False
+    return {"ok": True, "job": _public_job(job), "message": "正在停止并删除缓存文件"}
+
 
 
 @app.post("/api/audio/upload")

@@ -63,3 +63,34 @@ def test_first_run_state_and_database_are_empty() -> None:
         }
 
     assert {"kv_store", "dict_cache", "vocab", "trans_cache"} <= tables
+
+
+def test_cache_jobs_start_empty() -> None:
+    response = client.get("/api/cache/jobs")
+
+    assert response.status_code == 200
+    assert response.json()["jobs"] == []
+
+
+def test_cache_start_rejects_non_http_url() -> None:
+    response = client.post(
+        "/api/cache/start", json={"title": "x", "audio_url": "file:///etc/passwd"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_cache_actions_on_unknown_job_return_404() -> None:
+    for action in ("pause", "resume", "cancel"):
+        response = client.post(f"/api/cache/{action}", json={"job_id": "nope"})
+        assert response.status_code == 404
+
+
+def test_whisper_status_exposes_progress_fields() -> None:
+    response = client.get("/api/whisper/status")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "install_progress" in payload
+    assert "model_progress" in payload
+    assert payload["install_total"] > 0

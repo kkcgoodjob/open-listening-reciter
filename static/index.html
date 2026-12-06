@@ -113,6 +113,7 @@
         <button id="btnOpenRss" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="radio" class="w-4 h-4"></i>
           <span class="hidden sm:inline">官方音频源</span>
+          <span id="cacheBadge" class="hidden px-1.5 py-0.5 rounded-full text-[11px] bg-emerald-600 text-white font-bold">0</span>
         </button>
         <button id="btnOpenImport" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="plus" class="w-4 h-4"></i>
@@ -656,6 +657,16 @@
         </div>
 
         <div id="rssEpisodesContainer" class="space-y-2.5"></div>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-bold text-slate-700">已保存的链接
+              <span class="font-normal text-slate-400">· 关掉窗口也还在，缓存会在后台继续</span>
+            </h4>
+            <span id="savedLinksCount" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div id="rssSavedLinks" class="space-y-2.5"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -822,6 +833,12 @@
             <span id="whisperSize" class="text-[11px] text-slate-400"></span>
           </div>
           <div id="whisperMsg" class="text-[11px] text-slate-500"></div>
+          <div id="whisperProgress" class="hidden space-y-1">
+            <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div id="whisperProgressBar" class="h-full bg-indigo-600 transition-all duration-500" style="width:0%"></div>
+            </div>
+            <div id="whisperProgressText" class="text-[11px] text-slate-500"></div>
+          </div>
           <p class="text-[11px] text-slate-400">想给没网/网络差的同学用：把 <code>make_wheels.bat</code> 生成的 <code>wheels</code> 文件夹放到 exe 旁边，按钮会自动变成「离线安装」，全程不联网。</p>
           <pre id="whisperLog" class="hidden text-[10px] leading-relaxed bg-slate-900 text-slate-100 rounded-lg p-2 max-h-32 overflow-auto whitespace-pre-wrap"></pre>
         </section>
@@ -959,6 +976,9 @@
       notes: {},
       reviews: {},
       archived: {},
+      // 拉取中心保存的链接：[{id, rssUrl, feedLabel, category, fetchedAt, episodes:[...]}]
+      // 关掉弹窗不清空，缓存任务在后端继续跑
+      feedLinks: [],
       sentenceReviews: {},
       recRetention: 'keep',
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
@@ -1002,6 +1022,7 @@
     function persistPayload() {
       return {
         customPassages: state.customPassages,
+        feedLinks: state.feedLinks || [],
         activeId: state.activeId,
         mastered: state.mastered,
         hardSentences: state.hardSentences,
@@ -2730,6 +2751,9 @@
       document.getElementById('rssEpisodesContainer').innerHTML =
         '<div class="text-center py-6 text-xs text-slate-400">选择上方任意一个源，点「拉取最新节目」获取 10 条最新单集</div>';
       document.getElementById('rssModal').classList.remove('hidden');
+      bindCachePanel();
+      renderSavedLinks();
+      pollCacheJobs(true);
       if (window.lucide) lucide.createIcons();
     }
 
@@ -2810,22 +2834,276 @@
           container.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">未在该 RSS 中找到音频节目</div>`;
           return;
         }
-        container.innerHTML = data.episodes.map((ep, idx) => `
-          <div class="p-3.5 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="min-w-0 space-y-1">
-              <div class="text-sm font-bold text-slate-900">${escapeHtml(ep.title)}</div>
-              <div class="text-[11px] text-slate-400">${escapeHtml(ep.published)} ${ep.duration ? '· ' + escapeHtml(ep.duration) : ''}</div>
-              <p class="text-xs text-slate-500 line-clamp-2">${escapeHtml(ep.summary)}</p>
-            </div>
-            <button data-ep-idx="${idx}" class="btn-import-ep shrink-0 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
-              缓存音频并导入
-            </button>
-          </div>
-        `).join('');
-        container._episodes = data.episodes;
+        const link = upsertFeedLink(rssUrl, feedLabel || rssUrl, (container._source && container._source.category) || '官方实时音频', data.episodes);
+        container.innerHTML = `<div class="px-1 py-2 text-xs text-slate-500">已拉取 <strong>${data.episodes.length}</strong> 条，存在下方「已保存的链接」里；点「缓存音频并导入」开始下载，关掉窗口也会继续。</div>`;
+        renderSavedLinks();
+        renderCacheBadge();
+        setTimeout(() => {
+          const box = document.getElementById('rssSavedLinks');
+          if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, 60);
+        void link;
       } catch (err) {
         container.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs">拉取失败：${escapeHtml(err.message)}</div>`;
       }
+    }
+
+    // ------------------------------------------------------------------
+    // 拉取中心：链接常驻 + 缓存任务（进度/暂停/继续/停止删文件）
+    // 任务跑在后端线程里，所以关掉弹窗、甚至刷新页面都不会断
+    // ------------------------------------------------------------------
+    let cacheJobs = {};
+    const cachePrevStatus = {};
+    let cachePollTimer = null;
+
+    function fmtBytes(n) {
+      const v = Number(n) || 0;
+      if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB';
+      if (v >= 1024) return Math.round(v / 1024) + ' KB';
+      return v + ' B';
+    }
+
+    function upsertFeedLink(rssUrl, feedLabel, category, episodes) {
+      if (!Array.isArray(state.feedLinks)) state.feedLinks = [];
+      let link = state.feedLinks.find(l => l.rssUrl === rssUrl);
+      if (!link) {
+        link = { id: 'feed_' + Date.now().toString(36), rssUrl, feedLabel, category, fetchedAt: Date.now(), episodes: [] };
+        state.feedLinks.unshift(link);
+      }
+      link.feedLabel = feedLabel || link.feedLabel;
+      link.category = category || link.category;
+      link.fetchedAt = Date.now();
+      link.episodes = episodes || [];
+      saveState();
+      return link;
+    }
+
+    function removeFeedLink(linkId) {
+      state.feedLinks = (state.feedLinks || []).filter(l => l.id !== linkId);
+      saveState();
+      renderSavedLinks();
+      renderCacheBadge();
+      showToast('已把这个渠道的链接从列表里去掉');
+    }
+
+    function jobForUrl(url) {
+      const jobs = Object.values(cacheJobs || {});
+      // 同一个音频可能被点过多次，优先展示还在跑的 / 最近一次的
+      const mine = jobs.filter(j => j.audio_url === url);
+      if (!mine.length) return null;
+      mine.sort((a, b) => {
+        const rank = j => (j.active ? 2 : (j.status === 'done' ? 1 : 0));
+        return rank(b) - rank(a) || (b.created_at || 0) - (a.created_at || 0);
+      });
+      return mine[0];
+    }
+
+    function cacheProgressHtml(job) {
+      if (!job) return '';
+      const pct = Math.max(0, Math.min(100, Math.round((job.progress || 0) * 100)));
+      const done = job.status === 'done';
+      const color = job.status === 'error' ? 'bg-rose-500' : (done ? 'bg-emerald-500' : (job.paused ? 'bg-amber-500' : 'bg-indigo-600'));
+      const detail = job.status === 'downloading' || job.paused
+        ? `${fmtBytes(job.bytes)} / ${job.total ? fmtBytes(job.total) : '未知大小'} · ${pct}%`
+        : (job.active ? `${job.phase || '处理中'} · ${pct}%` : (job.message || ''));
+      return `<div class="space-y-1">
+        <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+          <div class="h-full ${color} transition-all duration-500" style="width:${done ? 100 : Math.max(3, pct)}%"></div>
+        </div>
+        <div class="text-[10px] text-slate-400">${escapeHtml(detail)}</div>
+      </div>`;
+    }
+
+    function episodeRowHtml(link, ep, idx) {
+      const job = jobForUrl(ep.audio_url);
+      const status = job ? job.status : 'idle';
+      let action = '';
+      if (!job || status === 'cancelled') {
+        action = `<button data-cache-link="${link.id}" data-cache-ep="${idx}" class="btn-cache-ep shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">${job ? '重新缓存' : '缓存音频并导入'}</button>`;
+      } else if (status === 'downloading') {
+        action = job.paused
+          ? `<button data-job="${job.id}" class="btn-resume-cache shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">继续</button>`
+          : `<button data-job="${job.id}" class="btn-pause-cache shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition">暂停</button>`;
+      } else if (status === 'done') {
+        action = `<span class="shrink-0 text-[11px] font-semibold text-emerald-600">已导入素材库</span>`;
+      } else if (status === 'error') {
+        action = `<button data-cache-link="${link.id}" data-cache-ep="${idx}" class="btn-cache-ep shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">重试</button>`;
+      } else {
+        action = `<span class="shrink-0 text-[11px] font-semibold text-indigo-600">${escapeHtml(job.phase || '处理中')}…</span>`;
+      }
+      const cancelBtn = job && status !== 'cancelled'
+        ? `<button data-job="${job.id}" class="btn-cancel-cache shrink-0 p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="${job.active ? '停止缓存并删除文件' : '从列表移除这条记录'}">
+             <i data-lucide="x" class="w-3.5 h-3.5"></i>
+           </button>`
+        : '';
+      return `<div class="px-3 py-2 space-y-2" data-ep-row="${link.id}::${idx}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(ep.title)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(ep.published || '')}${ep.duration ? ' · ' + escapeHtml(ep.duration) : ''}</div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">${action}${cancelBtn}</div>
+        </div>
+        ${cacheProgressHtml(job)}
+      </div>`;
+    }
+
+    function renderSavedLinks() {
+      const box = document.getElementById('rssSavedLinks');
+      if (!box) return;
+      const links = state.feedLinks || [];
+      const cnt = document.getElementById('savedLinksCount');
+      if (cnt) {
+        const eps = links.reduce((n, l) => n + (l.episodes || []).length, 0);
+        cnt.textContent = links.length ? `${links.length} 个渠道 · ${eps} 条节目` : '';
+      }
+      if (!links.length) {
+        box.innerHTML = '<div class="text-center py-4 text-xs text-slate-400">还没有保存的链接：上面挑一个源，点「拉取最新节目」</div>';
+        return;
+      }
+      box.innerHTML = links.map(link => `
+        <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(link.feedLabel || link.rssUrl)}</div>
+              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(link.rssUrl)} · ${new Date(link.fetchedAt).toLocaleString('zh-CN')}</div>
+            </div>
+            <button data-remove-feed="${link.id}" class="btn-remove-feed shrink-0 p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="关掉这个渠道的链接（不影响已导入的篇目）">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="divide-y divide-slate-100">
+            ${(link.episodes || []).map((ep, i) => episodeRowHtml(link, ep, i)).join('')}
+          </div>
+        </div>`).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderCacheBadge() {
+      const badge = document.getElementById('cacheBadge');
+      if (!badge) return;
+      const running = Object.values(cacheJobs || {}).filter(j => j.active).length;
+      badge.textContent = running;
+      badge.classList.toggle('hidden', running === 0);
+    }
+
+    async function refreshStateFromBackend() {
+      try {
+        const res = await fetch('/api/state');
+        if (!res.ok) return false;
+        const data = await res.json();
+        const remote = data.state;
+        if (!remote) return false;
+        if (Number(remote.savedAt || 0) >= Number(state.savedAt || 0)) {
+          state = { ...state, ...remote };
+          renderAll();
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    async function pollCacheJobs(force) {
+      if (!ENABLE_BACKEND_API || !backendOnline) return;
+      const hasActive = Object.values(cacheJobs || {}).some(j => j.active);
+      if (!force && !hasActive) return;
+      try {
+        const res = await fetch('/api/cache/jobs');
+        if (!res.ok) return;
+        const data = await res.json();
+        const next = {};
+        (data.jobs || []).forEach(j => { next[j.id] = j; });
+        Object.values(next).forEach(job => {
+          const prev = cachePrevStatus[job.id];
+          if (job.status === 'done' && prev !== 'done') {
+            cachePrevStatus[job.id] = job.status;
+            refreshStateFromBackend().then(() => {
+              showToast(`「${job.title}」已缓存并导入素材库`);
+            });
+          } else if (job.status === 'error' && prev !== 'error') {
+            cachePrevStatus[job.id] = job.status;
+            showToast(`缓存失败：${String(job.message || '').slice(0, 80)}`);
+          } else {
+            cachePrevStatus[job.id] = job.status;
+          }
+        });
+        cacheJobs = next;
+        renderSavedLinks();
+        renderCacheBadge();
+      } catch (e) {}
+    }
+
+    async function startCacheJob(link, ep) {
+      const chk = document.getElementById('chkUseWhisper');
+      try {
+        const res = await fetch('/api/cache/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: ep.title,
+            category: link.category || '官方实时音频',
+            audio_url: ep.audio_url,
+            episode_url: ep.episode_url,
+            summary: ep.summary,
+            use_whisper: chk ? chk.checked : true
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || '启动缓存失败');
+        if (data.job) {
+          cacheJobs[data.job.id] = data.job;
+          cachePrevStatus[data.job.id] = data.job.status;
+        }
+        renderSavedLinks();
+        renderCacheBadge();
+        if (data.started) showToast('已开始缓存：可以关掉这个窗口，后台会继续下载');
+        pollCacheJobs(true);
+      } catch (err) {
+        showToast(`启动缓存失败：${err.message}`);
+      }
+    }
+
+    async function cacheAction(jobId, action) {
+      try {
+        const res = await fetch(`/api/cache/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_id: jobId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || '操作失败');
+        if (data.job) cacheJobs[data.job.id] = data.job;
+        if (data.message) showToast(data.message);
+        renderSavedLinks();
+        renderCacheBadge();
+        pollCacheJobs(true);
+      } catch (err) {
+        showToast(`${action === 'cancel' ? '停止' : '操作'}失败：${err.message}`);
+      }
+    }
+
+    function bindCachePanel() {
+      const box = document.getElementById('rssSavedLinks');
+      if (!box || box.dataset.bound === '1') return;
+      box.dataset.bound = '1';
+      box.addEventListener('click', e => {
+        const removeFeed = e.target.closest('.btn-remove-feed');
+        if (removeFeed) { removeFeedLink(removeFeed.getAttribute('data-remove-feed')); return; }
+        const cacheBtn = e.target.closest('.btn-cache-ep');
+        if (cacheBtn) {
+          const link = (state.feedLinks || []).find(l => l.id === cacheBtn.getAttribute('data-cache-link'));
+          const ep = link && (link.episodes || [])[parseInt(cacheBtn.getAttribute('data-cache-ep'), 10)];
+          if (link && ep) startCacheJob(link, ep);
+          return;
+        }
+        const pauseBtn = e.target.closest('.btn-pause-cache');
+        if (pauseBtn) { cacheAction(pauseBtn.getAttribute('data-job'), 'pause'); return; }
+        const resumeBtn = e.target.closest('.btn-resume-cache');
+        if (resumeBtn) { cacheAction(resumeBtn.getAttribute('data-job'), 'resume'); return; }
+        const cancelBtn = e.target.closest('.btn-cancel-cache');
+        if (cancelBtn) { cacheAction(cancelBtn.getAttribute('data-job'), 'cancel'); return; }
+      });
+      cachePollTimer = setInterval(() => pollCacheJobs(false), 1500);
     }
 
     function renderActiveStep() {
@@ -3076,6 +3354,35 @@
         }
       }
       msg.textContent = d.message || '';
+      // 组件安装 / 模型下载的真实进度（后端按目录体积估算）
+      const progWrap = document.getElementById('whisperProgress');
+      const progBar = document.getElementById('whisperProgressBar');
+      const progText = document.getElementById('whisperProgressText');
+      if (progWrap && progBar && progText) {
+        const modelActive = Boolean(d.model_running);
+        const pct = modelActive
+          ? Math.round((d.model_progress || 0) * 100)
+          : Math.round((d.install_progress || 0) * 100);
+        if (d.running || modelActive) {
+          progWrap.classList.remove('hidden');
+          progBar.style.width = Math.max(2, pct) + '%';
+          progBar.className = modelActive
+            ? 'h-full bg-emerald-500 transition-all duration-500'
+            : 'h-full bg-indigo-600 transition-all duration-500';
+          progText.textContent = modelActive
+            ? `正在下载模型 ${d.model_name || ''} · ${pct}%${d.model_message ? ' · ' + d.model_message : ''}`
+            : `正在安装组件 · ${pct}%${d.install_bytes ? ' · 已下载 ' + Math.round(d.install_bytes / 1048576) + ' MB / 约 ' + Math.round((d.install_total || 0) / 1048576) + ' MB' : ''}`;
+        } else if (d.installed) {
+          progWrap.classList.add('hidden');
+        } else if (d.ok === false) {
+          progWrap.classList.remove('hidden');
+          progBar.style.width = pct + '%';
+          progBar.className = 'h-full bg-rose-500 transition-all duration-500';
+          progText.textContent = `安装中断在 ${pct}%`;
+        } else {
+          progWrap.classList.add('hidden');
+        }
+      }
       if (d.log_tail) {
         log.classList.remove('hidden');
         log.textContent = d.log_tail;
@@ -4108,52 +4415,6 @@
         if (!url) { showToast('请输入合法的 RSS 链接'); return; }
         fetchOfficialRss(url, '自定义播客');
       });
-      document.getElementById('rssEpisodesContainer').addEventListener('click', async e => {
-        const btn = e.target.closest('.btn-import-ep');
-        if (!btn || !backendOnline) return;
-        const container = document.getElementById('rssEpisodesContainer');
-        const ep = container._episodes && container._episodes[parseInt(btn.dataset.epIdx, 10)];
-        if (!ep) return;
-        btn.disabled = true;
-        btn.textContent = '正在下载缓存...';
-        try {
-          const res = await fetch('/api/episodes/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              title: ep.title,
-              category: (container._source && container._source.category) || '官方实时音频',
-              audio_url: ep.audio_url,
-              episode_url: ep.episode_url,
-              summary: ep.summary,
-              use_whisper: document.getElementById('chkUseWhisper').checked
-            })
-          });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.detail || '导入失败');
-          }
-          const data = await res.json();
-          const passage = data.passage;
-          state.customPassages = [passage, ...state.customPassages.filter(p => p.id !== passage.id)];
-          state.activeId = passage.id;
-          state.sentenceIdx = 0;
-          state.activeStep = 1;
-          saveState();
-          document.getElementById('rssModal').classList.add('hidden');
-          renderAll();
-          if (data.whisper_error) {
-            showToast(`音频已缓存，但 Whisper 没跑起来，当前用${data.transcript_source}兜底：${data.whisper_error.slice(0, 60)}`);
-          } else {
-            showToast(`已缓存官方原声并导入（文稿来源：${data.transcript_source}）`);
-          }
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = '缓存音频并导入';
-          showToast(`导入失败：${err.message}`);
-        }
-      });
-
       // Ebbinghaus Review Modal & Backup
       document.getElementById('btnOpenReview').addEventListener('click', () => {
         renderReviewModal();
@@ -4310,6 +4571,8 @@
     applyAppearance();
     renderHotkeyHints();
     bindEvents();
+    bindCachePanel();
+    renderSavedLinks();
     renderAll();
     initBackendIfAvailable();
 

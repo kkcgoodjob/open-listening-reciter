@@ -101,6 +101,14 @@ function defaultRoute(pathname, ctx) {
       return jsonResponse({ online: false, proxy: '' });
     case '/api/dict-stats':
       return jsonResponse({ freq_words: 0, dict_cached: 0 });
+    case '/api/cache/jobs':
+      return jsonResponse({ jobs: ctx.cacheJobs || [] });
+    case '/api/cache/start':
+      return jsonResponse({ started: true, job: ctx.startedJob || { id: 'job-1', status: 'queued', progress: 0, active: true } });
+    case '/api/cache/pause':
+    case '/api/cache/resume':
+    case '/api/cache/cancel':
+      return jsonResponse({ ok: true, job: { id: 'job-1', status: 'cancelled', active: false } });
     case '/api/vocab':
       return jsonResponse({ words: [] });
     case '/api/translate/engines':
@@ -133,7 +141,7 @@ async function mountPage(opts = {}) {
   virtualConsole.on('error', (...args) => errors.push(new Error(args.join(' '))));
 
   const remoteState = opts.state === false ? null : (opts.state || makeState());
-  const ctx = { remoteState, backendOffline: Boolean(opts.backendOffline), calls };
+  const ctx = { remoteState, backendOffline: Boolean(opts.backendOffline), calls, cacheJobs: opts.cacheJobs || [], startedJob: opts.startedJob };
 
   const html = fs.readFileSync(path.join(STATIC_DIR, 'index.html'), 'utf8');
 
