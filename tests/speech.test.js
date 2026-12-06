@@ -79,3 +79,33 @@ test('没有原声参考时只给停顿与起句评分，不崩', () => {
   assert.strictEqual(r.ratio, null);
   assert.ok(r.score > 0);
 });
+
+test('时间轴汇总：平均分 / 通过句数 / 最弱句 / 未录为空', () => {
+  const t = S.summarizeTimeline([
+    { idx: 0, score: 86, ratio: 1.02, wpm: 150, pauseCount: 0 },
+    { idx: 1, score: 72, ratio: 1.18, wpm: 132, pauseCount: 1 },
+    { idx: 2 },
+  ]);
+  assert.strictEqual(t.avg, 79);
+  assert.strictEqual(t.passCount, 1);
+  assert.strictEqual(t.covered, 2);
+  assert.strictEqual(t.total, 3);
+  assert.deepStrictEqual(t.worst, { idx: 1, score: 72 });
+  assert.strictEqual(t.bars[0].level, 'smooth');
+  assert.strictEqual(t.bars[1].level, 'close');
+  assert.strictEqual(t.bars[2].level, 'empty');
+  assert.strictEqual(t.bars[2].score, null);
+});
+
+test('时间轴汇总：一句都没录时 avg 与最弱句为 null', () => {
+  const t = S.summarizeTimeline([{ idx: 0 }, { idx: 1 }]);
+  assert.strictEqual(t.avg, null);
+  assert.strictEqual(t.worst, null);
+  assert.strictEqual(t.covered, 0);
+});
+
+test('时间轴汇总：越界分数被夹到 0–100', () => {
+  const t = S.summarizeTimeline([{ idx: 0, score: 120 }, { idx: 1, score: -5 }]);
+  assert.strictEqual(t.bars[0].score, 100);
+  assert.strictEqual(t.bars[1].score, 0);
+});

@@ -462,6 +462,7 @@
 
       <!-- STEP 4: Original-Speed Sync Challenge Panel -->
       <div id="panelStep4" class="step-panel hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div id="scoreTimeline" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2"></div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-bold text-slate-800">原速同步背诵挑战（提词节奏器）</h3>
@@ -1596,6 +1597,7 @@
           score: r.score, ratio: r.ratio, wpm: r.wpm, pauseCount: r.pauseCount, at: Date.now()
         };
         saveState();
+        renderScoreTimeline();
       } catch (err) {
         card.className = 'rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800';
         card.textContent = '这段录音解析失败（浏览器没解开这个音频格式），换 Chrome 或重新录一次即可。';
@@ -1993,6 +1995,48 @@
       } else {
         box.innerHTML = words.map((w, i) => `<span class="karaoke-word" data-kidx="${i}">${escapeHtml(w)}</span>`).join(' ');
       }
+      renderScoreTimeline();
+    }
+
+    // 整篇复述分数时间轴：一根柱子 = 一句，点击跳句
+    function renderScoreTimeline() {
+      const card = document.getElementById('scoreTimeline');
+      const p = getActivePassage();
+      if (!card || !p || !window.SpeechCore) return;
+      const points = p.sentences.map((s, i) => {
+        const rec = state.speech[tsKey(p.id, i)] || {};
+        return { idx: i, score: rec.score, ratio: rec.ratio, wpm: rec.wpm, pauseCount: rec.pauseCount };
+      });
+      const t = window.SpeechCore.summarizeTimeline(points);
+      const color = { smooth: 'bg-emerald-500', close: 'bg-amber-400', rough: 'bg-rose-500', empty: 'bg-slate-200' };
+      const bars = t.bars.map(b => {
+        const h = b.score === null ? 8 : Math.max(10, b.score);
+        const tip = b.score === null
+          ? `第 ${b.idx + 1} 句：还没录`
+          : `第 ${b.idx + 1} 句：${b.score} 分`
+            + (b.ratio !== null && b.ratio !== undefined ? ` · 时长比 ${Math.round(b.ratio * 100)}%` : '')
+            + (b.wpm ? ` · ${b.wpm} WPM` : '')
+            + (b.pauseCount ? ` · 停顿 ${b.pauseCount} 处` : '');
+        const num = t.total <= 16 ? `<span class="text-[9px] text-slate-400 group-hover:text-slate-600">${b.idx + 1}</span>` : '';
+        return `<button data-tl-idx="${b.idx}" title="${escapeHtml(tip)}" class="flex-1 max-w-[44px] flex flex-col items-center justify-end h-full gap-0.5 group">
+          <span class="w-full rounded-t ${color[b.level]} ${b.level === 'empty' ? 'opacity-60' : ''} group-hover:opacity-80 transition" style="height:${h}%"></span>${num}
+        </button>`;
+      }).join('');
+      const summary = t.avg === null
+        ? '还没有录音战绩：先去下面录一句，这里会自动长出时间轴'
+        : `平均 ${t.avg} 分 · 通过 ${t.passCount}/${t.total} 句 · 最弱 第 ${t.worst.idx + 1} 句（${t.worst.score} 分）`;
+      card.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-bold text-slate-700">复述分数时间轴 <span class="font-normal text-slate-400">· 每根柱子是一句，点它跳到该句</span></div>
+          <div class="text-[11px] font-semibold text-slate-600">${escapeHtml(summary)}</div>
+        </div>
+        <div class="flex items-end gap-1 h-20">${bars}</div>
+        <div class="flex flex-wrap items-center gap-3 text-[10px] text-slate-400">
+          <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-emerald-500 inline-block"></i>≥85 顺</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-amber-400 inline-block"></i>70–84 差一点</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-rose-500 inline-block"></i>&lt;70 卡</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-slate-200 inline-block"></i>未录</span>
+        </div>`;
     }
 
     function openRssModal() {
@@ -3127,6 +3171,15 @@
         }, 120);
       });
       document.getElementById('btnResetSync').addEventListener('click', () => { renderStep4(); if (window.lucide) lucide.createIcons(); });
+
+      document.getElementById('scoreTimeline').addEventListener('click', e => {
+        const btn = e.target.closest('[data-tl-idx]');
+        if (!btn) return;
+        state.sentenceIdx = parseInt(btn.dataset.tlIdx, 10);
+        renderActiveStep();
+        renderScoreTimeline();
+        showToast(`已跳到第 ${state.sentenceIdx + 1} 句，点“开始录音自检”重录对比`);
+      });
 
       document.getElementById('btnRecordToggle').addEventListener('click', async () => {
         const btn = document.getElementById('btnRecordToggle');

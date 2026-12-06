@@ -172,10 +172,48 @@
     };
   }
 
+  /**
+   * 把整篇每句的复述战绩压成一条时间轴
+   * @param {Array<{idx:number, score?:number, ratio?:number, wpm?:number, pauseCount?:number}>} points
+   */
+  function summarizeTimeline(points) {
+    var bars = (points || []).map(function (p) {
+      var has = typeof p.score === 'number' && isFinite(p.score);
+      var score = has ? Math.max(0, Math.min(100, Math.round(p.score))) : null;
+      return {
+        idx: p.idx,
+        score: score,
+        level: score === null ? 'empty' : (score >= 85 ? 'smooth' : (score >= 70 ? 'close' : 'rough')),
+        ratio: (p.ratio === undefined ? null : p.ratio),
+        wpm: (p.wpm === undefined ? null : p.wpm),
+        pauseCount: p.pauseCount || 0,
+      };
+    });
+    var scored = bars.filter(function (b) { return b.score !== null; });
+    var avg = scored.length
+      ? Math.round(scored.reduce(function (a, b) { return a + b.score; }, 0) / scored.length)
+      : null;
+    var worst = null, best = null;
+    scored.forEach(function (b) {
+      if (!worst || b.score < worst.score) worst = { idx: b.idx, score: b.score };
+      if (!best || b.score > best.score) best = { idx: b.idx, score: b.score };
+    });
+    return {
+      bars: bars,
+      covered: scored.length,
+      total: bars.length,
+      avg: avg,
+      worst: worst,
+      best: best,
+      passCount: scored.filter(function (b) { return b.score >= 85; }).length,
+    };
+  }
+
   return {
     buildEnvelope: buildEnvelope,
     analyzeEnvelope: analyzeEnvelope,
     measureRecitation: measureRecitation,
+    summarizeTimeline: summarizeTimeline,
     percentile: percentile,
   };
 });
