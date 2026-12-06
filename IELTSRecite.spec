@@ -5,6 +5,11 @@ from PyInstaller.utils.hooks import collect_submodules
 datas = [('static', 'static'), ('backend', 'backend')]
 hiddenimports = ['uvicorn.logging', 'uvicorn.loops.auto', 'uvicorn.loops.asyncio', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on']
 datas += collect_data_files('pip')
+try:
+    datas += collect_data_files('cmudict')
+    hiddenimports += ['cmudict']
+except Exception:
+    pass  # 没装 cmudict 时退回规则 G2P，不阻塞打包
 hiddenimports += collect_submodules('pip')
 
 

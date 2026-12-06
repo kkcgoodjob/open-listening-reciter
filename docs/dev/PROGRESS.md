@@ -24,6 +24,10 @@
 | 15 | 录音转写 → 词级对照（C4 跟读词级评分） | ✅ 已完成 | `backend/main.py`、`static/index.html` |
 | 16 | 十篇里程碑（状态分档 + 均分折线） | ✅ 已完成 | `static/report.js`、`static/index.html`、`tests/report.test.js` |
 | 17 | 字幕导入 srt / vtt / lrc（自动切句 + 时间轴） | ✅ 已完成 | `static/subtitle.js`、`static/index.html`、`tests/subtitle.test.js` |
+| 18 | 真题库框架（JSON / CSV 导入、模板、逐题批改、错题重做、成绩留痕） | ✅ 已完成（不内置题库） | `backend/exam.py`、`backend/main.py`、`static/index.html`、`tests/test_exam.py`、`tests/ui.test.js` |
+| 19 | 3D 知识星图（球面布点、拖动旋转、缩放、点星进篇目、空库星尘） | ✅ 已完成 | `static/star.js`、`static/index.html`、`tests/star.test.js` |
+| 20 | 音素层（逐词 IPA + 音节 + 重音 + 中文母语者提示） | ✅ 已完成（目标读音，不做录音音素识别） | `backend/phoneme.py`、`backend/main.py`、`static/index.html`、`tests/test_phoneme.py` |
+| 21 | 音素三处入口（本句音标 / 闪卡背面 / 录音对照补漏读词） | ✅ 已完成 | `static/index.html` |
 
 ## 一·补：被否掉的方向
 
@@ -38,6 +42,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-06 · #18–#21 真题库 / 星图 / 音素
+
+- **改了什么**：新增真题库（只有导入框架与批改流程，不内置题）、3D 星图、音素层（IPA / 音节 / 重音 / 易错提示），并把音素接到「本句音标」「闪卡背面」「录音词级对照」三处。
+- **动了哪些文件**：新增 `backend/exam.py`、`backend/phoneme.py`、`static/star.js`、`tests/test_exam.py`、`tests/test_phoneme.py`、`tests/star.test.js`；改 `backend/main.py`（4 个端点、版本 3.2.0）、`static/index.html`（三个 modal + 全部接线）、`tests/ui.test.js`（新增 4 条）、`requirements.txt`（cmudict）、`IELTSRecite.spec`（cmudict 数据收集，装了才带、没装不阻塞）。
+- **怎么验收**：`python3 -m pytest -q` 27 条全绿；`node --test tests/*.test.js` 162 条全绿；起服务后 `/api/phoneme?word=photograph` 返回 `/ˈfoʊtʌˌɡræf/`、`/api/phoneme/sentence` 按原句词序返回、`/api/exam/parse` 能只报坏行不中断。
+- **踩过的坑**：① 批改状态原来存 `checked[no] = ok`，答错时值是 `false`，重渲染就当作「没批改过」，反馈被清空——改成用 `hasOwnProperty` 判「有没有批过」。② 星图投影 `zc = dist - z` 方向写反过一次，近的点反而更小。③ `sentence_report` 原来按难度重排，用户对着句子听会对不上，改成保持原句词序。
+- **还剩什么**：真·录音音素识别（wav2vec2，+300MB）没做，接口返回里已注明口径；真题库暂不支持听力音频直接绑定套题（题目可绑到篇目的某句）。
+
 
 ### 2026-12-06 · #1 文本对齐内核
 

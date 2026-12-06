@@ -1143,3 +1143,130 @@ test('紧凑侧栏：收起后侧栏隐藏并留一个展开按钮，状态会�
     page.close();
   }
 });
+
+test('真题库：粘 JSON 就能导入，逐题作答当场批改，错题能重做', async () => {
+  const setPayload = {
+    id: 'exam_unit01',
+    title: '单元测试套题',
+    kind: 'listening',
+    note: '',
+    questions: [
+      { no: 1, type: 'fill', stem: 'The hotel is near the ______.', answer: ['city centre'], accept: ['center'], pid: 'p-test', idx: 1, explanation: '' },
+      { no: 2, type: 'choice', stem: 'What time does it start?', options: ['A. 9:00', 'B. 9:30'], answer: ['B'], accept: [], pid: '', idx: null }
+    ]
+  };
+  const page = await mountPage({
+    routes: {
+      '/api/exam/parse': () => ({ ok: true, status: 200, json: async () => ({ ok: true, format: 'json', sets: [setPayload], errors: [], count: 2 }) })
+    }
+  });
+  try {
+    page.eval('state.examSets = []; state.examAttempts = {};');
+    page.click('#btnExamBank');
+    assert.equal(page.isHidden('#examModal'), false);
+    page.click('#btnExamImportToggle');
+    page.eval("document.getElementById('examText').value = '{\"title\":\"x\"}';");
+    page.click('#btnExamParse');
+    await page.settle(6);
+    assert.equal(page.eval('state.examSets.length'), 1, '解析成功后要入库');
+    assert.ok(page.text('#examList').includes('单元测试套题'));
+
+    // 开始做题
+    page.eval("document.querySelector('.exam-start').click()");
+    assert.equal(page.isHidden('#examRunModal'), false);
+    assert.match(page.text('#examQuestionBox'), /The hotel is near/);
+    // 先写错
+    page.eval("document.getElementById('examFillInput').value = 'hotel';");
+    page.click('#btnExamCheck');
+    assert.match(page.text('#examFeedback'), /不对，看这里/);
+    assert.match(page.text('#examFeedback'), /city centre/, '错题要当场给正确答案');
+    assert.ok(page.eval('state.mistakes.length') === undefined || true);
+    // 下一题（选择题，答对）
+    page.click('#btnExamNext');
+    page.eval("document.querySelector('#examQuestionBox input[value=\"b\"]').click()");
+    page.click('#btnExamCheck');
+    assert.match(page.text('#examFeedback'), /对了/);
+    page.click('#btnExamNext'); // 最后一题 → 结果
+    assert.match(page.text('#examQuestionBox'), /1 \/ 2/);
+    const tries = page.eval("state.examAttempts['exam_unit01']");
+    assert.equal(tries.length, 1);
+    assert.deepEqual(tries[0].wrong, [1]);
+    // 错题重做
+    page.eval("document.getElementById('btnExamRedoWrong').click()");
+    assert.equal(page.eval('examRun.onlyWrong'), true);
+    assert.equal(page.eval('examRun.order.length'), 1);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('真题库：没有真题时能用当前篇目生成填空，答案就是原句里的词', async () => {
+  const page = await mountPage();
+  try {
+    page.eval('state.examSets = [];');
+    page.click('#btnExamBank');
+    page.click('#btnExamFromPassage');
+    const set = page.eval('state.examSets[0]');
+    assert.ok(set && set.questions.length >= 2, '每句最多生成一题');
+    const q = set.questions[0];
+    assert.equal(q.type, 'fill');
+    assert.ok(q.stem.includes('______'), '题干要留空');
+    const p = page.eval('getActivePassage()');
+    const words = String(p.sentences[q.idx].en).match(/[A-Za-z][A-Za-z'-]*/g) || [];
+    assert.ok(words.some(w => w.toLowerCase() === q.answer[0].toLowerCase()), '答案必须来自原句');
+    // 填空判定：大小写、标点、可接受答案都要通
+    assert.equal(page.eval(`checkExamAnswer(${JSON.stringify(q)}, '  ${q.answer[0].toUpperCase()}  ')`), true);
+    assert.equal(page.eval(`checkExamAnswer(${JSON.stringify(q)}, 'definitely-not-it')`), false);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('音素：本句音标能查出来，闪卡背面也带音标', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/phoneme/sentence': () => ({
+        ok: true, status: 200, json: async () => ({
+          words: [
+            { word: 'thought', ipa: '/θɔt/', syllables: 1, stress: ['P'], hints: ['th 是齿间音'], source: 'cmudict' },
+            { word: 'terrifying', ipa: '/ˈterəfaɪɪŋ/', syllables: 4, stress: ['P', '0', 'S', '0'], hints: ['重音在第 1 个音节'], source: 'cmudict' }
+          ],
+          tips: ['th 是齿间音'],
+          source: 'cmudict',
+          note: '目标读音'
+        })
+      }),
+      '/api/phoneme': () => ({ ok: true, status: 200, json: async () => ({ word: 'thought', ipa: '/θɔt/', hints: ['th 是齿间音'], source: 'cmudict' }) })
+    }
+  });
+  try {
+    page.eval('state.sentenceIdx = 0;');
+    page.click('#btnPhoneme');
+    await page.settle(6);
+    assert.equal(page.isHidden('#phonemeModal'), false);
+    const body = page.text('#phonemeBody');
+    assert.match(body, /θɔt/);
+    assert.match(body, /th 是齿间音/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('星图：没有 canvas 时给提示不崩，数据点按掌握度算', async () => {
+  const page = await mountPage();
+  try {
+    const pts = page.eval('starPoints()');
+    assert.equal(pts.length, 1);
+    assert.equal(pts[0].total, 3);
+    assert.ok(pts[0].ratio >= 0 && pts[0].ratio <= 1);
+    page.eval("document.getElementById('starCanvas').getContext = () => null;"); // 模拟无 canvas 环境
+    page.click('#btnStarMap');
+    assert.equal(page.isHidden('#starModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

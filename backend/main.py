@@ -32,6 +32,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
+    from exam import parse_any as exam_parse_any, template_payload as exam_template_payload
+    from phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
+except ImportError:  # pragma: no cover
+    from backend.exam import parse_any as exam_parse_any, template_payload as exam_template_payload
+    from backend.phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
+
 # 打包成 exe 后：数据/配置放在 exe 同级目录，前端静态资源在 PyInstaller 解包目录里
 if getattr(sys, "frozen", False):
     BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
@@ -231,7 +238,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.1.0")
+app = FastAPI(title="Open Listening Reciter", version="3.2.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -1038,6 +1045,17 @@ class ImportEpisodeRequest(BaseModel):
 class TranscribeRequest(BaseModel):
     audio_url: str
     model_size: str = "base.en"
+
+
+class ExamParseRequest(BaseModel):
+    text: str = ""
+    format: str = "auto"   # auto | json | csv
+
+
+class PhonemeSentenceRequest(BaseModel):
+    text: str = ""
+    focus: List[str] = []
+    limit: int = 40
 
 
 class StatePayload(BaseModel):
@@ -2728,6 +2746,46 @@ async def delete_audio(filename: str):
         path.unlink(missing_ok=True)
         return {"ok": True, "deleted": safe_name}
     return {"ok": False, "deleted": None}
+
+
+# ---------------------------------------------------------------------------
+# 真题库：只解析与校验用户导入的题目，不内置任何题目
+# ---------------------------------------------------------------------------
+@app.get("/api/exam/template")
+async def exam_template():
+    return exam_template_payload()
+
+
+@app.post("/api/exam/parse")
+async def exam_parse(req: ExamParseRequest):
+    if not (req.text or "").strip():
+        raise HTTPException(status_code=400, detail="内容是空的：把 JSON 或 CSV 粘进来")
+    if len(req.text) > 2_000_000:
+        raise HTTPException(status_code=413, detail="题库文件太大（上限 2MB 文本）")
+    result = await run_in_threadpool(exam_parse_any, req.text, req.format)
+    if not result["sets"]:
+        return {"ok": False, **result, "detail": result["errors"][0] if result["errors"] else "没有解析出题目"}
+    return {"ok": True, **result}
+
+
+# ---------------------------------------------------------------------------
+# 音素层：目标读音（词典/规则），配合录音词级对照用
+# ---------------------------------------------------------------------------
+@app.get("/api/phoneme")
+async def phoneme_word(word: str = ""):
+    if not word.strip():
+        raise HTTPException(status_code=400, detail="缺少 word 参数")
+    return phoneme_word_info(word[:64])
+
+
+@app.post("/api/phoneme/sentence")
+async def phoneme_sentence(req: PhonemeSentenceRequest):
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="缺少 text")
+    return await run_in_threadpool(
+        phoneme_sentence_report, text[:2000], req.focus[:80], max(1, min(80, req.limit))
+    )
 
 
 @app.get("/api/state")

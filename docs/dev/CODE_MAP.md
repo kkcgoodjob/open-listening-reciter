@@ -13,6 +13,23 @@
 
 ---
 
+## 0. 本轮新增（真题库 / 星图 / 音素）
+
+| 功能 | 文件 | 稳定锚点 | 状态 |
+|---|---|---|---|
+| 真题导入与批改（后端） | `backend/exam.py` | `parse_any` / `parse_json_text` / `parse_csv_text` / `normalize_question` / `normalize_set` / `template_payload` | 在用 |
+| 真题端点 | `backend/main.py` | `GET /api/exam/template`、`POST /api/exam/parse`（`ExamParseRequest`） | 在用 |
+| 真题库 UI | `static/index.html` | `openExamBank` / `renderExamList` / `importExamText` / `examFromPassage` / `startExam` / `renderExamQuestion` / `submitExamAnswer` / `nextExamQuestion` / `finishExam` / `playExamSentence` / `bindExam` | 在用 |
+| 音素（后端） | `backend/phoneme.py` | `word_info` / `sentence_report` / `_to_ipa` / `_rule_g2p` / `_hints_for` | 在用 |
+| 音素端点 | `backend/main.py` | `GET /api/phoneme`、`POST /api/phoneme/sentence`（`PhonemeSentenceRequest`） | 在用 |
+| 音素 UI | `static/index.html` | `fetchPhoneme` / `showPhonemeForCurrent` / `loadFlashIpa` / `annotateAsrPhonemes` / `bindPhoneme` | 在用 |
+| 星图内核 | `static/star.js` | `layout` / `rotate` / `project`（`zc = dist - z`）/ `hitTest` / `color` | 在用 |
+| 星图 UI | `static/index.html` | `starPoints` / `openStarMap` / `bindStarInteractions` / `starLoop` / `closeStarMap` | 在用 |
+
+口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。
+
+---
+
 ## 1. 运行链路
 
 ```
@@ -25,7 +42,7 @@
               └─ 等 /api/health 通 → 打开默认浏览器
                         │
                  static/index.html（单页，样式+主逻辑全内联）
-                        └─ 末尾按顺序加载  align.js → speech.js → vocab.js → gloss.js → review.js → report.js
+                        └─ 末尾按顺序加载  align.js → speech.js → vocab.js → gloss.js → review.js → report.js → star.js
                            状态 state（约 40 个字段）通过 /api/state 整包存进 SQLite kv_store
 ```
 

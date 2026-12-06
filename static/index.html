@@ -201,6 +201,8 @@
         </div>
         <div class="mt-2 grid grid-cols-2 gap-1.5">
           <button id="btnHeatmap" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">热力图 →</button>
+          <button id="btnStarMap" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">知识星图 →</button>
+          <button id="btnExamBank" class="px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100">真题库 →</button>
           <button id="btnShareCard" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">打卡卡片 →</button>
         </div>
       </div>
@@ -349,6 +351,7 @@
                 <button id="btnClearAB" class="px-2 py-1 rounded-md bg-white border border-slate-200 hover:bg-rose-50 text-slate-500">清除区间</button>
                 <button id="btnExportClip" class="px-2 py-1 rounded-md bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 font-medium" title="把当前这句切成 wav 下载">导出本句</button>
                 <button id="btnExportAllClips" class="px-2 py-1 rounded-md bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 font-medium" title="逐句切成 wav，句间留 0.3 秒">导出整篇</button>
+                <button id="btnPhoneme" class="px-2 py-1 rounded-md bg-white border border-violet-200 hover:bg-violet-50 text-violet-700 font-medium" title="显示本句的音标与发音要点">本句音标</button>
               </div>
             </div>
           </div>
@@ -664,6 +667,112 @@
           <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 真题库 Modal -->
+  <div id="examModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="library" class="w-4 h-4 text-indigo-600"></i>真题库
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">只提供题目框架，<strong>不内置任何真题</strong>。把你这套题的题干与答案导进来就能开做；答错当场看到原文和音频位置。</p>
+        </div>
+        <button id="btnCloseExam" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center gap-2">
+        <button id="btnExamImportToggle" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">导入题库</button>
+        <button id="btnExamFromPassage" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">用当前篇目生成一套</button>
+        <a id="btnExamTemplate" href="/api/exam/template" target="_blank" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">看模板</a>
+      </div>
+
+      <div id="examImportBox" class="hidden px-5 py-3 border-b border-slate-100 bg-slate-50/70 space-y-2">
+        <div class="flex items-center gap-2 text-[11px] text-slate-500">
+          <span>格式</span>
+          <select id="examFormat" class="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px]">
+            <option value="auto">自动识别</option>
+            <option value="json">JSON</option>
+            <option value="csv">CSV / TSV</option>
+          </select>
+          <span>JSON 字段：title / questions[no,type,stem,answer]；CSV 列：set,no,type,stem,options,answer,accept,pid,idx,explanation</span>
+        </div>
+        <textarea id="examText" rows="7" placeholder='把 JSON 或 CSV 粘在这里…' class="w-full px-3 py-2 rounded-lg border border-slate-200 text-[11px] font-mono leading-relaxed"></textarea>
+        <div class="flex items-center gap-2">
+          <button id="btnExamParse" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">解析并导入</button>
+          <label class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-white cursor-pointer">
+            选文件
+            <input id="examFile" type="file" accept=".json,.csv,.tsv,.txt" class="hidden" />
+          </label>
+          <span id="examParseMsg" class="text-[11px] text-slate-500"></span>
+        </div>
+        <div id="examParseErrors" class="hidden text-[11px] text-rose-600 space-y-0.5"></div>
+      </div>
+
+      <div id="examList" class="p-5 space-y-2.5 overflow-y-auto flex-1"></div>
+
+      <div class="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+        <span>数据存在你自己的本地库里，备份会一起带走</span>
+        <span id="examTotals">0 套 · 0 题</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 做题 Modal -->
+  <div id="examRunModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div id="examRunTitle" class="text-sm font-bold text-slate-900 truncate">真题练习</div>
+          <div id="examRunProgress" class="text-[11px] text-slate-500">第 1 / 1 题</div>
+        </div>
+        <button id="btnCloseExamRun" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-5 py-4 overflow-y-auto flex-1 space-y-3">
+        <div id="examQuestionBox"></div>
+        <div id="examFeedback"></div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="btnExamPlay" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">听这句</button>
+          <button id="btnExamPrev" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">上一题</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btnExamCheck" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">提交这题</button>
+          <button id="btnExamNext" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">下一题 →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 知识星图 Modal -->
+  <div id="starModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 flex flex-col">
+      <div class="px-5 py-3.5 flex items-center justify-between border-b border-slate-800">
+        <div>
+          <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="orbit" class="w-4 h-4 text-cyan-400"></i>知识星图</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">每颗星是一篇素材，越亮越熟。拖动旋转、滚轮缩放、点星直接进入。</p>
+        </div>
+        <button id="btnCloseStar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="relative">
+        <canvas id="starCanvas" class="w-full h-[420px] block cursor-grab"></canvas>
+        <div id="starHud" class="absolute left-4 top-3 text-[11px] text-slate-400 pointer-events-none"></div>
+        <div id="starTip" class="absolute right-4 top-3 text-[11px] text-cyan-300 pointer-events-none"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 音标 Modal（本句） -->
+  <div id="phonemeModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2"><i data-lucide="audio-lines" class="w-4 h-4 text-violet-600"></i>本句音素</h3>
+        <button id="btnClosePhoneme" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="phonemeBody" class="p-5 space-y-3 max-h-[70vh] overflow-y-auto"></div>
     </div>
   </div>
 
@@ -1268,6 +1377,8 @@
       activeStep: 1,
       stepByPassage: {},             // { pid: step } 每篇上次停在那一步
       wordReviews: {},               // { word: {stage,lastAt,nextAt} } 错词也走艾宾浩斯
+      examSets: [],                  // 真题库：只有题目框架，题目由用户导入
+      examAttempts: {},              // { examId: [{at,total,right,wrong:[no...]}] }
       compact: false,                // 紧凑侧栏
       sentenceIdx: 0,
       mastered: {},
@@ -1338,6 +1449,8 @@
         sentenceReviews: state.sentenceReviews || {},
         stepByPassage: state.stepByPassage || {},
         wordReviews: state.wordReviews || {},
+        examSets: state.examSets || [],
+        examAttempts: state.examAttempts || {},
         compact: !!state.compact,
         recRetention: state.recRetention || 'keep',
         mistakes: state.mistakes,
@@ -3281,6 +3394,738 @@
       });
     }
 
+    // =========================================================================
+    // 真题库：导入框架 → 逐题作答 → 当场批改 → 错题重做
+    // 说明：不内置任何真题，题目由用户导入（JSON / CSV）或从当前篇目生成。
+    // =========================================================================
+    let examRun = null;   // { examId, order:[qNo], pos, answers:{}, checked:{} }
+
+    function examSetById(id) {
+      return (state.examSets || []).find(x => x.id === id) || null;
+    }
+
+    function openExamBank() {
+      document.getElementById('examModal').classList.remove('hidden');
+      renderExamList();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderExamList() {
+      const box = document.getElementById('examList');
+      const totals = document.getElementById('examTotals');
+      if (!box) return;
+      const sets = state.examSets || [];
+      const qTotal = sets.reduce((a, s) => a + (s.questions || []).length, 0);
+      if (totals) totals.textContent = `${sets.length} 套 · ${qTotal} 题`;
+      if (!sets.length) {
+        box.innerHTML = `
+          <div class="text-center py-10 space-y-2">
+            <div class="text-xs text-slate-500">还没有题目。三种开始方式：</div>
+            <div class="text-[11px] text-slate-400">① 导入你手上的真题（JSON / CSV）；② 用当前篇目一键生成一套填空；③ 先看模板照着填</div>
+          </div>`;
+        return;
+      }
+      box.innerHTML = sets.map(set => {
+        const tries = (state.examAttempts || {})[set.id] || [];
+        const last = tries[tries.length - 1];
+        const acc = last ? Math.round((last.right / Math.max(1, last.total)) * 100) : null;
+        return `
+          <div class="rounded-xl border border-slate-200 p-3.5 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(set.title)}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${set.questions.length} 题 · ${escapeHtml(set.kind || 'listening')}${set.note ? ' · ' + escapeHtml(set.note) : ''}</div>
+              <div class="text-[11px] mt-1 ${acc === null ? 'text-slate-400' : acc >= 85 ? 'text-emerald-600' : acc >= 60 ? 'text-amber-600' : 'text-rose-600'}">
+                ${acc === null ? '还没做过' : `上次 ${last.right}/${last.total}（${acc}%）${last.wrong && last.wrong.length ? ' · 错 ' + last.wrong.length + ' 题' : ''}`}
+              </div>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              <button class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold exam-start" data-id="${set.id}">开始</button>
+              ${last && last.wrong && last.wrong.length ? `<button class="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-[11px] font-semibold exam-redo" data-id="${set.id}">错题 ${last.wrong.length}</button>` : ''}
+              <button class="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-400 text-[11px] exam-del" data-id="${set.id}">删除</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function upsertExamSet(set) {
+      const list = state.examSets || (state.examSets = []);
+      const i = list.findIndex(x => x.id === set.id);
+      if (i >= 0) list[i] = set; else list.unshift(set);
+      saveState();
+      renderExamList();
+    }
+
+    async function importExamText(text, fmt) {
+      const msg = document.getElementById('examParseMsg');
+      const errBox = document.getElementById('examParseErrors');
+      if (msg) msg.textContent = '解析中…';
+      if (errBox) { errBox.classList.add('hidden'); errBox.innerHTML = ''; }
+      try {
+        const res = await fetch('/api/exam/parse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, format: fmt || 'auto' })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (msg) msg.textContent = data.detail || '解析失败';
+          return { ok: false };
+        }
+        (data.sets || []).forEach(upsertExamSet);
+        if (msg) msg.textContent = data.ok ? `导入 ${data.sets.length} 套 / ${data.count} 题` : (data.detail || '没有题目');
+        if (data.errors && data.errors.length && errBox) {
+          errBox.innerHTML = data.errors.slice(0, 8).map(e => `<div>· ${escapeHtml(e)}</div>`).join('');
+          errBox.classList.remove('hidden');
+        }
+        return data;
+      } catch (err) {
+        if (msg) msg.textContent = '解析失败：' + (err && err.message ? err.message : '网络错误');
+        return { ok: false };
+      }
+    }
+
+    /** 没真题也能开做：把当前篇目每句挖一个实词，生成填空套题 */
+    function examFromPassage() {
+      const p = getActivePassage();
+      if (!p || !(p.sentences || []).length) { showToast('先打开一篇有句子的素材'); return; }
+      const STOP = new Set('the a an of to and or but in on at for with as is are was were be been it its this that these those i you he she we they my your his her our their not no so if then than very just also'.split(' '));
+      const questions = [];
+      p.sentences.forEach((sent, idx) => {
+        const words = String(sent.en || '').match(/[A-Za-z][A-Za-z'-]*/g) || [];
+        const candidates = words.filter(w => !STOP.has(w.toLowerCase()) && w.length >= 4);
+        if (!candidates.length) return;
+        const target = candidates.sort((a, b) => b.length - a.length)[0];
+        const stem = String(sent.en).replace(new RegExp('\\b' + target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'), '______');
+        questions.push({
+          no: questions.length + 1,
+          type: 'fill',
+          stem,
+          answer: [target],
+          accept: [],
+          explanation: sent.cn || '',
+          pid: p.id,
+          idx
+        });
+      });
+      if (!questions.length) { showToast('这篇没有合适的填空词'); return; }
+      upsertExamSet({
+        id: 'exam_auto_' + Date.now().toString(36),
+        title: `${p.title}（自动填空 ${questions.length} 题）`,
+        kind: 'listening',
+        note: '由当前篇目生成',
+        questions
+      });
+      showToast(`已生成 ${questions.length} 题，点「开始」就能做`);
+    }
+
+    function normalizeExamAnswer(text) {
+      return String(text || '')
+        .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .toLowerCase()
+        .replace(/[.,;:!?\"“”'’`()\[\]{}]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function checkExamAnswer(q, raw) {
+      const given = normalizeExamAnswer(raw);
+      if (!given) return false;
+      const pool = [...(q.answer || []), ...(q.accept || [])].map(normalizeExamAnswer);
+      if (q.type === 'choice') {
+        const letters = 'abcdefgh';
+        return (q.answer || []).some(a => {
+          const na = normalizeExamAnswer(a);
+          if (na === given) return true;
+          const idx = (q.options || []).findIndex(o => normalizeExamAnswer(o) === na || normalizeExamAnswer(o).replace(/^[a-h][.)]?\s*/, '') === na);
+          return idx >= 0 && given === letters[idx];
+        });
+      }
+      if (pool.includes(given)) return true;
+      // 允许多个答案并列写（"city centre / centre"），任一命中即可
+      const parts = given.split(/\s*\/\s*|\s+or\s+/).filter(Boolean);
+      return parts.some(p => pool.includes(p));
+    }
+
+    function startExam(id, onlyWrong) {
+      const set = examSetById(id);
+      if (!set || !set.questions.length) { showToast('这套没有题目'); return; }
+      let order = set.questions.map(q => q.no);
+      if (onlyWrong) {
+        const tries = (state.examAttempts || {})[id] || [];
+        const last = tries[tries.length - 1];
+        const wrong = (last && last.wrong) || [];
+        order = order.filter(no => wrong.includes(no));
+        if (!order.length) { showToast('上次没有错题'); return; }
+      }
+      examRun = { examId: id, order, pos: 0, answers: {}, checked: {}, wrong: [], onlyWrong: !!onlyWrong };
+      document.getElementById('examModal').classList.add('hidden');
+      document.getElementById('examRunModal').classList.remove('hidden');
+      renderExamQuestion();
+    }
+
+    function currentExamQuestion() {
+      if (!examRun) return null;
+      const set = examSetById(examRun.examId);
+      if (!set) return null;
+      const no = examRun.order[examRun.pos];
+      return (set.questions || []).find(q => q.no === no) || null;
+    }
+
+    function renderExamQuestion() {
+      const set = examSetById(examRun.examId);
+      const q = currentExamQuestion();
+      const box = document.getElementById('examQuestionBox');
+      const fb = document.getElementById('examFeedback');
+      if (!set || !q || !box) return;
+      document.getElementById('examRunTitle').textContent = set.title + (examRun.onlyWrong ? '（只做错题）' : '');
+      document.getElementById('examRunProgress').textContent = `第 ${examRun.pos + 1} / ${examRun.order.length} 题 · 题号 ${q.no}`;
+      const wasChecked = Object.prototype.hasOwnProperty.call(examRun.checked, q.no);
+      const checked = wasChecked;
+      const ans = examRun.answers[q.no] || '';
+
+      const stemHtml = escapeHtml(q.stem).replace(/_{2,}|（\s*）|\(\s*\)/g, '<span class="inline-block min-w-[90px] border-b-2 border-dashed border-indigo-400 align-middle"></span>');
+      const optionsHtml = q.type === 'choice'
+        ? `<div class="space-y-1.5">${(q.options || []).map((opt, i) => `
+            <label class="flex items-start gap-2 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+              <input type="radio" name="examOption" value="${'abcdefgh'[i]}" ${ans === 'abcdefgh'[i] ? 'checked' : ''} ${checked ? 'disabled' : ''} class="mt-0.5" />
+              <span>${escapeHtml(opt)}</span>
+            </label>`).join('')}</div>`
+        : `<input id="examFillInput" value="${escapeHtml(ans)}" ${checked ? 'disabled' : ''} placeholder="写下你听到的词" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-200 outline-none" />`;
+
+      box.innerHTML = `
+        <div class="text-[11px] text-indigo-600 font-bold">Q${q.no}</div>
+        <div class="text-sm text-slate-900 leading-relaxed">${stemHtml}</div>
+        ${optionsHtml}
+        ${q.pid ? `<div class="text-[10px] text-slate-400">已绑定原句 · 点「听这句」定位</div>` : `<div class="text-[10px] text-slate-400">没绑原句：导入时填 pid / idx 就能一键听</div>`}`;
+
+      fb.innerHTML = '';
+      fb.className = '';
+      const checkBtn = document.getElementById('btnExamCheck');
+      const nextBtn = document.getElementById('btnExamNext');
+      if (checkBtn) checkBtn.classList.toggle('hidden', wasChecked);
+      if (nextBtn) nextBtn.textContent = examRun.pos + 1 >= examRun.order.length ? '看结果 →' : '下一题 →';
+      if (wasChecked) renderExamFeedback(q, examRun.checked[q.no]);
+    }
+
+    function renderExamFeedback(q, ok) {
+      const fb = document.getElementById('examFeedback');
+      if (!fb) return;
+      let sentence = null;
+      if (q.pid) {
+        const p = getAllPassages().find(x => x.id === q.pid);
+        if (p && p.sentences && p.sentences[q.idx]) sentence = { p, s: p.sentences[q.idx] };
+      }
+      fb.className = 'rounded-xl border p-3.5 space-y-1.5 ' + (ok ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50');
+      fb.innerHTML = `
+        <div class="text-xs font-bold ${ok ? 'text-emerald-700' : 'text-rose-700'}">${ok ? '对了' : '不对，看这里'}</div>
+        <div class="text-[11px] text-slate-600">正确答案：<strong>${escapeHtml((q.answer || []).join(' / '))}</strong>${(q.accept || []).length ? `（也算：${escapeHtml(q.accept.join(' / '))}）` : ''}</div>
+        ${sentence ? `<div class="text-[11px] text-slate-700 leading-relaxed">原句：${escapeHtml(sentence.s.en)}${sentence.s.cn ? `<br/><span class="text-slate-500">${escapeHtml(sentence.s.cn)}</span>` : ''}</div>` : ''}
+        ${q.explanation ? `<div class="text-[11px] text-slate-600">${escapeHtml(q.explanation)}</div>` : ''}
+        ${sentence ? `<button id="btnExamAddHard" class="text-[11px] font-semibold text-violet-700">把这句加入难句本 →</button>` : ''}`;
+      const add = document.getElementById('btnExamAddHard');
+      if (add && sentence) add.addEventListener('click', () => {
+        const key = tsKey(sentence.p.id, q.idx);
+        if (!state.hardSentences.some(h => h.key === key)) {
+          state.hardSentences.unshift({ key, pid: sentence.p.id, idx: q.idx, title: sentence.p.title, en: sentence.s.en, cn: sentence.s.cn || '' });
+          saveState();
+          showToast('已加入难句本');
+        } else {
+          showToast('这句已经在难句本里');
+        }
+      });
+    }
+
+    function submitExamAnswer(silent) {
+      const q = currentExamQuestion();
+      if (!q || !examRun) return false;
+      if (Object.prototype.hasOwnProperty.call(examRun.checked, q.no)) {
+        if (!silent) showToast('这题已经批改过了');
+        return false;
+      }
+      let raw = '';
+      if (q.type === 'choice') {
+        const el = document.querySelector('#examQuestionBox input[name="examOption"]:checked');
+        raw = el ? el.value : '';
+      } else {
+        const el = document.getElementById('examFillInput');
+        raw = el ? el.value : '';
+      }
+      if (!raw.trim()) { showToast('先写一个答案'); return false; }
+      const ok = checkExamAnswer(q, raw);
+      examRun.answers[q.no] = raw;
+      examRun.checked[q.no] = ok;
+      if (!ok) examRun.wrong.push(q.no);
+
+      // 答错就顺手记账：错词进错词本，句子连错进难句本
+      if (!ok && q.pid) {
+        const p = getAllPassages().find(x => x.id === q.pid);
+        if (p && p.sentences && p.sentences[q.idx]) {
+          const words = String(q.answer[0] || '').split(/\s+/).filter(w => w.length > 2);
+          if (words.length) recordMistakes(p, q.idx, words.map(w => ({ type: 'miss', ref: w })));
+        }
+      }
+      renderExamQuestion();
+      const btn = document.getElementById('btnExamCheck');
+      if (btn) btn.classList.add('hidden');
+      return ok;
+    }
+
+    function nextExamQuestion() {
+      if (!examRun) return;
+      const q = currentExamQuestion();
+      if (q && !Object.prototype.hasOwnProperty.call(examRun.checked, q.no)) { showToast('先提交这题'); return; }
+      if (examRun.pos + 1 >= examRun.order.length) { finishExam(); return; }
+      examRun.pos += 1;
+      renderExamQuestion();
+    }
+
+    function finishExam() {
+      if (!examRun) return;
+      const set = examSetById(examRun.examId);
+      const total = examRun.order.length;
+      const right = total - examRun.wrong.length;
+      const attempt = { at: Date.now(), total, right, wrong: [...examRun.wrong] };
+      if (!state.examAttempts) state.examAttempts = {};
+      const list = state.examAttempts[examRun.examId] || (state.examAttempts[examRun.examId] = []);
+      list.push(attempt);
+      if (list.length > 30) list.splice(0, list.length - 30);
+      saveState();
+
+      const box = document.getElementById('examQuestionBox');
+      const fb = document.getElementById('examFeedback');
+      const pct = Math.round((right / Math.max(1, total)) * 100);
+      if (box) box.innerHTML = `
+        <div class="text-center py-6 space-y-1">
+          <div class="text-3xl font-black ${pct >= 85 ? 'text-emerald-600' : pct >= 60 ? 'text-amber-600' : 'text-rose-600'}">${right} / ${total}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(set ? set.title : '')} · 正确率 ${pct}%</div>
+          ${examRun.wrong.length ? `<div class="text-[11px] text-slate-500">错题：${examRun.wrong.join('、')}</div>` : '<div class="text-[11px] text-emerald-600">全对</div>'}
+        </div>`;
+      if (fb) {
+        fb.className = '';
+        fb.innerHTML = `<div class="flex items-center justify-center gap-2">
+          ${examRun.wrong.length ? `<button id="btnExamRedoWrong" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold">只做错题</button>` : ''}
+          <button id="btnExamBackList" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600">回到题库</button>
+        </div>`;
+        const redo = document.getElementById('btnExamRedoWrong');
+        if (redo) redo.addEventListener('click', () => {
+          const id = examRun.examId;
+          examRun = null;
+          startExam(id, true);
+        });
+        const back = document.getElementById('btnExamBackList');
+        if (back) back.addEventListener('click', () => {
+          examRun = null;
+          document.getElementById('examRunModal').classList.add('hidden');
+          openExamBank();
+        });
+      }
+      const checkBtn = document.getElementById('btnExamCheck');
+      const nextBtn = document.getElementById('btnExamNext');
+      if (checkBtn) checkBtn.classList.add('hidden');
+      if (nextBtn) nextBtn.classList.add('hidden');
+    }
+
+    function playExamSentence() {
+      const q = currentExamQuestion();
+      if (!q) return;
+      if (!q.pid) { showToast('这题没绑原句：导入时带上 pid / idx 就能听'); return; }
+      const p = getAllPassages().find(x => x.id === q.pid);
+      if (!p) { showToast('找不到对应篇目（可能已删除）'); return; }
+      const jump = () => { state.sentenceIdx = q.idx || 0; renderAll(); playSentenceAt(q.idx || 0); };
+      if (state.activeId !== p.id) { state.activeId = p.id; saveState(); }
+      jump();
+    }
+
+    function bindExam() {
+      const open = document.getElementById('btnExamBank');
+      if (open) open.addEventListener('click', openExamBank);
+      const close = document.getElementById('btnCloseExam');
+      if (close) close.addEventListener('click', () => document.getElementById('examModal').classList.add('hidden'));
+      const closeRun = document.getElementById('btnCloseExamRun');
+      if (closeRun) closeRun.addEventListener('click', () => {
+        document.getElementById('examRunModal').classList.add('hidden');
+        examRun = null;
+      });
+      const toggle = document.getElementById('btnExamImportToggle');
+      if (toggle) toggle.addEventListener('click', () => document.getElementById('examImportBox').classList.toggle('hidden'));
+      const parse = document.getElementById('btnExamParse');
+      if (parse) parse.addEventListener('click', () => {
+        const text = document.getElementById('examText').value;
+        if (!text.trim()) { showToast('先粘内容或选个文件'); return; }
+        importExamText(text, document.getElementById('examFormat').value);
+      });
+      const file = document.getElementById('examFile');
+      if (file) file.addEventListener('change', async () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        const text = await f.text();
+        document.getElementById('examText').value = text.slice(0, 2000000);
+        importExamText(text, document.getElementById('examFormat').value);
+        file.value = '';
+      });
+      const fromPassage = document.getElementById('btnExamFromPassage');
+      if (fromPassage) fromPassage.addEventListener('click', examFromPassage);
+      const list = document.getElementById('examList');
+      if (list) list.addEventListener('click', e => {
+        const start = e.target.closest('.exam-start');
+        const redo = e.target.closest('.exam-redo');
+        const del = e.target.closest('.exam-del');
+        if (start) startExam(start.dataset.id, false);
+        if (redo) startExam(redo.dataset.id, true);
+        if (del) {
+          const id = del.dataset.id;
+          state.examSets = (state.examSets || []).filter(x => x.id !== id);
+          if (state.examAttempts) delete state.examAttempts[id];
+          saveState();
+          renderExamList();
+        }
+      });
+      const check = document.getElementById('btnExamCheck');
+      if (check) check.addEventListener('click', () => submitExamAnswer(false));
+      const next = document.getElementById('btnExamNext');
+      if (next) next.addEventListener('click', nextExamQuestion);
+      const prev = document.getElementById('btnExamPrev');
+      if (prev) prev.addEventListener('click', () => {
+        if (!examRun) return;
+        if (examRun.pos === 0) { showToast('已经是第一题'); return; }
+        examRun.pos -= 1;
+        renderExamQuestion();
+      });
+      const playBtn = document.getElementById('btnExamPlay');
+      if (playBtn) playBtn.addEventListener('click', playExamSentence);
+    }
+
+    // =========================================================================
+    // 知识星图（装饰性，但点星能直接进篇目）
+    // =========================================================================
+    let starState = null;
+
+    function starPoints() {
+      const passages = getAllPassages().filter(p => !p.archived);
+      return passages.map(p => {
+        const total = (p.sentences || []).length || 1;
+        const done = (p.sentences || []).filter((_, i) => state.mastered[tsKey(p.id, i)]).length;
+        return { p, ratio: done / total, done, total };
+      });
+    }
+
+    function openStarMap() {
+      const items = starPoints();
+      document.getElementById('starModal').classList.remove('hidden');
+      const canvas = document.getElementById('starCanvas');
+      if (!canvas || !window.StarCore) return;
+      if (!canvas.getContext || !canvas.getContext('2d')) {
+        showToast('这个环境没有 canvas，星图画不出来');
+        document.getElementById('starModal').classList.add('hidden');
+        return;
+      }
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(320, rect.width * dpr);
+      canvas.height = Math.max(240, rect.height * dpr);
+
+      starState = {
+        items,
+        pts: StarCore.layout(items.length, 1),
+        yaw: 0.4,
+        pitch: -0.25,
+        zoom: 1,
+        drag: null,
+        hover: -1,
+        screen: [],
+        canvas,
+        ctx: canvas.getContext('2d'),
+        dpr,
+        raf: null,
+        last: performance.now(),
+        spin: true
+      };
+      const hud = document.getElementById('starHud');
+      if (hud) {
+        const mastered = items.reduce((a, x) => a + x.done, 0);
+        const totalS = items.reduce((a, x) => a + x.total, 0);
+        hud.textContent = items.length
+          ? `${items.length} 篇 · 已背熟 ${mastered} / ${totalS} 句`
+          : '还没有素材 · 导入一篇，这里就长出星星';
+      }
+      bindStarInteractions(canvas);
+      if (!starState.raf) starLoop();
+    }
+
+    function bindStarInteractions(canvas) {
+      if (canvas.dataset.bound) return;
+      canvas.dataset.bound = '1';
+      canvas.addEventListener('pointerdown', e => {
+        if (!starState) return;
+        starState.drag = { x: e.clientX, y: e.clientY, yaw: starState.yaw, pitch: starState.pitch };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.classList.add('cursor-grabbing');
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (!starState) return;
+        if (starState.drag) {
+          const dx = e.clientX - starState.drag.x;
+          const dy = e.clientY - starState.drag.y;
+          starState.yaw = starState.drag.yaw + dx * 0.008;
+          starState.pitch = Math.max(-1.3, Math.min(1.3, starState.drag.pitch + dy * 0.006));
+          starState.spin = false;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const mx = (e.clientX - rect.left) * starState.dpr;
+        const my = (e.clientY - rect.top) * starState.dpr;
+        starState.hover = StarCore.hitTest(starState.screen, mx, my, 22 * starState.dpr);
+        const tip = document.getElementById('starTip');
+        if (tip) {
+          const h = starState.hover >= 0 ? starState.items[starState.hover] : null;
+          tip.textContent = h ? `${h.p.title} · ${h.done}/${h.total} 句` : '';
+        }
+      });
+      canvas.addEventListener('pointerup', e => {
+        if (!starState) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = (e.clientX - rect.left) * starState.dpr;
+        const my = (e.clientY - rect.top) * starState.dpr;
+        const idx = StarCore.hitTest(starState.screen, mx, my, 22 * starState.dpr);
+        starState.drag = null;
+        canvas.classList.remove('cursor-grabbing');
+        if (idx >= 0) {
+          const item = starState.items[idx];
+          document.getElementById('starModal').classList.add('hidden');
+          state.activeId = item.p.id;
+          state.sentenceIdx = 0;
+          saveState();
+          renderAll();
+          showToast(`进入《${item.p.title}》`);
+        }
+      });
+      canvas.addEventListener('wheel', e => {
+        if (!starState) return;
+        e.preventDefault();
+        starState.zoom = Math.max(0.6, Math.min(2.4, starState.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+      }, { passive: false });
+    }
+
+    function starLoop() {
+      if (!starState) return;
+      const { ctx, canvas, dpr } = starState;
+      const w = canvas.width, h = canvas.height;
+      const now = performance.now();
+      const dt = Math.min(64, now - starState.last);
+      starState.last = now;
+      if (starState.spin && !starState.drag) starState.yaw += dt * 0.00012;
+
+      ctx.clearRect(0, 0, w, h);
+      const bg = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.7);
+      bg.addColorStop(0, 'rgba(15,23,42,0.2)');
+      bg.addColorStop(1, 'rgba(2,6,23,0.9)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // 背景星尘：纯装饰，让空盘也不至于是一块死黑
+      if (!starState.dust) starState.dust = StarCore.layout(110, 1.35);
+      const dustR = Math.min(w, h) * 0.62;
+      starState.dust.forEach((raw, i) => {
+        const p = StarCore.rotate(raw, starState.yaw * 0.45 + i * 0.0007, starState.pitch * 0.6);
+        const proj = StarCore.project({ x: p.x * dustR / dpr, y: p.y * dustR / dpr, z: p.z }, w / dpr, h / dpr, {
+          fov: Math.min(w, h) / dpr * 1.4,
+          zoom: starState.zoom,
+          dist: 3.0
+        });
+        ctx.globalAlpha = 0.12 + proj.depth * 0.38;
+        ctx.fillStyle = '#cbd5f5';
+        ctx.beginPath();
+        ctx.arc(proj.x * dpr, proj.y * dpr, (0.8 + proj.depth * 1.5) * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      if (!starState.items.length) {
+        ctx.fillStyle = 'rgba(226,232,240,.55)';
+        ctx.font = `${15 * dpr}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('导入一篇素材，这里就会长出属于你的星图', w / 2, h / 2 + 6 * dpr);
+        ctx.textAlign = 'left';
+        starState.screen = [];
+        starState.raf = requestAnimationFrame(starLoop);
+        return;
+      }
+
+      const screen = [];
+      const R = Math.min(w, h) * 0.34;
+      starState.pts.forEach((raw, i) => {
+        const p = StarCore.rotate(raw, starState.yaw, starState.pitch);
+        const proj = StarCore.project({ x: p.x * R / dpr, y: p.y * R / dpr, z: p.z }, w / dpr, h / dpr, {
+          fov: Math.min(w, h) / dpr * 1.4,
+          zoom: starState.zoom,
+          dist: 3.0
+        });
+        screen.push({ x: proj.x * dpr, y: proj.y * dpr, depth: proj.depth, z: p.z });
+      });
+      starState.screen = screen;
+
+      // 中心连线（先画线，后画星）
+      screen.forEach(pt => {
+        ctx.strokeStyle = `rgba(56,189,248,${0.04 + pt.depth * 0.10})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(w / 2, h / 2);
+        ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+      });
+
+      screen
+        .map((pt, i) => ({ pt, i }))
+        .sort((a, b) => a.pt.depth - b.pt.depth)
+        .forEach(({ pt, i }) => {
+          const item = starState.items[i];
+          const base = (3.2 + item.ratio * 3.4) * (0.65 + pt.depth * 0.7) * dpr;
+          const color = StarCore.color(item.ratio);
+          const glow = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, base * 3.4);
+          glow.addColorStop(0, color.replace('rgb', 'rgba').replace(')', `,${0.42 + pt.depth * 0.3})`));
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, base * 3.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = color;
+          ctx.globalAlpha = 0.55 + pt.depth * 0.45;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, base, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          if (starState.hover === i) {
+            ctx.strokeStyle = 'rgba(226,232,240,.9)';
+            ctx.lineWidth = 1.5 * dpr;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, base + 6 * dpr, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        });
+
+      starState.raf = requestAnimationFrame(starLoop);
+    }
+
+    function closeStarMap() {
+      document.getElementById('starModal').classList.add('hidden');
+      if (starState && starState.raf) cancelAnimationFrame(starState.raf);
+      if (starState) starState.raf = null;
+      starState = null;
+    }
+
+    // =========================================================================
+    // 音素层：本句音标 / 闪卡背面音标 / 录音对照的发音提示
+    // =========================================================================
+    const ipaCache = {};
+
+    function speakText(text) {
+      // 浏览器自带 TTS，用来单念一个词；没有就安静跳过（不影响其他功能）
+      try {
+        if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return false;
+        const u = new SpeechSynthesisUtterance(String(text || ''));
+        u.lang = 'en-US';
+        u.rate = 0.9;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function fetchPhoneme(text, focus) {
+      const key = text + '|' + (focus || []).join(',');
+      if (ipaCache[key]) return ipaCache[key];
+      try {
+        const res = await fetch('/api/phoneme/sentence', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, focus: focus || [] })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return null;
+        ipaCache[key] = data;
+        return data;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function showPhonemeForCurrent() {
+      const p = getActivePassage();
+      const s = p && p.sentences[state.sentenceIdx];
+      if (!s) { showToast('先选一句话'); return; }
+      const modal = document.getElementById('phonemeModal');
+      const body = document.getElementById('phonemeBody');
+      body.innerHTML = '<div class="text-xs text-slate-400">正在查音标…</div>';
+      modal.classList.remove('hidden');
+      const data = await fetchPhoneme(s.en);
+      if (!data) { body.innerHTML = '<div class="text-xs text-rose-600">查不到（后端没连上？）</div>'; return; }
+      body.innerHTML = `
+        <div class="text-sm text-slate-900 leading-relaxed">${escapeHtml(s.en)}</div>
+        ${s.cn ? `<div class="text-xs text-slate-500">${escapeHtml(s.cn)}</div>` : ''}
+        <div class="space-y-1.5">
+          ${(data.words || []).map(w => `
+            <div class="flex items-start justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900">${escapeHtml(w.word)}</div>
+                <div class="text-[11px] text-violet-700 font-mono">${escapeHtml(w.ipa || '')}</div>
+                ${(w.hints || []).length ? `<div class="text-[10px] text-slate-500 mt-0.5">${escapeHtml(w.hints[0])}</div>` : ''}
+              </div>
+              <button class="shrink-0 px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 ipa-play" data-word="${escapeHtml(w.word)}">听</button>
+            </div>`).join('')}
+        </div>
+        ${(data.tips || []).length ? `<div class="rounded-lg bg-violet-50 border border-violet-200 p-3 text-[11px] text-violet-900 space-y-1">
+          <div class="font-bold">这句最容易错的地方</div>
+          ${data.tips.map(t => `<div>· ${escapeHtml(t)}</div>`).join('')}
+        </div>` : ''}
+        <div class="text-[10px] text-slate-400">${escapeHtml(data.note || '')} · 来源：${data.source === 'cmudict' ? '音标词典' : '拼读规则估算'}</div>`;
+      body.querySelectorAll('.ipa-play').forEach(btn => {
+        btn.addEventListener('click', () => speakText(btn.dataset.word));
+      });
+    }
+
+    async function loadFlashIpa(word) {
+      const box = document.getElementById('flashIpa');
+      if (!box) return;
+      box.textContent = '';
+      try {
+        const res = await fetch('/api/phoneme?word=' + encodeURIComponent(word));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ipa) return;
+        box.innerHTML = `<span class="font-mono">${escapeHtml(data.ipa)}</span>${(data.hints || []).length ? ` · <span class="text-slate-500">${escapeHtml(data.hints[0])}</span>` : ''}`;
+      } catch (e) { /* 离线就不显示，不影响翻卡 */ }
+    }
+
+    async function annotateAsrPhonemes(missed) {
+      const box = document.getElementById('asrCompareBox');
+      const p = getActivePassage();
+      const s = p && p.sentences[state.sentenceIdx];
+      if (!box || !s || !missed.length) return;
+      const data = await fetchPhoneme(s.en, missed);
+      if (!data || !(data.words || []).length) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'pt-1 border-t border-white/70 space-y-1';
+      wrap.innerHTML = `
+        <div class="text-[11px] font-semibold text-slate-700">这些词的音素（目标读音）</div>
+        <div class="flex flex-wrap gap-1.5 text-[11px]">
+          ${data.words.map(w => `<span class="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-800"><span class="font-semibold">${escapeHtml(w.word)}</span> <span class="font-mono text-[10px]">${escapeHtml(w.ipa || '')}</span></span>`).join('')}
+        </div>
+        ${(data.tips || []).length ? `<div class="text-[10px] text-slate-500">${data.tips.slice(0, 3).map(t => escapeHtml(t)).join('；')}</div>` : ''}
+        <div class="text-[10px] text-slate-400">音素是这个词“该怎么念”，不是对你录音的音素识别；配合上面的漏读/读错定位看。</div>`;
+      box.appendChild(wrap);
+    }
+
+    function bindPhoneme() {
+      const btn = document.getElementById('btnPhoneme');
+      if (btn) btn.addEventListener('click', showPhonemeForCurrent);
+      const close = document.getElementById('btnClosePhoneme');
+      if (close) close.addEventListener('click', () => document.getElementById('phonemeModal').classList.add('hidden'));
+      const starBtn = document.getElementById('btnStarMap');
+      if (starBtn) starBtn.addEventListener('click', openStarMap);
+      const starClose = document.getElementById('btnCloseStar');
+      if (starClose) starClose.addEventListener('click', closeStarMap);
+    }
+
     // ---------- 艾宾浩斯联动：篇目 / 句子 / 错词 三个对象共用一条曲线 ----------
     const EBB_DAYS = [1, 2, 4, 7, 15];
     const EBDAY = 86400000;
@@ -3787,10 +4632,12 @@
           <div class="py-4 space-y-2.5">
             <div class="text-xl font-bold text-slate-900">${escapeHtml(card.word)}</div>
             <div class="text-sm text-slate-700 leading-relaxed">${ctx ? highlightWord(ctx.sentence.en, card.word) : '（这一篇里没找到原句）'}</div>
+            <div id="flashIpa" class="text-[11px] text-violet-700"></div>
             ${ctx && ctx.sentence.cn ? `<div class="text-xs text-slate-500">${escapeHtml(ctx.sentence.cn)}</div>` : ''}
             ${ctx ? `<button id="btnFlashJump" class="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-semibold" data-pid="${ctx.pid}" data-idx="${ctx.idx}">跳到这句听 → ${escapeHtml(ctx.title || '')}</button>` : ''}
           </div>`;
       }
+      if (flashFlipped) loadFlashIpa(card.word);
       const jump = document.getElementById('btnFlashJump');
       if (jump) jump.addEventListener('click', () => {
         state.activeId = jump.dataset.pid;
@@ -4410,6 +5257,7 @@
         })()}
         <div class="text-[10px] text-slate-400 pt-1 border-t border-white/70">转写：${escapeHtml(asrText)}</div>`;
       box.classList.remove('hidden');
+      annotateAsrPhonemes(uniq(missed));
     }
 
     async function compareRecordingAsr() {
@@ -7020,6 +7868,8 @@
     bindBookmarks();
     bindFlashcards();
     bindCoach();
+    bindExam();
+    bindPhoneme();
     bindLearning();
     bindCachePanel();
     renderSavedLinks();
@@ -7049,6 +7899,7 @@
   <script src="/static/filler.js"></script>
   <script src="/static/lexical.js"></script>
   <script src="/static/waveform.js"></script>
+  <script src="/static/star.js"></script>
   <script src="/static/dataset.js"></script>
 </body>
 </html>
