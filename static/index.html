@@ -686,6 +686,15 @@
       </div>
 
       <div class="p-5 space-y-4 overflow-y-auto">
+        <div id="reviewBackfillBox" class="hidden rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-indigo-800">有 <span id="reviewBackfillCount">0</span> 句历史低分句还没进计划</div>
+              <div class="text-[11px] text-indigo-700/80 mt-0.5">来自你以前录过的复述分数，以及连错两次的难句。补排后直接算第 1 轮、现在就能复习；已归档的篇目不扫。</div>
+            </div>
+            <button id="btnBackfillReview" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">一键补排</button>
+          </div>
+        </div>
         <div id="reviewListContainer" class="space-y-2.5"></div>
 
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -1308,6 +1317,7 @@
 
     function renderReviewModal() {
       const container = document.getElementById('reviewListContainer');
+      renderBackfillBox();
       const now = Date.now();
       const all = getAllPassages();
       const passageEntries = Object.entries(state.reviews);
@@ -2239,6 +2249,54 @@
       const list = collectSavedRecordings();
       const willDelete = SpeechCore.pickExpired(list, { policy, now: Date.now(), keepLast: 50 }).length;
       hint.textContent = `已保存 ${n} 段，其中 ${willDelete} 段会被清掉`;
+    }
+
+    // ---------- 历史低分句补排 ----------
+    function collectBackfillCandidates() {
+      if (!window.ReviewCore || !ReviewCore.pickCandidates) return [];
+      const existing = state.sentenceReviews || {};
+      const items = [];
+      getAllPassages().forEach(p => {
+        if (isArchived(p.id)) return;          // 归档=练透收起，不再往回翻
+        (p.sentences || []).forEach((s, idx) => {
+          const key = tsKey(p.id, idx);
+          const sp = (state.speech || {})[key];
+          const hard = Number((state.mistakeSentences || {})[key] || 0) >= 2;
+          if (!sp || sp.score === null || sp.score === undefined) {
+            if (hard) items.push({ key, score: null, hard: true, source: 'dictation' });
+            return;
+          }
+          items.push({ key, score: sp.score, source: 'speech' });
+        });
+      });
+      return ReviewCore.pickCandidates(items, existing, 70);
+    }
+
+    function renderBackfillBox() {
+      const box = document.getElementById('reviewBackfillBox');
+      if (!box) return;
+      const n = collectBackfillCandidates().length;
+      const cnt = document.getElementById('reviewBackfillCount');
+      if (cnt) cnt.textContent = n;
+      box.classList.toggle('hidden', n === 0);
+    }
+
+    function backfillSentenceReviews() {
+      const list = collectBackfillCandidates();
+      if (!list.length) { showToast('没有需要补排的历史低分句'); return 0; }
+      if (!state.sentenceReviews) state.sentenceReviews = {};
+      const now = Date.now();
+      list.forEach(c => {
+        const rec = ReviewCore.create(now, { score: c.score, source: c.source });
+        rec.nextAt = now;          // 历史欠账：补上就到期，不用再等一天
+        rec.backfilled = true;
+        state.sentenceReviews[c.key] = rec;
+      });
+      saveState();
+      renderReviewBadge();
+      renderReviewModal();
+      showToast(`已补排 ${list.length} 句，现在就能在下面复习`);
+      return list.length;
     }
 
     // ---------- 句子级艾宾浩斯联动 ----------
@@ -4421,6 +4479,7 @@
         document.getElementById('reviewModal').classList.remove('hidden');
       });
       document.getElementById('btnCloseReview').addEventListener('click', () => document.getElementById('reviewModal').classList.add('hidden'));
+      document.getElementById('btnBackfillReview').addEventListener('click', () => backfillSentenceReviews());
       document.getElementById('reviewListContainer').addEventListener('click', e => {
         const goBtn = e.target.closest('.btn-goto-review');
         if (goBtn) {

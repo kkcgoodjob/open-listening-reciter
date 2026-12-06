@@ -407,3 +407,57 @@ test('Whisper 安装进度可视化：进度条宽度跟着后端进度走', asy
     page.close();
   }
 });
+
+// ---------------- 艾宾浩斯：历史低分句补排 ----------------
+
+test('历史低分句补排：扫到 2 句，点一键补排后立刻到期可复习', async () => {
+  const page = await mountPage({
+    state: makeState({
+      speech: {
+        'p-test::0': { score: 45, at: Date.now() - 5 * 86400000 },
+        'p-test::1': { score: 88, at: Date.now() - 5 * 86400000 }
+      },
+      mistakeSentences: { 'p-test::2': 3 }
+    })
+  });
+  try {
+    page.click('#btnOpenReview');
+    await page.settle();
+
+    assert.equal(page.isHidden('#reviewBackfillBox'), false, '有欠账要显示提示');
+    assert.equal(page.text('#reviewBackfillCount'), '2', '低分句 + 连错难句，共 2 条');
+
+    page.click('#btnBackfillReview');
+    await page.settle();
+
+    const keys = Object.keys(page.state.sentenceReviews).sort();
+    assert.deepEqual(keys, ['p-test::0', 'p-test::2']);
+    assert.equal(page.state.sentenceReviews['p-test::0'].source, 'speech');
+    assert.equal(page.state.sentenceReviews['p-test::2'].source, 'dictation');
+    assert.ok(page.state.sentenceReviews['p-test::0'].nextAt <= Date.now(), '补排后应立刻到期');
+    assert.equal(page.isHidden('#reviewBackfillBox'), true, '补完提示要收起');
+    assert.equal(page.text('#dueReviewBadge'), '2');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('补排不碰已归档的篇目，也不重复排已在计划里的句子', async () => {
+  const page = await mountPage({
+    state: makeState({
+      archived: { 'p-test': { at: Date.now(), sentences: 3, recorded: 3, avgScore: 60, mastered: 0 } },
+      speech: { 'p-test::0': { score: 30, at: Date.now() } },
+      activeId: null
+    })
+  });
+  try {
+    page.click('#btnOpenReview');
+    await page.settle();
+    assert.equal(page.isHidden('#reviewBackfillBox'), true, '归档篇目不参与补排');
+    assert.deepEqual(Object.keys(page.state.sentenceReviews), []);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

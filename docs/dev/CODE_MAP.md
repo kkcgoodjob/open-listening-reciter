@@ -193,10 +193,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 | 步骤 | 面板 | 渲染函数 | 主要功能 | DOM 关键 id |
 | --- | --- | --- | --- | --- |
-| 第 1 步 盲听听写 | `panelStep1`(369) | `renderStep1`(2438) / `sentenceCardHtml`(2450) | 逐句听写 + 批改 + 错词沉淀 + 漏虚词提示 | `btnCheckDictation`、`btnRevealSentence`、`weakHintBox` |
-| 第 2 步 逐句精读 | `panelStep2`(402) | `renderStep2`(2617) / `buildParagraphs`(2561) / `paragraphBlockHtml`(2525) / `paintParaCn`(2507) | 精读视图（按句/按段切换）、原生音频时间轴、行内译文、划词 | `btnModeSentence`、`btnModePara`、`btnTranslateAll`、`btnToggleTranslation` |
-| 第 3 步 挖空背诵 / 模糊跟读 | `panelStep3`(441) | `renderStep3`(2647) / `buildClozeHtml`(1633) | 阶梯挖空（1–3 级）、Blur 模糊、原速影子跟读 | `btnReshuffleCloze`、`btnStartSync`、`btnResetSync` |
-| 第 4 步 复述 | `panelStep4`(477) | `renderStep4`(2687) / `renderRecitationCard`(1860) / `renderScoreTimeline`(2709) | 录音 → 量化评分 → 句子时间轴 → 回听 | `btnRecordToggle`、`btnSaveRecording`、`btnPlaySentence` |
+| 第 1 步 盲听听写 | `panelStep1`(369) | `renderStep1`(2496) / `sentenceCardHtml`(2508) | 逐句听写 + 批改 + 错词沉淀 + 漏虚词提示 | `btnCheckDictation`、`btnRevealSentence`、`weakHintBox` |
+| 第 2 步 逐句精读 | `panelStep2`(402) | `renderStep2`(2675) / `buildParagraphs`(2619) / `paragraphBlockHtml`(2583) / `paintParaCn`(2565) | 精读视图（按句/按段切换）、原生音频时间轴、行内译文、划词 | `btnModeSentence`、`btnModePara`、`btnTranslateAll`、`btnToggleTranslation` |
+| 第 3 步 挖空背诵 / 模糊跟读 | `panelStep3`(441) | `renderStep3`(2705) / `buildClozeHtml`(1643) | 阶梯挖空（1–3 级）、Blur 模糊、原速影子跟读 | `btnReshuffleCloze`、`btnStartSync`、`btnResetSync` |
+| 第 4 步 复述 | `panelStep4`(477) | `renderStep4`(2745) / `renderRecitationCard`(1870) / `renderScoreTimeline`(2767) | 录音 → 量化评分 → 句子时间轴 → 回听 | `btnRecordToggle`、`btnSaveRecording`、`btnPlaySentence` |
 
 ### 5.2 弹窗一览（都靠 `classList` 显隐，没有路由）
 
@@ -216,33 +216,34 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 | 功能 | 函数（行号） | 依赖 |
 | --- | --- | --- |
-| 进度整包存取 | `persistPayload`(1022) / `saveState`(1064) / `initBackendIfAvailable`(1085) | `/api/state`、localStorage |
-| 篇目与当前句 | `getAllPassages`(1141) / `getActivePassage`(1159) / `tsKey`(1167) / `getSentenceTimestamp`(1169) | state |
-| 播放控制 | `playSentenceAt`(1387) / `playRangeAt`(1419) / `playFullPassage`(1446) / `stopSpeech`(1382) / `updateABText`(1460) | 原生 `<audio>`、TTS |
-| 原生音频时间轴 | `syncNativeAudioUI`(1471) / `transcribeCurrentNativeAudio`(1496) | `/api/audio/transcribe` |
-| 听写批改 | `computeWordDiff`(1579) / `normalizeWord`(1570) / `describeAlignErrors`(1584) / `legacyWordDiff`(1598) / `renderWeakHint`(2177) | `AlignCore` |
-| 错词沉淀 | `recordMistakes`(1666) / `renderMistakeBadge`(1707) | state.mistakes、难句本 |
-| 挖空 | `buildClozeHtml`(1633) / `seededRand`(1628) | state.clozeLevel/Scope/Seed |
-| 录音 | `recordingKey`(1740) / `paintRecordingRow`(1745) / `saveRecording`(1784) / `deleteRecording`(1803) / `analyzeRecording`(1825) | `SpeechCore`、`/api/audio/upload` |
-| 录音清理策略 | `collectSavedRecordings`(2196) / `pruneRecordings`(2204) / `renderRetentionHint`(2233) / `policyLabel`(2229) | `SpeechCore.pickExpired`、state.recRetention |
-| 时间轴 | `renderScoreTimeline`(2709) | `SpeechCore.summarizeTimeline` |
-| 自检报告 | `collectSentenceRows`(1899) / `buildCurrentReport`(1912) / `downloadReport`(2134) / `copyReport`(2151) | `ReportCore` |
-| 句子级复习 | `scheduleSentenceReview`(2245) / `maybeEnqueueSentence`(2255) / `completeSentenceReview`(2263) / `getDueSentenceKeys`(2274) | `ReviewCore` |
-| 篇目级复习 | `schedulePassageReview`(1262) / `completeReviewStep`(1273) / `getDueReviewIds`(1295) / `renderReviewBadge`(1300) | state.reviews |
-| 归档 | `archivePassage`(2284) / `restorePassage`(2309) / `renderArchiveState`(2317) / `isArchived`(2282) | state.archived |
+| 进度整包存取 | `persistPayload`(1031) / `saveState`(1073) / `initBackendIfAvailable`(1094) | `/api/state`、localStorage |
+| 篇目与当前句 | `getAllPassages`(1150) / `getActivePassage`(1168) / `tsKey`(1176) / `getSentenceTimestamp`(1178) | state |
+| 播放控制 | `playSentenceAt`(1397) / `playRangeAt`(1429) / `playFullPassage`(1456) / `stopSpeech`(1392) / `updateABText`(1470) | 原生 `<audio>`、TTS |
+| 原生音频时间轴 | `syncNativeAudioUI`(1481) / `transcribeCurrentNativeAudio`(1506) | `/api/audio/transcribe` |
+| 听写批改 | `computeWordDiff`(1589) / `normalizeWord`(1580) / `describeAlignErrors`(1594) / `legacyWordDiff`(1608) / `renderWeakHint`(2187) | `AlignCore` |
+| 错词沉淀 | `recordMistakes`(1676) / `renderMistakeBadge`(1717) | state.mistakes、难句本 |
+| 挖空 | `buildClozeHtml`(1643) / `seededRand`(1638) | state.clozeLevel/Scope/Seed |
+| 录音 | `recordingKey`(1750) / `paintRecordingRow`(1755) / `saveRecording`(1794) / `deleteRecording`(1813) / `analyzeRecording`(1835) | `SpeechCore`、`/api/audio/upload` |
+| 录音清理策略 | `collectSavedRecordings`(2206) / `pruneRecordings`(2214) / `renderRetentionHint`(2243) / `policyLabel`(2239) | `SpeechCore.pickExpired`、state.recRetention |
+| 时间轴 | `renderScoreTimeline`(2767) | `SpeechCore.summarizeTimeline` |
+| 自检报告 | `collectSentenceRows`(1909) / `buildCurrentReport`(1922) / `downloadReport`(2144) / `copyReport`(2161) | `ReportCore` |
+| 句子级复习 | `scheduleSentenceReview`(2303) / `maybeEnqueueSentence`(2313) / `completeSentenceReview`(2321) / `getDueSentenceKeys`(2332) | `ReviewCore` |
+| 篇目级复习 | `schedulePassageReview`(1271) / `completeReviewStep`(1282) / `getDueReviewIds`(1304) / `renderReviewBadge`(1309) | state.reviews |
+| 归档 | `archivePassage`(2342) / `restorePassage`(2367) / `renderArchiveState`(2375) / `isArchived`(2340) | state.archived |
 | 拉取中心链接（常驻 + × 关渠道） | `upsertFeedLink` / `removeFeedLink` / `renderSavedLinks` / `episodeRowHtml` | state.feedLinks |
 | 缓存任务（进度/暂停/停止） | `startCacheJob` / `cacheAction` / `pollCacheJobs` / `renderCacheBadge` / `bindCachePanel` / `cacheProgressHtml` / `jobForUrl` | `/api/cache/*`，1.5s 轮询 |
 | 后端任务完成后刷新素材库 | `refreshStateFromBackend` | `/api/state` |
 | Whisper 安装/模型下载进度条 | `paintWhisper` | `/api/whisper/status` 的 install_progress / model_progress |
-| 空态文案 | `paintEmptyHint`(3142) | 有归档时指路「显示已归档」 |
-| 列表与头部渲染 | `renderPassageList`(1316) / `renderHeader`(2381) / `renderSentenceNav`(2402) / `renderActiveStep`(3109) / `renderAll`(3125) | 全部 |
-| 设置与外观 | `applyAppearance`(3209) / `renderAccentPresets`(3316) / `paintWhisper`(3328) / `refreshWhisper`(3395) / `startWhisperInstall`(3410) | `/api/settings`、`/api/whisper/*` |
-| 翻译设置 | `paintEngineCards`(3484) / `paintTranslateBadge`(3497) / `applyVendorPreset`(3514) / `saveTranslateSettings`(3559) / `testTranslate`(3592) / `detectOllama`(3612) | `/api/translate/*` |
-| 数据目录与代理 | `saveDataDir`(3620) / `saveProxy`(3644) / `testProxy`(3669) | `/api/settings`、`/api/net/status` |
-| 快捷键 | `getHotkeys`(3193) / `comboFromEvent`(3224) / `findHotkeyAction`(3260) / `runHotkeyAction`(3265) / `assignHotkey`(3276) / `renderHotkeyRows`(3293) / `renderHotkeyHints`(3307) | state.hotkeys |
-| 全局事件绑定 | `bindEvents`(3701) | 所有 `btn*` |
-| 统计 | `renderStats`(2165) | state.studyByDay |
-| 工具 | `showToast`(1180) / `escapeHtml`(1188) / `formatTime`(2677) / `splitSentences`(1509, 前端兜底切句) | — |
+| 历史低分句补排（扫库→补进复习） | `collectBackfillCandidates` / `backfillSentenceReviews` / `renderBackfillBox` | `static/review.js` 的 `pickCandidates`，按钮 `#btnBackfillReview` |
+| 空态文案 | `paintEmptyHint`(3200) | 有归档时指路「显示已归档」 |
+| 列表与头部渲染 | `renderPassageList`(1326) / `renderHeader`(2439) / `renderSentenceNav`(2460) / `renderActiveStep`(3167) / `renderAll`(3183) | 全部 |
+| 设置与外观 | `applyAppearance`(3267) / `renderAccentPresets`(3374) / `paintWhisper`(3386) / `refreshWhisper`(3453) / `startWhisperInstall`(3468) | `/api/settings`、`/api/whisper/*` |
+| 翻译设置 | `paintEngineCards`(3542) / `paintTranslateBadge`(3555) / `applyVendorPreset`(3572) / `saveTranslateSettings`(3617) / `testTranslate`(3650) / `detectOllama`(3670) | `/api/translate/*` |
+| 数据目录与代理 | `saveDataDir`(3678) / `saveProxy`(3702) / `testProxy`(3727) | `/api/settings`、`/api/net/status` |
+| 快捷键 | `getHotkeys`(3251) / `comboFromEvent`(3282) / `findHotkeyAction`(3318) / `runHotkeyAction`(3323) / `assignHotkey`(3334) / `renderHotkeyRows`(3351) / `renderHotkeyHints`(3365) | state.hotkeys |
+| 全局事件绑定 | `bindEvents`(3759) | 所有 `btn*` |
+| 统计 | `renderStats`(2175) | state.studyByDay |
+| 工具 | `showToast`(1189) / `escapeHtml`(1197) / `formatTime`(2735) / `splitSentences`(1509, 前端兜底切句) | — |
 
 ---
 
@@ -304,15 +305,15 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**75 条**；`python3 -m pytest -q` **9 条**。
+`npm test`（= `node --test tests/*.test.js`）**80 条**；`python3 -m pytest -q` **9 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
 | `tests/align.test.js` | 17 | `AlignCore` | 拼错/写错/漏词/多写/语序/漏虚词 |
 | `tests/speech.test.js` | 16 | `SpeechCore` | 包络切段、停顿阈值、FC 扣分、时间轴、保留策略 |
 | `tests/report.test.js` | 18 | `ReportCore` | 单篇报告字段、跨篇汇总口径、Markdown 文案 |
-| `tests/review.test.js` | 8 | `ReviewCore` | 排期推进、未到期拒绝、70 分门槛、毕业 |
-| `tests/ui.test.js` | 16 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条 |
+| `tests/review.test.js` | 11 | `ReviewCore` | 排期推进、未到期拒绝、70 分门槛、毕业 |
+| `tests/ui.test.js` | 18 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
@@ -366,8 +367,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | Whisper 安装/升级/离线安装 | `backend/main.py:1027-1135` + `desktop_launcher.py:132-150` + 设置面板 `index.html:813` |
 | 翻译引擎、厂商预设、缓存策略 | `backend/main.py:1486-1950` + `index.html:3143-3269` |
 | 数据目录迁移、代理 | `backend/main.py:76-218` + `index.html:3279-3358` |
-| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(3209) + `state.appearance` |
+| 页面样式、主题色、字号 | `index.html` 顶部 `<style>` + `applyAppearance`(3267) + `state.appearance` |
 | 快捷键 | `state.hotkeys` + `index.html:2881-3003` |
+| 艾宾浩斯补排 | `review.js`·`pickCandidates` + `index.html`·`collectBackfillCandidates` / `backfillSentenceReviews` |
 | 拉取中心 / 缓存任务（进度、暂停、删除） | `backend/main.py`·`_run_cache_job` 一组 + `index.html`·`renderSavedLinks` / `pollCacheJobs` |
 | Whisper 安装进度 | `backend/main.py`·`_watch_whisper_install` / `_watch_model_progress` + `paintWhisper` |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |

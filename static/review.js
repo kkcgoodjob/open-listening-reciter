@@ -83,6 +83,40 @@
     return v !== null && v < AUTO_THRESHOLD;
   }
 
+  /**
+   * 从历史成绩里挑出「该复习但还没排期」的句子（补排用，纯函数）。
+   * items: [{ key, score, hard, source }]
+   *   - score 有值且 < 阈值 → 候选（来源按 source）
+   *   - score 为 null 但 hard=true（连错两次的难句）→ 候选，分数未知
+   *   - score >= 阈值 → 跳过（掌握得还行，且不在本次补排范围）
+   * existing: state.sentenceReviews，已在计划里的跳过，不重启轮次
+   * 返回按分数从低到高排序（分数未知的排最后）
+   */
+  function pickCandidates(items, existing, threshold) {
+    var th = num(threshold);
+    if (th === null) th = AUTO_THRESHOLD;
+    var seen = {};
+    Object.keys(existing || {}).forEach(function (k) { seen[k] = true; });
+    var out = [];
+    (items || []).forEach(function (it) {
+      if (!it || !it.key || seen[it.key]) return;
+      var s = num(it.score);
+      if (s === null) {
+        if (it.hard) out.push({ key: it.key, score: null, source: it.source || 'dictation' });
+        return;
+      }
+      if (s >= th) return;
+      out.push({ key: it.key, score: s, source: it.source || 'speech' });
+    });
+    out.sort(function (a, b) {
+      if (a.score === null && b.score === null) return 0;
+      if (a.score === null) return 1;
+      if (b.score === null) return -1;
+      return a.score - b.score;
+    });
+    return out;
+  }
+
   /** 统计：到期几条、进行中几条、毕业几条 */
   function summarize(map, now) {
     var due = 0, active = 0, finished = 0;
@@ -113,6 +147,7 @@
     isDue: isDue,
     advance: advance,
     shouldAutoEnqueue: shouldAutoEnqueue,
+    pickCandidates: pickCandidates,
     summarize: summarize,
     statusText: statusText
   };

@@ -76,3 +76,39 @@ test('状态文案：到期、未到期、毕业', () => {
   assert.match(R.statusText({ stage: 5, nextAt: null }, NOW), /已完成全部 5 轮/);
   assert.equal(R.statusText(null, NOW), '未排期');
 });
+
+// ---------------- 补排：从历史成绩里挑该复习的句子 ----------------
+
+test('pickCandidates 只挑低于阈值、且不在计划里的句子', () => {
+  const items = [
+    { key: 'p1::0', score: 42 },
+    { key: 'p1::1', score: 88 },
+    { key: 'p1::2', score: 69.9 },
+    { key: 'p1::3', score: null },
+    { key: 'p2::0', score: 55 }
+  ];
+  const picked = R.pickCandidates(items, { 'p2::0': { stage: 1 } }, 70);
+  assert.deepEqual(picked.map(c => c.key), ['p1::0', 'p1::2']);
+  assert.equal(picked[0].score, 42);
+});
+
+test('pickCandidates 正好 70 分不算低分；缺分数且不是难句就不排', () => {
+  const picked = R.pickCandidates([
+    { key: 'a::0', score: 70 },
+    { key: 'a::1', score: null },
+    { key: 'a::2', score: null, hard: true, source: 'dictation' }
+  ], {}, 70);
+  assert.deepEqual(picked.map(c => c.key), ['a::2']);
+  assert.equal(picked[0].score, null);
+  assert.equal(picked[0].source, 'dictation');
+});
+
+test('pickCandidates 分数未知的排在有分数的后面；空输入给空数组', () => {
+  const picked = R.pickCandidates([
+    { key: 'b::1', score: null, hard: true },
+    { key: 'b::2', score: 30 }
+  ], {}, 70);
+  assert.deepEqual(picked.map(c => c.key), ['b::2', 'b::1']);
+  assert.deepEqual(R.pickCandidates([], {}, 70), []);
+  assert.deepEqual(R.pickCandidates(null, null, 70), []);
+});
