@@ -245,6 +245,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 六指标看板（E2） | `buildMetrics`（内核）/ `renderMetrics` / `sparkline` | 报告 `data-scope="metrics"`，数据源 `collectSentenceRows`（含 `hitRate`） |
 | 意群切分（B10） | `static/chunking.js`·`split` / `render` | 开关 `#btnToggleChunking` + `state.showChunking`，句卡内紫色一行 |
 | 语调曲线（C9） | `prosodyBlock` + `ProsodyCore.extractContour/resample/compare/summarize` | 在白框里由 `analyzeRecording` 顺带算，曲线存 `attempts[].prosodyCurve` |
+| 填充词与卡壳重复（C8） | `static/filler.js`·`analyze` | 渲染在词级对照卡片里；犹豫音计数、话语标记只报数 |
+| 词汇量 / 输入输出比（E1） | `static/lexical.js`·`analyze` / `ioRatio` | 报告 passage 里的「词汇」块，输出词数来自 `state.recite[pid]` |
+| 整篇抽句（B9） | `pickSpotSentence` | 句导航「抽一句」，弱句加权、最近 3 句不重复，记 `state.spotHistory` |
+| PDF 报告（E4） | `exportReportPdf` | 复用 `ReportCore.toMarkdown` → 新窗口 HTML + 浏览器打印 |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -293,6 +297,14 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `extractContour(pcm, sr)` 自相关求 F0（40ms 帧 / 20ms 跳，静音与低置信帧留 `null`，再过中值滤波）· `resample(contour, n)` 等间隔取 n 点 · `toSemitones` 转半音并减均值（只留形状） · `compare(a, b)` DTW 平均代价 → `similarity 0..1` · `summarize` 句尾下坠（半音）/音域。没有参考音时只比"这次 vs 上次"。
 
+### `FillerCore` — `static/filler.js`（填充词）
+
+`analyze(transcript, {durationSec})` → 犹豫音（um/uh/er/hmm，直接算）/ 话语标记（like/you know/basically…，只报数）/ 连续重复卡壳（"the the"）/ 每 100 词与每分钟次数。词表是 `HESITATIONS` 与 `DISCOURSE` 两个常量。
+
+### `LexicalCore` — `static/lexical.js`（词汇量与输入输出比）
+
+`analyze(text)` → `total / unique / ttr / contentWords`（虚词表 `FUNCTION_WORDS`）· `ioRatio(inputWords, outputWords)` → `ratio / percent / verdict(paraphrase|close|overlong)`，缺一边返回 `null`。
+
 ### `Gloss` — `static/gloss.js`（正文译文/划词）
 
 `wrap` 给正文挂事件 · `onRender` 渲染后补挂 · `fillAll` / `translateAll` 整篇翻译 · `refreshCn` 刷新行内译文 · `ensureSentenceCn` 单句补译 · `hide` 关浮层 · `lookup` 取词 · `_batch` 批量。
@@ -313,6 +325,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `speech` | 每句复述战绩 `{score,ratio,wpm,pauseCount,recUrl,at,attempts[]}` | `analyzeRecording`、`renderRecitationCard` |
 | `speech[key].attempts[]` | 最近 12 次 `{score,band,wpm,pauseCount,startMs,prosodyCurve,tailDrop,hitRate}` | `recordAttempt`、`buildMetrics` |
 | `showChunking` | 是否在句卡显示意群切分 | `#btnToggleChunking` |
+| `recite[pid]` | 整篇背诵存档 `{at,completion,matched,total,outputWords,ttr}` | `finishRecite`、报告词汇块 |
+| `spotHistory[]` | 抽句历史（最近 10 次，最近 3 句不重复抽） | `pickSpotSentence` |
 | `archived` | 归档快照 `{at,sentences,recorded,avgScore,mastered}` | `archivePassage`、`restorePassage` |
 | `feedLinks` | 拉取中心保存的渠道与节目链接（关窗不清空） | `upsertFeedLink`、`renderSavedLinks` |
 | `recRetention` / `autoSaveRecording` | 录音保留策略 / 是否自动存盘 | `pruneRecordings`、设置面板 |
@@ -329,7 +343,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**110 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**122 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -341,7 +355,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/chunking.test.js` | 6 | `ChunkingCore` | 标点边界、连词边界、词首误匹配、短片段合并、超长硬切 |
 | `tests/prosody.test.js` | 7 | `ProsodyCore` | F0 提取、静音不猜、升降调、自比 1.0、跨音高同形状、形状相反、数据不足返回 null |
 | `tests/subtitle.test.js` | 5 | `SubtitleCore` | srt/vtt/lrc 解析、碎片合并 |
-| `tests/ui.test.js` | 21 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
+| `tests/filler.test.js` | 5 | `FillerCore` | 犹豫音/话语标记分开、重复卡壳、每分钟次数、空输入 |
+| `tests/lexical.test.js` | 5 | `LexicalCore` | 唯一率、实词计数、输入输出比三档、缺数据返回 null |
+| `tests/ui.test.js` | 23 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：

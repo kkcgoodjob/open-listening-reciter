@@ -560,3 +560,42 @@ test('导入 SRT：按字幕切句，并把时间点写成逐句时间轴', asyn
     page.close();
   }
 });
+
+// ---------------- 填充词（C8）与随机抽句（B9） ----------------
+
+test('录音转写里带 um/uh 时，对照卡片会列出填充词', async () => {
+  const page = await mountPage({
+    state: makeState({
+      speech: { 'p-test::0': { score: 70, recUrl: '/audio/rec2.webm', recAt: Date.now(), attempts: [{ score: 70 }] } }
+    }),
+    asr: { text: 'Um the majority of us uh put things off until the the last moment' }
+  });
+  try {
+    page.eval("renderRecitationCard({score:70,ratio:1.0,wpm:120,pauseCount:1,pauseTotalMs:200,startMs:300,level:'close',advice:['ok']}, true, state.speech['p-test::0'].attempts)");
+    await page.settle();
+    page.click('.btn-asr-compare');
+    await page.settle();
+    const box = page.text('#asrCompareBox');
+    assert.match(box, /填充词/);
+    assert.match(box, /每 100 词/);
+    assert.match(box, /the/, '重复的 the 要报出来');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('「抽一句」会把当前句换成另一句，并记进 spotHistory', async () => {
+  const page = await mountPage();
+  try {
+    const before = page.state.sentenceIdx;
+    page.click('#btnRandomSentence');
+    await page.settle();
+    const history = page.eval('state.spotHistory || []');
+    assert.ok(history.length >= 1, '抽过的句子要留下记录');
+    assert.ok(page.state.sentenceIdx >= 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

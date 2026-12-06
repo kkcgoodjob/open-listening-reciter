@@ -338,6 +338,10 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btnRandomSentence" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 transition" title="随机抽一句，弱句更容易被抽中">
+            <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+            <span>抽一句</span>
+          </button>
           <button id="btnToggleHardSentence" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-violet-50 hover:text-violet-700 transition">
             <i data-lucide="star" class="w-3.5 h-3.5"></i>
             <span>收藏难句</span>
@@ -650,6 +654,7 @@
         <span class="text-[11px] text-slate-400">报告只陈述时长、停顿这类可测量的量，不对用词与发音下结论</span>
         <div class="flex items-center gap-2">
           <button id="btnCopyReport" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">复制 Markdown</button>
+          <button id="btnPdfReport" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">导出 PDF</button>
           <button id="btnDownloadReport" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">导出 .md</button>
         </div>
       </div>
@@ -2273,6 +2278,25 @@
           </div>
         </div>` : '';
 
+      const lexBlock = (() => {
+        if (!window.LexicalCore) return '';
+        const src = (report.rows || []).map(r => r.en || '').join(' ');
+        const lex = LexicalCore.analyze(src);
+        const passed = (getActivePassage() || {});
+        const rc = (state.recite || {})[passed.id] || null;
+        const io = rc && rc.outputWords !== null && lex.total ? LexicalCore.ioRatio(lex.total, rc.outputWords) : null;
+        const ioText = io
+          ? `整篇背诵输出 ${io.outputWords} 词 / 原文 ${io.inputWords} 词 = ${io.percent}%（${io.verdict === 'paraphrase' ? '更接近意译，没照原句说' : io.verdict === 'overlong' ? '比原文还长，注意别加戏' : '长度接近原文'}）`
+          : '还没做过「整篇背一遍」，做一次就能比输入输出比';
+        return `
+        <div class="p-3 rounded-xl border border-slate-200 bg-white space-y-1">
+          <div class="text-xs font-bold text-slate-700">词汇（只算本篇看得见的词）</div>
+          <div class="text-[11px] text-slate-600">本篇 ${lex.total} 词 · 不同词 ${lex.unique} 个 · 唯一词汇率 ${Math.round(lex.ttr * 100)}% · 其中实词 ${lex.contentWords} 个</div>
+          <div class="text-[11px] text-slate-500">${escapeHtml(ioText)}</div>
+          <div class="text-[10px] text-slate-400">唯一词汇率偏低说明本篇反复用同一个词（原文本身如此，不代表你差）；输入输出比才是你的输出量。</div>
+        </div>`;
+      })();
+
       body.innerHTML = `
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <div class="text-sm font-bold text-slate-900">${escapeHtml(report.title)}</div>
@@ -2284,6 +2308,7 @@
           ${statCard('FC 折算均值', fcText, fcHint)}
           ${statCard('最弱一句', st.weakest ? st.weakest.score + ' 分' : '—', st.weakest ? '第 ' + st.weakest.no + ' 句' : '暂未录音')}
         </div>
+        ${lexBlock}
         <div>
           <div class="text-xs font-bold text-slate-700 mb-1.5">逐句成绩</div>
           ${report.rows.length ? `
@@ -2397,6 +2422,51 @@
           </ul>
         </div>`;
       if (window.lucide) lucide.createIcons();
+    }
+
+    // 导出 PDF：用浏览器自带的"打印为 PDF"，不引第三方库；页面里只放报告正文，避免把整站 UI 打进去
+    function exportReportPdf() {
+      const report = buildCurrentReport();
+      if (!report) { showToast('先选一篇篇目'); return; }
+      if (!window.ReportCore) { showToast('报告内核没加载，刷新再试'); return; }
+      const md = ReportCore.toMarkdown(report);
+      const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html = md.split('\n').map(line => {
+        const t = line.trim();
+        if (!t) return '';
+        if (/^#{1,6}\s/.test(t)) {
+          const lvl = t.match(/^#+/)[0].length;
+          return `<h${Math.min(6, lvl + 1)}>${esc(t.replace(/^#+\s*/, ''))}</h${Math.min(6, lvl + 1)}>`;
+        }
+        if (/^[-*]\s/.test(t)) return `<li>${esc(t.replace(/^[-*]\s*/, ''))}</li>`;
+        if (/^\|/.test(t)) {
+          const cells = t.split('|').slice(1, -1).map(c => c.trim());
+          if (cells.every(c => /^:?-{2,}:?$/.test(c))) return '';
+          return `<tr>${cells.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`;
+        }
+        return `<p>${esc(t)}</p>`;
+      }).join('\n').replace(/(<li>.*?<\/li>)+/gs, m => `<ul>${m}</ul>`).replace(/(<tr>.*?<\/tr>)+/gs, m => `<table>${m}</table>`);
+      const win = window.open('', '_blank');
+      if (!win) { showToast('浏览器拦了新窗口，允许弹窗后再试'); return; }
+      win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>自检报告</title>
+        <style>
+          @page { margin: 16mm; }
+          body { font: 12px/1.6 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1e293b; }
+          h1 { font-size: 18px; margin: 0 0 12px; }
+          h2 { font-size: 14px; margin: 18px 0 6px; border-left: 3px solid #4f46e5; padding-left: 8px; }
+          h3 { font-size: 13px; margin: 14px 0 4px; }
+          p { margin: 4px 0; }
+          ul { margin: 4px 0 4px 18px; padding: 0; }
+          li { margin: 2px 0; }
+          table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 11px; }
+          td { border: 1px solid #e2e8f0; padding: 4px 6px; }
+          tr:first-child td { background: #f1f5f9; font-weight: 600; }
+          footer { margin-top: 18px; color: #94a3b8; font-size: 10px; }
+        </style></head><body>${html}
+        <footer>由 Open Listening Reciter 生成；甩数据来自你本机录音，不含猜测项。</footer></body></html>`);
+      win.document.close();
+      win.focus();
+      setTimeout(() => { try { win.print(); } catch (e) {} }, 300);
     }
 
     function downloadReport() {
@@ -2522,6 +2592,17 @@
           sentences: (p.sentences || []).map(x => x.en || ''),
           transcript: data.text || ''
         });
+        state.recite = state.recite || {};
+        const lex = window.LexicalCore ? LexicalCore.analyze(data.text || '') : null;
+        state.recite[p.id] = {
+          at: Date.now(),
+          completion: out.completion,
+          matched: out.words.matched,
+          total: out.words.total,
+          outputWords: lex ? lex.total : null,
+          ttr: lex ? lex.ttr : null
+        };
+        saveState();
         status.textContent = `完成度 ${Math.round(out.completion * 100)}% · ${p.title}`;
         renderReciteResult(out, data.text || '');
       } catch (e) {
@@ -2618,6 +2699,23 @@
         <div class="text-[11px] text-slate-600">漏读 / 读错的词：</div>
         <div class="flex flex-wrap gap-1 text-[11px]">${missHtml}</div>
         ${extraHtml ? `<div class="text-[11px] text-slate-600">多出来的词：</div><div class="flex flex-wrap gap-1 text-[11px]">${extraHtml}</div>` : ''}
+        ${(() => {
+          if (!window.FillerCore) return '';
+          const span = (() => { const rc = state.speech[tsKey((getActivePassage() || {}).id, state.sentenceIdx)] || {}; return rc.spanMs ? rc.spanMs / 1000 : null; })();
+          const f = FillerCore.analyze(asrText, { durationSec: span });
+          const hes = f.hesitation.map(x => `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">${escapeHtml(x.word)} ×${x.count}</span>`).join(' ');
+          const dis = f.discourse.map(x => `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200" title="也可能是正常用词，回听确认">${escapeHtml(x.word)} ×${x.count}</span>`).join(' ');
+          if (!f.hesitationTotal && !f.discourseTotal && !f.stallTotal) {
+            return `<div class="text-[11px] text-emerald-700 pt-1 border-t border-white/70">填充词：没有听到 um / uh 这类犹豫音</div>`;
+          }
+          return `<div class="pt-1 border-t border-white/70 space-y-1">
+            <div class="text-[11px] font-semibold text-slate-700">填充词（每 100 词 ${f.per100Words} 个${f.perMinute !== null ? ` · 每分钟 ${f.perMinute} 个` : ''}）</div>
+            ${hes ? `<div class="flex flex-wrap gap-1 text-[11px]">${hes}</div>` : ''}
+            ${dis ? `<div class="text-[10px] text-slate-500">可能是正常用词（回听确认）：</div><div class="flex flex-wrap gap-1 text-[11px]">${dis}</div>` : ''}
+            ${f.stallTotal ? `<div class="text-[11px] text-slate-600">卡壳重复：${escapeHtml(f.stalls.join('、'))}（${f.stallTotal} 处）</div>` : ''}
+            <div class="text-[10px] text-slate-400">只数转写里真实出现的词；犹豫音直接算，话语标记只报数、不扣分。</div>
+          </div>`;
+        })()}
         <div class="text-[10px] text-slate-400 pt-1 border-t border-white/70">转写：${escapeHtml(asrText)}</div>`;
       box.classList.remove('hidden');
     }
@@ -2921,6 +3019,24 @@
       document.getElementById('btnDeleteCustom').classList.toggle('hidden', !isCustom);
       document.getElementById('btnAddEbbinghaus').textContent = state.reviews[p.id] ? '已在复习中' : '加入复习';
       syncNativeAudioUI();
+    }
+
+    function pickSpotSentence(p) {
+      const n = (p.sentences || []).length;
+      if (!n) return -1;
+      const pool = [];
+      for (let i = 0; i < n; i++) {
+        const rec = state.speech[tsKey(p.id, i)] || {};
+        // 没录过的最该抽；录过的按分数低加权（0 分 3 倍权重，85 分 1 倍）
+        const w = (rec.score === null || rec.score === undefined) ? 4 : Math.max(1, Math.round((100 - rec.score) / 25));
+        for (let k = 0; k < w; k++) pool.push(i);
+      }
+      const avoid = new Set((state.spotHistory || []).slice(-Math.min(3, n - 1)));
+      const filtered = pool.filter(i => !avoid.has(i));
+      const list = filtered.length ? filtered : pool;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      state.spotHistory = (state.spotHistory || []).concat(pick).slice(-10);
+      return pick;
     }
 
     function renderSentenceNav() {
@@ -4480,6 +4596,17 @@
         if (!getActivePassage()) return;
         toggleHardSentence(getActivePassage().id, state.sentenceIdx);
       });
+      const btnSpot = document.getElementById('btnRandomSentence');
+      if (btnSpot) btnSpot.addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        const idx = pickSpotSentence(p);
+        if (idx < 0) return;
+        state.sentenceIdx = idx;
+        saveState();
+        renderAll();
+        showToast(`抽到第 ${idx + 1} 句，先别翻回去看原文`);
+      });
       document.getElementById('btnToggleLoop').addEventListener('click', () => {
         state.loopSentence = !state.loopSentence;
         if (!state.loopSentence) currentLoopActive = false;
@@ -4857,6 +4984,7 @@
         document.getElementById('reportModal').classList.remove('hidden');
       });
       document.getElementById('btnCloseReport').addEventListener('click', () => document.getElementById('reportModal').classList.add('hidden'));
+      document.getElementById('btnPdfReport').addEventListener('click', exportReportPdf);
       document.getElementById('btnDownloadReport').addEventListener('click', downloadReport);
       document.querySelectorAll('.report-scope').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -5157,5 +5285,7 @@
   <script src="/static/recite.js"></script>
   <script src="/static/chunking.js"></script>
   <script src="/static/prosody.js"></script>
+  <script src="/static/filler.js"></script>
+  <script src="/static/lexical.js"></script>
 </body>
 </html>
