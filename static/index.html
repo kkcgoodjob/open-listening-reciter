@@ -592,9 +592,14 @@
         <div>
           <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
             <i data-lucide="clipboard-list" class="w-4 h-4 text-slate-700"></i>
-            整篇自检报告
+            练习报告
           </h3>
-          <p class="text-xs text-slate-500 mt-0.5">把时间轴、逐句分数、FC 折算、错词本汇总成一份成绩单，可导出 Markdown 存档</p>
+          <p class="text-xs text-slate-500 mt-0.5">逐句分数、FC 折算、错词本汇总成一份成绩单，可导出 Markdown 存档</p>
+          <div id="reportScope" class="flex items-center gap-1 mt-2">
+            <button data-scope="passage" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-white">本篇</button>
+            <button data-scope="7" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">近 7 天</button>
+            <button data-scope="30" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">近 30 天</button>
+          </div>
         </div>
         <button id="btnCloseReport" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
@@ -938,6 +943,7 @@
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
       autoSaveRecording: false,  // 默认只临时保留录音，打开后写入本地 data/audio
       studySeconds: 0,
+      studyByDay: {},
       studyDay: new Date().toISOString().slice(0, 10),
       savedAt: 0,
       loopSentence: false,
@@ -984,6 +990,7 @@
         speech: state.speech,
         autoSaveRecording: Boolean(state.autoSaveRecording),
         studySeconds: state.studySeconds,
+        studyByDay: state.studyByDay || {},
         studyDay: state.studyDay,
         savedAt: state.savedAt || 0
       };
@@ -1794,9 +1801,30 @@
       });
     }
 
+    let reportScope = 'passage';
+
     function buildCurrentReport() {
+      if (!window.ReportCore) return null;
+      if (reportScope !== 'passage') {
+        const days = Number(reportScope);
+        const passages = getAllPassages().map(p => {
+          const points = {};
+          (p.sentences || []).forEach((_, i) => {
+            const rec = state.speech[tsKey(p.id, i)];
+            if (rec) points[i] = rec;
+          });
+          return { title: p.title, sentences: p.sentences, points };
+        });
+        const mistakes = Object.entries(state.mistakes || {}).map(([word, r]) => ({
+          word, count: r.count, kinds: [r.spell ? `拼错 ${r.spell}` : '', r.wrong ? `写错 ${r.wrong}` : '', r.miss ? `漏写 ${r.miss}` : ''].filter(Boolean).join(' / ')
+        }));
+        return ReportCore.buildRollup({
+          rangeDays: days, now: Date.now(), passages,
+          studyByDay: state.studyByDay || {}, mistakes
+        });
+      }
       const p = getActivePassage();
-      if (!p || !window.ReportCore) return null;
+      if (!p) return null;
       const mistakes = Object.entries(state.mistakes || {}).map(([word, r]) => ({
         word, count: r.count, spell: r.spell, wrong: r.wrong, miss: r.miss
       }));
@@ -1820,6 +1848,7 @@
         body.innerHTML = '<div class="text-center py-10 text-sm text-slate-400">先选一篇篇目，再来看报告</div>';
         return;
       }
+      if (report.kind === 'rollup') { renderRollup(report); return; }
       const st = report.stats;
       const cellCls = 'p-3 rounded-xl border border-slate-200 bg-slate-50/70';
       const statCard = (label, val, hint) => `
@@ -1908,15 +1937,105 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    function renderRollup(report) {
+      const body = document.getElementById('reportBody');
+      if (!body) return;
+      const t = report.totals;
+      const card = (label, val, hint) => `
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+          <div class="text-[11px] text-slate-500">${label}</div>
+          <div class="text-lg font-bold text-slate-900 leading-tight">${val}</div>
+          ${hint ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(hint)}</div>` : ''}
+        </div>`;
+      const dayRows = report.byDay.map(d => `
+        <tr class="border-b border-slate-100 last:border-0">
+          <td class="py-1.5 pr-2 text-slate-500">${d.date}</td>
+          <td class="py-1.5 pr-2 font-semibold">${d.recorded}</td>
+          <td class="py-1.5 pr-2">${d.avgScore === null ? '—' : d.avgScore}</td>
+          <td class="py-1.5 text-slate-500">${d.minutes ? d.minutes + ' 分钟' : '—'}</td>
+        </tr>`).join('');
+      const passRows = report.byPassage.map(p => `
+        <tr class="border-b border-slate-100 last:border-0">
+          <td class="py-1.5 pr-2 text-slate-700 truncate max-w-[180px]">${escapeHtml(p.title)}</td>
+          <td class="py-1.5 pr-2 text-slate-500">${p.recorded}/${p.total}</td>
+          <td class="py-1.5 pr-2 font-semibold">${p.avgScore === null ? '—' : p.avgScore}</td>
+          <td class="py-1.5 text-slate-500">第 ${p.worstNo} 句 · ${p.worstScore} 分</td>
+        </tr>`).join('');
+      body.innerHTML = `
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div class="text-sm font-bold text-slate-900">最近 ${report.days} 天汇总</div>
+          <div class="text-[11px] text-slate-400">${report.generatedAtText} 生成</div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${card('练习天数', t.activeDays + ' / ' + report.days, t.activeDays < report.days / 2 ? '频率偏低' : '节奏稳定')}
+          ${card('累计时长', t.minutes + ' 分钟', '录音 ' + t.recorded + ' 句 · ' + t.passages + ' 篇')}
+          ${card('平均综合分', t.avgScore === null ? '—' : t.avgScore, t.passCount + ' 句到 85 分')}
+          ${card('FC 折算均值', t.fcAvg === null ? '—' : t.fcAvg.toFixed(1), '只折算口语流利度')}
+        </div>
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">按天</div>
+          ${report.byDay.length ? `
+          <table class="w-full text-xs">
+            <thead><tr class="text-[10px] text-slate-400 border-b border-slate-200">
+              <th class="text-left py-1 pr-2 font-medium">日期</th>
+              <th class="text-left py-1 pr-2 font-medium">录音句数</th>
+              <th class="text-left py-1 pr-2 font-medium">平均分</th>
+              <th class="text-left py-1 font-medium">时长</th>
+            </tr></thead>
+            <tbody>${dayRows}</tbody>
+          </table>` : '<div class="text-xs text-slate-400 py-3 text-center">这段时间还没有录音</div>'}
+        </div>
+        ${report.byPassage.length ? `
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">按篇目（最弱的排前面）</div>
+          <table class="w-full text-xs">
+            <thead><tr class="text-[10px] text-slate-400 border-b border-slate-200">
+              <th class="text-left py-1 pr-2 font-medium">篇目</th>
+              <th class="text-left py-1 pr-2 font-medium">已录/总句</th>
+              <th class="text-left py-1 pr-2 font-medium">平均分</th>
+              <th class="text-left py-1 font-medium">最弱一句</th>
+            </tr></thead>
+            <tbody>${passRows}</tbody>
+          </table>
+        </div>` : ''}
+        ${report.weakest.length ? `
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">最该回炉的句子</div>
+          <div class="space-y-1.5">
+            ${report.weakest.map(s => `
+              <div class="p-2.5 rounded-xl border border-slate-200 bg-white">
+                <div class="text-[11px] font-semibold text-rose-600 mb-0.5">${s.score} 分 · ${escapeHtml(s.title)} · 第 ${s.no} 句</div>
+                <div class="text-xs text-slate-700 leading-relaxed">${escapeHtml(s.en)}</div>
+              </div>`).join('')}
+          </div>
+        </div>` : ''}
+        ${report.mistakes.length ? `
+        <div class="p-3 rounded-xl border border-rose-200 bg-rose-50/60">
+          <div class="text-xs font-bold text-rose-800 mb-1.5">错词（最近累计）</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${report.mistakes.map(m => `<span class="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-[11px] text-rose-700">${escapeHtml(m.word)}<b class="ml-1">×${m.count}</b></span>`).join('')}
+          </div>
+        </div>` : ''}
+        <div class="p-3 rounded-xl border border-indigo-200 bg-indigo-50/60">
+          <div class="text-xs font-bold text-indigo-800 mb-1">下一步</div>
+          <ul class="text-[11px] text-slate-700 space-y-1 list-disc pl-4">
+            ${(report.advice.length ? report.advice : ['保持当前节奏继续练']).map(a => `<li>${escapeHtml(a)}</li>`).join('')}
+          </ul>
+        </div>`;
+      if (window.lucide) lucide.createIcons();
+    }
+
     function downloadReport() {
       const report = buildCurrentReport();
       if (!report) { showToast('先选一篇篇目'); return; }
       const md = ReportCore.toMarkdown(report);
-      const safeTitle = report.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+      const base = report.kind === 'rollup'
+        ? `练习汇总_近${report.days}天_${report.stamp}`
+        : `自检报告_${report.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)}_${report.stamp}`;
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `自检报告_${safeTitle}_${report.stamp}.md`;
+      a.download = `${base}.md`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -3588,6 +3707,19 @@
       });
       document.getElementById('btnCloseReport').addEventListener('click', () => document.getElementById('reportModal').classList.add('hidden'));
       document.getElementById('btnDownloadReport').addEventListener('click', downloadReport);
+      document.querySelectorAll('.report-scope').forEach(btn => {
+        btn.addEventListener('click', () => {
+          reportScope = btn.getAttribute('data-scope');
+          document.querySelectorAll('.report-scope').forEach(b => {
+            const on = b === btn;
+            b.classList.toggle('bg-slate-800', on);
+            b.classList.toggle('text-white', on);
+            b.classList.toggle('bg-slate-100', !on);
+            b.classList.toggle('text-slate-600', !on);
+          });
+          renderReportModal();
+        });
+      });
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
       document.getElementById('btnClearMistakes').addEventListener('click', () => {
         state.mistakes = {};
@@ -3838,6 +3970,8 @@
       const today = new Date().toISOString().slice(0, 10);
       if (state.studyDay !== today) { state.studyDay = today; state.studySeconds = 0; }
       state.studySeconds += 10;
+      if (!state.studyByDay) state.studyByDay = {};
+      state.studyByDay[today] = (state.studyByDay[today] || 0) + 10;
       if (state.studySeconds % 60 === 0) { saveState(); renderStats(); }
     }, 10000);
 

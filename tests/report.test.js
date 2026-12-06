@@ -110,3 +110,103 @@ test('70-84 分且没有具体问题触发时，不硬夸"可以进下一句"', 
   assert.doesNotMatch(tip, /可以进下一句/);
   assert.match(tip, /还差一口气（74 分）/);
 });
+
+// ---------- 跨篇目汇总 ----------
+const NOW = new Date('2026-12-06T20:00:00+08:00').getTime();
+const day = n => NOW - n * 86400000;
+
+const rollupInput = () => ({
+  now: NOW,
+  rangeDays: 7,
+  passages: [
+    {
+      title: '篇目 A',
+      sentences: [{ en: 'a1' }, { en: 'a2' }, { en: 'a3' }],
+      points: {
+        0: { score: 90, band: 7.5, at: day(0) },
+        1: { score: 60, band: 5.5, at: day(1) },
+        2: { score: 88, band: 7.0, at: day(1) }
+      }
+    },
+    {
+      title: '篇目 B',
+      sentences: [{ en: 'b1' }, { en: 'b2' }],
+      points: {
+        0: { score: 70, band: 6.0, at: day(2) },
+        1: { score: 99, band: 8.0, at: day(30) }   // 超出窗口
+      }
+    }
+  ],
+  studyByDay: { '2026-12-06': 600, '2026-12-05': 1200, '2026-11-01': 600 },
+  mistakes: [{ word: 'difficulty', count: 2 }, { word: 'funding', count: 1 }]
+});
+
+test('汇总：只统计窗口内的录音', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.equal(r.kind, 'rollup');
+  assert.equal(r.totals.recorded, 4);
+  assert.equal(r.totals.days, 7);
+  assert.equal(r.totals.avgScore, 77);
+  assert.equal(r.totals.passCount, 2);
+});
+
+test('汇总：按天倒序，带时长', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.deepEqual(r.byDay.map(d => d.date), ['2026-12-06', '2026-12-05', '2026-12-04']);
+  assert.equal(r.byDay[0].recorded, 1);
+  assert.equal(r.byDay[0].minutes, 10);
+  assert.equal(r.byDay[1].recorded, 2);
+  assert.equal(r.byDay[1].avgScore, 74);
+});
+
+test('汇总：按篇目均分升序，带最弱句', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.deepEqual(r.byPassage.map(p => p.title), ['篇目 B', '篇目 A']);
+  assert.equal(r.byPassage[0].recorded, 1);
+  assert.equal(r.byPassage[0].total, 2);
+  assert.equal(r.byPassage[1].worstNo, 2);
+  assert.equal(r.byPassage[1].worstScore, 60);
+});
+
+test('汇总：累计时长只算窗口内', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.equal(r.totals.minutes, 30); // 10 + 20，11-01 那次不算
+});
+
+test('汇总：最该回炉按分数升序取前 5', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.equal(r.weakest[0].score, 60);
+  assert.equal(r.weakest[0].title, '篇目 A');
+  assert.equal(r.weakest[0].no, 2);
+  assert.ok(r.weakest.length <= 5);
+});
+
+test('汇总：空窗口不炸，给出引导', () => {
+  const r = Report.buildRollup({ now: NOW, rangeDays: 7, passages: [], mistakes: [] });
+  assert.equal(r.totals.recorded, 0);
+  assert.equal(r.totals.avgScore, null);
+  assert.match(r.advice[0], /还没有录音/);
+});
+
+test('汇总 Markdown：六节齐全，表格行数对齐', () => {
+  const md = Report.toMarkdown(Report.buildRollup(rollupInput()));
+  ['一、总体', '二、按天', '三、按篇目', '四、最该回炉的句子', '五、错词', '六、下一步'].forEach(h => {
+    assert.ok(md.includes('## ' + h), h);
+  });
+  assert.equal(md.split('\n').filter(l => /^\| \d{4}-\d{2}-\d{2} \|/.test(l)).length, 3);
+  assert.match(md, /\| 篇目 B \| 1\/2 \| 70 \| 第 1 句（70 分） \|/);
+});
+
+test('汇总：最该回炉只列 85 分以下的句子', () => {
+  const r = Report.buildRollup(rollupInput());
+  assert.ok(r.weakest.every(s => s.score < 85), JSON.stringify(r.weakest.map(s => s.score)));
+  assert.deepEqual(r.weakest.map(s => s.score), [60, 70]);
+});
+
+test('汇总：全部达标时给出换素材的建议，名单为空', () => {
+  const input = rollupInput();
+  input.passages = [{ title: 'X', sentences: [{ en: 'x' }], points: { 0: { score: 92, band: 8, at: NOW } } }];
+  const r = Report.buildRollup(input);
+  assert.equal(r.weakest.length, 0);
+  assert.ok(r.advice.some(a => /都在 85 分以上/.test(a)));
+});

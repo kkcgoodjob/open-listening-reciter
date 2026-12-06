@@ -180,6 +180,7 @@
     }
 
     return {
+      kind: 'passage',
       title: input.title || '未命名篇目',
       generatedAt: now,
       generatedAtText: fmtTime(now),
@@ -190,6 +191,208 @@
       hard: hard,
       advice: advice
     };
+  }
+
+
+  function dayKey(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /**
+   * 跨篇目汇总（最近 N 天）。
+   * @param {Object} input
+   * @param {number} [input.rangeDays] 默认 7
+   * @param {number} [input.now]
+   * @param {Array} input.passages [{title, sentences:[{en,cn}], points:{idx: rec}}]
+   * @param {Object} [input.studyByDay] {'2026-12-06': 秒}
+   * @param {Array} [input.mistakes]
+   */
+  function buildRollup(input) {
+    input = input || {};
+    var now = num(input.now) || Date.now();
+    var days = num(input.rangeDays) || 7;
+    var cutoff = now - days * 86400000;
+    var rows = [];
+
+    (input.passages || []).forEach(function (p) {
+      var points = p.points || {};
+      Object.keys(points).forEach(function (idx) {
+        var r = points[idx] || {};
+        var score = num(r.score);
+        var at = num(r.at);
+        if (score === null || at === null || at < cutoff) return;
+        var sent = (p.sentences || [])[Number(idx)] || {};
+        rows.push({
+          title: p.title || '未命名篇目', no: Number(idx) + 1, score: score,
+          band: num(r.band), ratio: num(r.ratio), wpm: num(r.wpm), at: at,
+          en: sent.en || '', cn: sent.cn || ''
+        });
+      });
+    });
+
+    var dayMap = {};
+    rows.forEach(function (r) {
+      var k = dayKey(r.at);
+      (dayMap[k] = dayMap[k] || []).push(r);
+    });
+    var studyByDay = input.studyByDay || {};
+    var byDay = Object.keys(dayMap).sort().reverse().map(function (k) {
+      var list = dayMap[k];
+      return {
+        date: k,
+        recorded: list.length,
+        avgScore: mean(list.map(function (r) { return r.score; })),
+        minutes: Math.round((num(studyByDay[k]) || 0) / 60)
+      };
+    });
+
+    var byPassage = [];
+    (input.passages || []).forEach(function (p) {
+      var mine = rows.filter(function (r) { return r.title === (p.title || '未命名篇目'); });
+      if (!mine.length) return;
+      var worst = mine[0];
+      mine.forEach(function (r) { if (r.score < worst.score) worst = r; });
+      byPassage.push({
+        title: p.title || '未命名篇目',
+        recorded: mine.length,
+        total: (p.sentences || []).length,
+        avgScore: mean(mine.map(function (r) { return r.score; })),
+        worstNo: worst.no,
+        worstScore: worst.score
+      });
+    });
+    byPassage.sort(function (a, b) { return (a.avgScore || 0) - (b.avgScore || 0); });
+
+    // "最该回炉"只列没到 85 的；全都在 85 以上时不要硬凑名单
+    var weakest = rows.filter(function (r) { return r.score < PASS_SCORE; })
+      .sort(function (a, b) { return a.score - b.score; }).slice(0, 5);
+
+    var totals = {
+      days: days,
+      recorded: rows.length,
+      passages: byPassage.length,
+      avgScore: mean(rows.map(function (r) { return r.score; })),
+      fcAvg: mean(rows.map(function (r) { return r.band; })),
+      passCount: rows.filter(function (r) { return r.score >= PASS_SCORE; }).length,
+      activeDays: byDay.length,
+      minutes: Math.round(Object.keys(studyByDay).reduce(function (sum, k) {
+        return dayKey(Date.parse(k)) === k && Date.parse(k) >= cutoff - 86400000 ? sum + (num(studyByDay[k]) || 0) : sum;
+      }, 0) / 60)
+    };
+
+    var mistakes = (input.mistakes || []).map(function (m) {
+      return { word: m.word, count: num(m.count) || 0, kinds: m.kinds || '' };
+    }).sort(function (a, b) { return b.count - a.count; }).slice(0, 10);
+
+    var advice = [];
+    if (!rows.length) {
+      advice.push('这 ' + days + ' 天还没有录音记录，先录几句拿到数据');
+    } else {
+      if (totals.avgScore !== null && totals.avgScore >= PASS_SCORE) {
+        advice.push('平均 ' + totals.avgScore + ' 分，整体已经跟得上原速，可以把重点放到错词和长难句');
+      } else {
+        advice.push('平均 ' + totals.avgScore + ' 分，先别追求句数，挑最弱的几句反复跟读更划算');
+      }
+      if (totals.activeDays < days / 2) {
+        advice.push('这 ' + days + ' 天只有 ' + totals.activeDays + ' 天在练，稳定性比单次时长更重要');
+      }
+      if (weakest.length) {
+        advice.push('最该回炉的是「' + weakest[0].title + '」第 ' + weakest[0].no + ' 句（' + weakest[0].score + ' 分）');
+      } else {
+        advice.push('这段时间录过的句子都在 85 分以上，可以换更难的素材了');
+      }
+      if (mistakes.length) {
+        advice.push('错词里「' + mistakes[0].word + '」出现 ' + mistakes[0].count + ' 次，今天先把它过掉');
+      }
+    }
+
+    return {
+      kind: 'rollup',
+      days: days,
+      generatedAt: now,
+      generatedAtText: fmtTime(now),
+      stamp: fmtStamp(now),
+      totals: totals,
+      byDay: byDay,
+      byPassage: byPassage,
+      weakest: weakest,
+      mistakes: mistakes,
+      advice: advice
+    };
+  }
+
+  function rollupToMarkdown(r) {
+    var t = r.totals;
+    var L = [];
+    L.push('# 听力精练汇总 · 最近 ' + r.days + ' 天');
+    L.push('');
+    L.push('生成时间：' + r.generatedAtText);
+    L.push('');
+    L.push('## 一、总体');
+    L.push('');
+    L.push('| 指标 | 数值 |');
+    L.push('| --- | --- |');
+    L.push('| 练习天数 | ' + t.activeDays + ' / ' + r.days + ' 天 |');
+    L.push('| 累计时长 | ' + t.minutes + ' 分钟 |');
+    L.push('| 录音句数 | ' + t.recorded + ' 句（覆盖 ' + t.passages + ' 篇） |');
+    L.push('| 平均综合分 | ' + dec(t.avgScore) + ' |');
+    L.push('| FC 折算均值 | ' + band(t.fcAvg) + ' |');
+    L.push('| 达到 85 分 | ' + t.passCount + ' 句 |');
+    L.push('');
+    L.push('## 二、按天');
+    L.push('');
+    if (!r.byDay.length) {
+      L.push('（这段没有练习记录）');
+    } else {
+      L.push('| 日期 | 录音句数 | 平均分 | 时长 |');
+      L.push('| --- | --- | --- | --- |');
+      r.byDay.forEach(function (d) {
+        L.push('| ' + d.date + ' | ' + d.recorded + ' | ' + dec(d.avgScore) + ' | ' + d.minutes + ' 分钟 |');
+      });
+    }
+    L.push('');
+    L.push('## 三、按篇目');
+    L.push('');
+    if (!r.byPassage.length) {
+      L.push('（暂无）');
+    } else {
+      L.push('| 篇目 | 已录/总句 | 平均分 | 最弱一句 |');
+      L.push('| --- | --- | --- | --- |');
+      r.byPassage.forEach(function (p) {
+        L.push('| ' + cell(p.title) + ' | ' + p.recorded + '/' + p.total + ' | ' + dec(p.avgScore) +
+          ' | 第 ' + p.worstNo + ' 句（' + p.worstScore + ' 分） |');
+      });
+    }
+    L.push('');
+    L.push('## 四、最该回炉的句子');
+    L.push('');
+    if (!r.weakest.length) {
+      L.push('（暂无）');
+    } else {
+      r.weakest.forEach(function (s) {
+        L.push('- ' + s.score + ' 分 · 「' + cell(s.title) + '」第 ' + s.no + ' 句：' + cell(s.en));
+      });
+    }
+    L.push('');
+    L.push('## 五、错词');
+    L.push('');
+    if (!r.mistakes.length) {
+      L.push('（暂无沉淀）');
+    } else {
+      L.push('| 词 | 次数 |');
+      L.push('| --- | --- |');
+      r.mistakes.forEach(function (m) { L.push('| ' + cell(m.word) + ' | ' + m.count + ' |'); });
+    }
+    L.push('');
+    L.push('## 六、下一步');
+    L.push('');
+    if (!r.advice.length) L.push('- 暂无');
+    r.advice.forEach(function (a) { L.push('- ' + a); });
+    L.push('');
+    L.push('> 说明：只用时长、停顿这类可测量的量，词汇、语法、发音不做评估。');
+    L.push('');
+    return L.join('\n');
   }
 
   function cell(v) {
@@ -203,6 +406,7 @@
 
   /** 导出 Markdown：给用户存档、贴群、发老师都够用 */
   function toMarkdown(report) {
+    if (report && report.kind === 'rollup') return rollupToMarkdown(report);
     var r = report;
     var s = r.stats;
     var L = [];
@@ -286,6 +490,7 @@
   return {
     PASS_SCORE: PASS_SCORE,
     buildReport: buildReport,
+    buildRollup: buildRollup,
     toMarkdown: toMarkdown,
     sentenceAdvice: sentenceAdvice,
     fmtStamp: fmtStamp,
