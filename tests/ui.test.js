@@ -631,3 +631,74 @@ test('字幕编辑器：能打开、能手填起止、保存后写进 timestamps
     page.close();
   }
 });
+
+// ---------------- 书签 / 句子状态留存 ----------------
+
+test('书签：句子卡片点书签能加入、面板能跳转', async () => {
+  const page = await mountPage();
+  try {
+    page.eval('state.sentenceIdx = 1; renderAll();');
+    await page.settle();
+    page.click('#btnBookmarkCurrent');
+    await page.settle();
+    const list = page.eval("state.bookmarks[getActivePassage().id] || []");
+    assert.deepEqual(list, [1]);
+    assert.equal(page.text('#bookmarkCount').trim(), '1');
+
+    page.eval('state.sentenceIdx = 0; renderAll();');
+    page.click('#btnBookmarks');
+    await page.settle();
+    assert.equal(page.isHidden('#bookmarkModal'), false);
+    page.click('[data-bm-jump="1"]');
+    await page.settle();
+    assert.equal(page.state.sentenceIdx, 1);
+    assert.equal(page.isHidden('#bookmarkModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('换音频/重转写前会自动留底，恢复后句子与时间轴一起回来', async () => {
+  const page = await mountPage({
+    state: makeState({ timestamps: { 'p-test::0': { start: 1, end: 2.5, source: 'manual' } } })
+  });
+  try {
+    page.eval("snapshotPassage(getActivePassage(), '测试留底'); saveState();");
+    page.eval("state.timestamps['p-test::0'] = { start: 9, end: 9.5 }; state.mastered['p-test'] = [0]; saveState();");
+    const ok = page.eval("restorePassageSnapshot(getActivePassage(), 0)");
+    assert.equal(ok, true);
+    const ts = page.eval("state.timestamps['p-test::0']");
+    assert.equal(ts.start, 1);
+    assert.equal(ts.end, 2.5);
+    assert.deepEqual(page.eval("state.mastered['p-test'] || []"), []);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('篇目被重建（标题与句数一致）时，旧状态会自动搬过去', async () => {
+  const page = await mountPage();
+  try {
+    const moved = page.eval(`(() => {
+      const p = getActivePassage();
+      const twin = JSON.parse(JSON.stringify(p));
+      twin.id = 'custom_rebuilt';
+      state.customPassages.unshift(twin);
+      state.activeId = twin.id;
+      state.mastered['p-test'] = [0, 1];
+      state.timestamps['p-test::0'] = { start: 3, end: 5 };
+      adoptPassageState(twin);
+      return {
+        mastered: (state.mastered['custom_rebuilt'] || []).length,
+        ts: state.timestamps['custom_rebuilt::0'] || null
+      };
+    })()`);
+    assert.equal(moved.mastered, 2);
+    assert.equal(moved.ts.start, 3);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

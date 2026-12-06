@@ -568,6 +568,44 @@ def _protect_multi_dot_token(match: "re.Match[str]") -> str:
     return token.replace(".", _PROTECTED_DOT)
 
 
+MIN_SENTENCE_WORDS = 5
+
+
+def merge_short_sentences(items: List[Dict[str, Any]], min_words: int = MIN_SENTENCE_WORDS) -> List[Dict[str, Any]]:
+    """把不足 min_words 个词的句子并进相邻句（默认 5 词）。
+
+    理由：像 "Really?" "Yes." "For example." 这种碎片单独成句既没法练也占位置，
+    合并只会让一句变长一点，不会改变原文措辞。第一句太短就并到后一句；
+    整篇只有一句时不合并，避免把唯一的内容并没了。
+    """
+    if not items:
+        return []
+    out: List[Dict[str, Any]] = []
+    for item in items:
+        words = len((item.get("en") or "").split())
+        if out and words < min_words:
+            out[-1]["en"] = (out[-1]["en"].rstrip() + " " + item["en"].lstrip()).strip()
+            for k in ("end", "word_end"):   # 段级与词级两种字段都跟着延到新句尾
+                if item.get(k) is not None:
+                    out[-1][k] = item[k]
+            continue
+        if words < min_words and len(items) > 1 and not out:
+            # 第一句太短：先留着，等第二句进来时并进去（下面统一处理）
+            out.append(dict(item))
+            continue
+        out.append(dict(item))
+    # 第一句仍然太短且有多句：把第一句并到第二句
+    if len(out) > 1:
+        first_words = len(out[0]["en"].split())
+        if first_words < min_words:
+            head = out.pop(0)
+            out[0]["en"] = (head["en"].rstrip() + " " + out[0]["en"].lstrip()).strip()
+            for k in ("start", "word_start"):
+                if head.get(k) is not None:
+                    out[0][k] = head[k]
+    return out
+
+
 def split_into_sentences(text: str) -> List[Dict[str, Any]]:
     """Split English text into sentences without cutting 6.5 / U.S. / e.g. apart."""
     cleaned = re.sub(r"\s+", " ", text or "").strip()
@@ -587,7 +625,7 @@ def split_into_sentences(text: str) -> List[Dict[str, Any]]:
         s = part.strip().replace(_PROTECTED_DOT, ".").strip()
         if len(s) > 1:
             sentences.append({"en": s, "cn": "", "start": None, "end": None})
-    return sentences
+    return merge_short_sentences(sentences)
 
 
 def merge_segments_into_sentences(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -606,7 +644,7 @@ def merge_segments_into_sentences(items: List[Dict[str, Any]]) -> List[Dict[str,
     if buf:
         text = " ".join(x["en"] for x in buf).strip()
         merged.append({"en": text, "cn": "", "start": buf[0]["start"], "end": buf[-1]["end"]})
-    return merged
+    return merge_short_sentences(merged)
 
 
 # ---------------------------------------------------------------------------
@@ -740,7 +778,7 @@ PAD_HEAD = 0.18
 PAD_TAIL = 0.30
 
 
-def sentences_from_words(words: List[Any]) -> List[Dict[str, Any]]:
+def sentences_from_words(words: List[Any], min_words: int = None) -> List[Dict[str, Any]]:
     """把 whisper 的词级时间戳拼成句子，并按词边界前后留白。
 
     行内不做任何语音判断：只按词尾标点切句，再用真实词时间做 padding，
@@ -775,6 +813,8 @@ def sentences_from_words(words: List[Any]) -> List[Dict[str, Any]]:
                 "word_end": float(unit[-1].end),
             }
         )
+
+    raw = merge_short_sentences(raw, min_words if min_words is not None else MIN_SENTENCE_WORDS)
 
     out: List[Dict[str, Any]] = []
     for i, item in enumerate(raw):

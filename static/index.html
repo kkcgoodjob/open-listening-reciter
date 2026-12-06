@@ -336,12 +336,20 @@
             <i data-lucide="chevron-left" class="w-4 h-4"></i>
           </button>
           <span id="sentenceCounter" class="text-sm font-bold text-slate-800">第 1 / 6 句</span>
+          <button id="btnBookmarkCurrent" class="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-amber-600 hover:bg-amber-50" title="给当前句加书签">
+            <i data-lucide="bookmark" class="w-4 h-4"></i>
+          </button>
           <button id="btnNextSentence" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-40" title="下一句 (Alt+→)">
             <i data-lucide="chevron-right" class="w-4 h-4"></i>
           </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btnBookmarks" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-amber-50 hover:text-amber-700 transition" title="书签与句子状态">
+            <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+            <span>书签</span>
+            <span id="bookmarkCount" class="text-[10px] font-bold text-amber-700">0</span>
+          </button>
           <button id="btnRandomSentence" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 transition" title="随机抽一句，弱句更容易被抽中">
             <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
             <span>抽一句</span>
@@ -644,6 +652,35 @@
       <div class="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2">
         <button id="btnSubCancel" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium">取消</button>
         <button id="btnSubSave" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">保存时间轴</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bookmarks / Sentence State Modal -->
+  <div id="bookmarkModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden max-h-[84vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="bookmark" class="w-4 h-4 text-amber-600"></i>书签与句子状态
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">书签点一下就能跳回那一句；换音频、重转写之前的状态会自动留底，随时能退回去</p>
+        </div>
+        <button id="btnCloseBookmark" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 space-y-3 overflow-y-auto">
+        <div id="snapshotBox" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600"></div>
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">书签（点击跳转）</div>
+          <div id="bookmarkList" class="space-y-1.5"></div>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2">
+        <span class="text-[11px] text-slate-400">在句子卡片上点书签图标即可增删</span>
+        <div class="flex gap-2">
+          <button id="btnSnapshotNow" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium">给当前状态留底</button>
+          <button id="btnCloseBookmark2" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold">完成</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1087,6 +1124,8 @@
       loopSentence: false,
       showTranslation: true,
       showChunking: false,
+      bookmarks: {},
+      passageSnapshots: {},
       paraMode: 'sentence',   // 精读视图：sentence 按句 / para 按段（仅本次会话，不入库）
       clozeLevel: 1,
       clozeScope: 'sentence',
@@ -1261,6 +1300,79 @@
       return open.find(p => p.id === state.activeId) || open[0];
     }
     function tsKey(pid, idx) { return `${pid}::${idx}`; }
+
+    // ---------- 句子状态快照 / 书签 ----------
+    const SNAPSHOT_LIMIT = 3;
+
+    function passageStateSubset(pid) {
+      const ts = {}, sp = {};
+      Object.keys(state.timestamps || {}).forEach(k => { if (k.startsWith(pid + '::')) ts[k] = state.timestamps[k]; });
+      Object.keys(state.speech || {}).forEach(k => { if (k.startsWith(pid + '::')) sp[k] = state.speech[k]; });
+      return {
+        timestamps: ts,
+        speech: sp,
+        mastered: (state.mastered && state.mastered[pid]) ? JSON.parse(JSON.stringify(state.mastered[pid])) : null,
+        hard: (state.hardSentences || []).filter(x => x.pid === pid),
+        bookmarks: ((state.bookmarks || {})[pid] || []).slice()
+      };
+    }
+
+    // 任何"会替换句子"的动作之前都先留一份，出问题能原样退回
+    function snapshotPassage(p, reason) {
+      if (!p) return null;
+      state.passageSnapshots = state.passageSnapshots || {};
+      const list = Array.isArray(state.passageSnapshots[p.id]) ? state.passageSnapshots[p.id] : [];
+      list.unshift({
+        at: Date.now(),
+        reason: reason || '手动保存',
+        sentences: JSON.parse(JSON.stringify(p.sentences || [])),
+        ...passageStateSubset(p.id)
+      });
+      state.passageSnapshots[p.id] = list.slice(0, SNAPSHOT_LIMIT);
+      return state.passageSnapshots[p.id][0];
+    }
+
+    function latestSnapshot(p) {
+      const list = (state.passageSnapshots || {})[p.id];
+      return Array.isArray(list) && list.length ? list[0] : null;
+    }
+
+    function restorePassageSnapshot(p, index) {
+      const list = (state.passageSnapshots || {})[p.id] || [];
+      const snap = list[index || 0];
+      if (!snap || !p) return false;
+      p.sentences = JSON.parse(JSON.stringify(snap.sentences || []));
+      Object.keys(state.timestamps || {}).forEach(k => { if (k.startsWith(p.id + '::')) delete state.timestamps[k]; });
+      Object.assign(state.timestamps, snap.timestamps || {});
+      Object.keys(state.speech || {}).forEach(k => { if (k.startsWith(p.id + '::')) delete state.speech[k]; });
+      Object.assign(state.speech, snap.speech || {});
+      state.mastered = state.mastered || {};
+      if (snap.mastered) state.mastered[p.id] = snap.mastered;
+      else delete state.mastered[p.id];
+      state.hardSentences = (state.hardSentences || []).filter(x => x.pid !== p.id).concat(snap.hard || []);
+      state.bookmarks = state.bookmarks || {};
+      state.bookmarks[p.id] = (snap.bookmarks || []).filter(i => i < p.sentences.length);
+      state.sentenceIdx = Math.min(state.sentenceIdx || 0, Math.max(0, p.sentences.length - 1));
+      saveState();
+      return true;
+    }
+
+    function isBookmarked(p, idx) {
+      return (((state.bookmarks || {})[p.id]) || []).includes(idx);
+    }
+
+    function toggleBookmark(idx) {
+      const p = getActivePassage();
+      if (!p) return;
+      state.bookmarks = state.bookmarks || {};
+      const list = state.bookmarks[p.id] || [];
+      const next = list.includes(idx) ? list.filter(i => i !== idx) : list.concat(idx).sort((a, b) => a - b);
+      state.bookmarks[p.id] = next;
+      saveState();
+      renderSentenceNav();
+      renderBookmarkBadge();
+      showToast(next.includes(idx) ? `已给第 ${idx + 1} 句加书签` : `已取消第 ${idx + 1} 句的书签`);
+    }
 
     function getSentenceTimestamp(p, idx) {
       const custom = state.timestamps[tsKey(p.id, idx)];
@@ -1618,6 +1730,7 @@
 
         // 句子被整体替换：下标全部失效，按 id 存的旧数据要一起清掉
         const target = ensureCustomCopy(p);
+        snapshotPassage(target, '重新转写之前');
         target.sentences = data.sentences;
         target.subtitle = `原生音频 · AI 自动转写文本库（${data.count} 句精确时间轴，${data.model_size}）`;
         Object.keys(state.timestamps).forEach(k => {
@@ -1657,9 +1770,38 @@
         .replace(/\bNo\.(?=\s*\d)/g, 'No' + PROTECTED_DOT)
         .replace(/\.{2,}/g, '\u2026');
       const parts = p.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
-      return parts
+      const list = parts
         .map(s => s.trim().split(PROTECTED_DOT).join('.').trim())
         .filter(s => s.length > 1);
+      return mergeShortSentences(list.map(en => ({ en })), MIN_SENTENCE_WORDS).map(x => x.en);
+    }
+
+    // 一句至少 MIN_SENTENCE_WORDS 个词：太碎的句子并进相邻句（与后端 backend/main.py 同口径）
+    const MIN_SENTENCE_WORDS = 5;
+
+    function mergeShortSentences(items, minWords) {
+      const limit = minWords || MIN_SENTENCE_WORDS;
+      const list = (items || []).map(x => ({ ...x }));
+      const out = [];
+      list.forEach(item => {
+        const words = String(item.en || '').trim().split(/\s+/).filter(Boolean).length;
+        if (out.length && words < limit) {
+          const prev = out[out.length - 1];
+          prev.en = `${prev.en.replace(/\s+$/, '')} ${String(item.en).trim()}`.trim();
+          if (item.end !== undefined && item.end !== null) prev.end = item.end;
+          return;
+        }
+        out.push(item);
+      });
+      if (out.length > 1) {
+        const firstWords = String(out[0].en || '').trim().split(/\s+/).filter(Boolean).length;
+        if (firstWords < limit) {
+          const head = out.shift();
+          out[0].en = `${String(head.en).trim()} ${String(out[0].en).trim()}`.trim();
+          if (head.start !== undefined && head.start !== null) out[0].start = head.start;
+        }
+      }
+      return out;
     }
 
     // ---------- Word Diff & Cloze / Blur ----------
@@ -2594,6 +2736,101 @@
       box.classList.remove('hidden');
     }
 
+    // ---------- 书签面板 ----------
+    function renderBookmarkBadge() {
+      const p = getActivePassage();
+      const el = document.getElementById('bookmarkCount');
+      if (!el) return;
+      el.textContent = String(p ? (((state.bookmarks || {})[p.id] || []).length) : 0);
+    }
+
+    function renderBookmarkModal() {
+      const p = getActivePassage();
+      if (!p) return;
+      const list = ((state.bookmarks || {})[p.id] || []);
+      const rows = list.map(idx => {
+        const s = p.sentences[idx] || {};
+        const rec = (state.speech || {})[tsKey(p.id, idx)] || {};
+        return `
+          <div class="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2">
+            <button data-bm-jump="${idx}" class="flex-1 min-w-0 text-left">
+              <div class="text-[11px] font-semibold text-amber-700">第 ${idx + 1} 句${(rec.score !== null && rec.score !== undefined) ? ' · 上次 ' + rec.score + ' 分' : ''}</div>
+              <div class="text-xs text-slate-700 truncate">${escapeHtml(s.en || '')}</div>
+            </button>
+            <button data-bm-remove="${idx}" class="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="删除书签"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+          </div>`;
+      }).join('');
+      document.getElementById('bookmarkList').innerHTML = rows || '<div class="text-xs text-slate-400 py-3 text-center">还没有书签：在句子卡片右上角点书签图标</div>';
+
+      const snaps = (state.passageSnapshots || {})[p.id] || [];
+      const box = document.getElementById('snapshotBox');
+      if (!snaps.length) {
+        box.innerHTML = `<div class="text-[11px] text-slate-500">还没有留底。换音频或重新转写之前会自动存一份，也可以点右下角「给当前状态留底」。</div>`;
+      } else {
+        const s0 = snaps[0];
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-semibold text-slate-700">最近一次留底：${new Date(s0.at).toLocaleString('zh-CN')}</div>
+              <div class="text-[11px] text-slate-500">${escapeHtml(s0.reason || '')} · ${(s0.sentences || []).length} 句 · 时间轴 ${Object.keys(s0.timestamps || {}).length} 句 · 录音 ${Object.keys(s0.speech || {}).length} 句</div>
+            </div>
+            <button id="btnRestoreSnapshot" class="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-700 text-[11px] font-semibold hover:bg-amber-50">恢复这份状态</button>
+          </div>`;
+        const btn = document.getElementById('btnRestoreSnapshot');
+        if (btn) btn.addEventListener('click', () => {
+          if (!confirm('把句子、时间轴、录音分数和书签都退回这份留底？当前这些会被覆盖。')) return;
+          if (restorePassageSnapshot(p, 0)) {
+            document.getElementById('bookmarkModal').classList.add('hidden');
+            renderAll();
+            showToast('已恢复留底的句子状态');
+          }
+        });
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function bindBookmarks() {
+      const open = document.getElementById('btnBookmarks');
+      if (!open || open.dataset.bound) return;
+      open.dataset.bound = '1';
+      open.addEventListener('click', () => {
+        renderBookmarkModal();
+        document.getElementById('bookmarkModal').classList.remove('hidden');
+      });
+      const close = () => document.getElementById('bookmarkModal').classList.add('hidden');
+      document.getElementById('btnCloseBookmark').addEventListener('click', close);
+      document.getElementById('btnCloseBookmark2').addEventListener('click', close);
+      document.getElementById('btnSnapshotNow').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        snapshotPassage(p, '手动留底');
+        saveState();
+        renderBookmarkModal();
+        showToast('已留底当前句子状态');
+      });
+      document.getElementById('bookmarkList').addEventListener('click', e => {
+        const p = getActivePassage();
+        if (!p) return;
+        const jump = e.target.closest('[data-bm-jump]');
+        if (jump) {
+          state.sentenceIdx = parseInt(jump.dataset.bmJump, 10);
+          saveState();
+          document.getElementById('bookmarkModal').classList.add('hidden');
+          renderAll();
+          return;
+        }
+        const rm = e.target.closest('[data-bm-remove]');
+        if (rm) {
+          const idx = parseInt(rm.dataset.bmRemove, 10);
+          state.bookmarks[p.id] = ((state.bookmarks[p.id] || []).filter(i => i !== idx));
+          saveState();
+          renderBookmarkModal();
+          renderSentenceNav();
+          renderBookmarkBadge();
+        }
+      });
+    }
+
     // ---------- 字幕编辑器（A8：波形 + 逐句起止） ----------
     const waveCache = {};   // pid -> {peaks, duration}
 
@@ -3326,6 +3563,15 @@
     }
 
     function renderSentenceNav() {
+      setTimeout(renderBookmarkBadge, 0);
+      const pNav = getActivePassage();
+      const bmCur = document.getElementById('btnBookmarkCurrent');
+      if (bmCur && pNav) {
+        const on = isBookmarked(pNav, state.sentenceIdx || 0);
+        bmCur.className = on
+          ? 'p-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-600'
+          : 'p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-amber-600 hover:bg-amber-50';
+      }
       const p = getActivePassage();
       if (!p) return;
       const total = p.sentences.length;
@@ -3397,6 +3643,9 @@
                 ${state.showTranslation ? `<p class="gs-cn${s.cn ? '' : ' loading'}" data-idx="${idx}" data-filled="${s.cn ? '1' : '0'}">${s.cn ? escapeHtml(s.cn) : ''}</p>` : ''}
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                <button data-bm-idx="${idx}" class="btn-bookmark-row p-2 rounded-lg border ${isBookmarked(p, idx) ? 'bg-amber-50 border-amber-300 text-amber-600' : 'bg-white border-slate-200 text-slate-400 hover:text-amber-600'} transition" title="加书签（可从「书签」面板跳回）">
+                  <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+                </button>
                 <button data-star-idx="${idx}" class="btn-star-row p-2 rounded-lg border ${isHard ? 'bg-violet-50 border-violet-300 text-violet-600' : 'bg-white border-slate-200 text-slate-400 hover:text-violet-600'} transition" title="收藏难句">
                   <i data-lucide="star" class="w-3.5 h-3.5"></i>
                 </button>
@@ -4051,7 +4300,41 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    // 同一篇目被后端重建过（例如重新缓存、换音频后重新导入）时 id 会变，
+    // 表现就是"换了个音频，之前背熟的、打好的时间轴全没了"。
+    // 这里按"标题 + 句数"认亲，把状态搬过去，只在当前篇目完全没有状态时才搬。
+    function adoptPassageState(p) {
+      if (!p) return false;
+      const hasAny = ['timestamps', 'speech'].some(m =>
+        Object.keys(state[m] || {}).some(k => k.startsWith(p.id + '::'))
+      ) || (state.mastered && state.mastered[p.id]) || ((state.bookmarks || {})[p.id] || []).length;
+      if (hasAny) return false;
+      const twins = getAllPassages().filter(o =>
+        o.id !== p.id && o.title === p.title &&
+        (o.sentences || []).length === (p.sentences || []).length
+      );
+      if (!twins.length) return false;
+      const src = twins[0];
+      let moved = 0;
+      Object.keys(state.timestamps || {}).forEach(k => {
+        if (k.startsWith(src.id + '::')) { state.timestamps[p.id + k.slice(src.id.length)] = state.timestamps[k]; moved++; }
+      });
+      Object.keys(state.speech || {}).forEach(k => {
+        if (k.startsWith(src.id + '::')) { state.speech[p.id + k.slice(src.id.length)] = state.speech[k]; moved++; }
+      });
+      state.mastered = state.mastered || {};
+      if (state.mastered[src.id]) { state.mastered[p.id] = state.mastered[src.id]; moved++; }
+      state.bookmarks = state.bookmarks || {};
+      if ((state.bookmarks[src.id] || []).length) { state.bookmarks[p.id] = state.bookmarks[src.id].slice(); moved++; }
+      state.hardSentences = (state.hardSentences || []).map(item =>
+        item.pid === src.id ? { ...item, pid: p.id } : item
+      );
+      if (moved) saveState();
+      return moved > 0;
+    }
+
     function renderAll() {
+      adoptPassageState(getActivePassage());
       renderStats();
       renderPassageList();
       const active = getActivePassage();
@@ -4818,6 +5101,8 @@
             if (res.ok) {
               const data = await res.json();
               const target = ensureCustomCopy(p);
+              // 换音频只换音频：句子、时间轴、录音分数原样保留；先留一份底，万一后面重切还能退回
+              snapshotPassage(target, '换本地音频之前');
               target.audioUrl = data.audioUrl;
               state.activeId = target.id;
               saveState();
@@ -4881,6 +5166,11 @@
       document.getElementById('btnToggleHardSentence').addEventListener('click', () => {
         if (!getActivePassage()) return;
         toggleHardSentence(getActivePassage().id, state.sentenceIdx);
+      });
+      const bmCurBtn = document.getElementById('btnBookmarkCurrent');
+      if (bmCurBtn) bmCurBtn.addEventListener('click', () => {
+        toggleBookmark(state.sentenceIdx || 0);
+        renderSentenceNav();
       });
       const btnSpot = document.getElementById('btnRandomSentence');
       if (btnSpot) btnSpot.addEventListener('click', () => {
@@ -5032,6 +5322,13 @@
         const starBtn = e.target.closest('.btn-star-row');
         if (starBtn) {
           toggleHardSentence(getActivePassage().id, parseInt(starBtn.dataset.starIdx, 10));
+          return;
+        }
+        const bmBtn = e.target.closest('.btn-bookmark-row');
+        if (bmBtn) {
+          toggleBookmark(parseInt(bmBtn.dataset.bmIdx, 10));
+          renderStep1();
+          if (window.lucide) lucide.createIcons();
           return;
         }
         const tsBtn = e.target.closest('.btn-ts-mark');
@@ -5457,6 +5754,7 @@
           }
           if (!cues.length) { showToast('字幕里没解析出带时间轴的句子'); return; }
         }
+        if (cues.length) cues = mergeShortSentences(cues, MIN_SENTENCE_WORDS);
         const cnLines = rawCn ? rawCn.split(/\n+/).map(s => s.trim()).filter(Boolean) : [];
         const sentences = cues.length
           ? cues.map((c, i) => ({ en: c.en, cn: cnLines[i] || '' }))
@@ -5548,6 +5846,7 @@
     bindEvents();
     bindRecite();
     bindSubEditor();
+    bindBookmarks();
     bindCachePanel();
     renderSavedLinks();
     renderAll();

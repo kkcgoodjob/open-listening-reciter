@@ -122,6 +122,8 @@
 
 ### 3.5 句子切分（决定「一句」的边界，影响所有逐句功能）
 
+> 最小句长（2026-12-06 起）：**一句至少 5 个词**（`MIN_SENTENCE_WORDS=5`）。不足 5 词的碎片由 `merge_short_sentences()` 并进相邻句；前端 `mergeShortSentences()` 同口径（文本导入、字幕导入都走它）。
+
 > 时间轴口径（2026-12-06 起）：转写开 `word_timestamps=True`，由 `sentences_from_words()` 按词尾标点拼句并留白（`PAD_HEAD=0.18` / `PAD_TAIL=0.30`）；前一句 `end` 不超过后一句首词起点。段级 `merge_segments_into_sentences()` 只在模型没给词级时间时兜底。
 
 | 功能 | 函数 | 行号 | 备注 |
@@ -253,6 +255,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | PDF 报告（E4） | `exportReportPdf` | 复用 `ReportCore.toMarkdown` → 新窗口 HTML + 浏览器打印 |
 | 数据集导出（E12/H1） | `static/dataset.js`·`buildRows` / `toCsv` / `dataCard` + `exportDataset` | 报告 footer「导出数据集」，篇目 id 哈希、不含录音译文 |
 | 字幕编辑器（A8） | `bindSubEditor` / `renderSubRows` / `drawWave` / `prepareWave` | `static/waveform.js`·`peaks`，入口在原生音频盒「字幕编辑器」 |
+| 书签（句子级） | `toggleBookmark` / `isBookmarked` / `renderBookmarkBadge` / `renderBookmarkModal` | `state.bookmarks[pid]`，导航栏 `#btnBookmarkCurrent` + 面板 `#bookmarkModal` |
+| 句子状态留底/恢复 | `snapshotPassage` / `restorePassageSnapshot` / `latestSnapshot` | `state.passageSnapshots[pid]`（保留最近 3 份），换音频/重转写前自动存 |
+| 篇目重建后状态继承 | `adoptPassageState` | 按"标题 + 句数"认亲，`renderAll` 首步调用 |
+| 最小 5 词合并 | `mergeShortSentences`（前端）/ `merge_short_sentences`（后端） | 文本导入、字幕导入、转写拼句全部生效 |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -339,6 +345,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `showChunking` | 是否在句卡显示意群切分 | `#btnToggleChunking` |
 | `recite[pid]` | 整篇背诵存档 `{at,completion,matched,total,outputWords,ttr}` | `finishRecite`、报告词汇块 |
 | `spotHistory[]` | 抽句历史（最近 10 次，最近 3 句不重复抽） | `pickSpotSentence` |
+| `bookmarks` | `{pid: [idx...]}` 句子级书签 | `toggleBookmark`、`renderBookmarkModal` |
+| `passageSnapshots` | `{pid: [{at,reason,sentences,timestamps,speech,mastered,hard,bookmarks}]}` 最近 3 份 | `snapshotPassage`、`restorePassageSnapshot` |
 | `archived` | 归档快照 `{at,sentences,recorded,avgScore,mastered}` | `archivePassage`、`restorePassage` |
 | `feedLinks` | 拉取中心保存的渠道与节目链接（关窗不清空） | `upsertFeedLink`、`renderSavedLinks` |
 | `recRetention` / `autoSaveRecording` | 录音保留策略 / 是否自动存盘 | `pruneRecordings`、设置面板 |
@@ -355,7 +363,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**134 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**137 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -371,7 +379,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/lexical.test.js` | 5 | `LexicalCore` | 唯一率、实词计数、输入输出比三档、缺数据返回 null |
 | `tests/waveform.test.js` | 6 | `WaveformCore` | 桶数、静音保持 0、空输入、区间比例、重叠/空隙/倒置 |
 | `tests/dataset.test.js` | 5 | `DatasetCore` | 一行一次尝试、id 哈希、缺失留空、CSV 表头、数据卡片 |
-| `tests/ui.test.js` | 24 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
+| `tests/ui.test.js` | 27 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
@@ -434,6 +442,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
+| 一句最少几个词、碎片怎么并 | `backend/main.py`·`MIN_SENTENCE_WORDS` / `merge_short_sentences` + `index.html`·`mergeShortSentences` |
+| 书签、句子状态恢复 | `index.html`·`toggleBookmark` / `snapshotPassage` / `restorePassageSnapshot` / `adoptPassageState` |
 | 断句时间轴差半个词、句尾被切 | `backend/main.py`·`sentences_from_words` / `PAD_HEAD` / `PAD_TAIL` + 字幕编辑器「整篇微调」 |
 | 字幕编辑器 / 波形 / 时间轴校对 | `static/waveform.js` + `index.html`·`bindSubEditor` / `prepareWave` / `drawWave` |
 | 数据集导出字段 | `static/dataset.js`（`COLUMNS` / `buildRows` / `dataCard`） |

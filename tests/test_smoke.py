@@ -125,15 +125,19 @@ def test_sentences_from_words_pads_head_and_tail():
     words = [
         SimpleNamespace(word=" The", start=1.00, end=1.15),
         SimpleNamespace(word=" majority", start=1.15, end=1.55),
-        SimpleNamespace(word=" procrastinates.", start=1.55, end=2.30),
+        SimpleNamespace(word=" of", start=1.55, end=1.65),
+        SimpleNamespace(word=" students", start=1.65, end=1.95),
+        SimpleNamespace(word=" procrastinates.", start=1.95, end=2.30),
         SimpleNamespace(word=" They", start=2.60, end=2.75),
-        SimpleNamespace(word=" delay", start=2.75, end=3.00),
-        SimpleNamespace(word=" it.", start=3.00, end=3.40),
+        SimpleNamespace(word=" always", start=2.75, end=2.90),
+        SimpleNamespace(word=" delay", start=2.90, end=3.00),
+        SimpleNamespace(word=" their", start=3.00, end=3.20),
+        SimpleNamespace(word=" work.", start=3.20, end=3.40),
     ]
     out = sentences_from_words(words)
     assert len(out) == 2
-    assert out[0]["en"] == "The majority procrastinates."
-    assert out[1]["en"] == "They delay it."
+    assert out[0]["en"] == "The majority of students procrastinates."
+    assert out[1]["en"] == "They always delay their work."
     assert abs(out[0]["start"] - (1.00 - PAD_HEAD)) < 0.011
     assert out[0]["end"] <= 2.60 - 0.019, "前一句不能压到后一句第一个词"
     assert abs(out[1]["end"] - (3.40 + PAD_TAIL)) < 0.011
@@ -153,10 +157,56 @@ def test_sentences_from_words_keeps_min_duration():
     from types import SimpleNamespace
     from backend.main import sentences_from_words
 
-    out = sentences_from_words([
-        SimpleNamespace(word=" A.", start=1.00, end=1.01),
-        SimpleNamespace(word=" B.", start=1.02, end=1.03),
-    ])
+    out = sentences_from_words(
+        [
+            SimpleNamespace(word=" A.", start=1.00, end=1.01),
+            SimpleNamespace(word=" B.", start=1.02, end=1.03),
+        ],
+        min_words=1,
+    )
     assert len(out) == 2
     for s in out:
         assert s["end"] - s["start"] >= 0.2
+
+
+def test_short_sentences_merge_into_neighbours():
+    """少于 5 个词的句子要并进相邻句，不单独成句。"""
+    from backend.main import split_into_sentences
+
+    out = split_into_sentences("Yes. This is a proper sentence with enough words. Really? Another complete sentence follows here.")
+    assert len(out) == 2, [s["en"] for s in out]
+    assert out[0]["en"].startswith("Yes. This is a proper sentence")
+    assert out[1]["en"].endswith("Another complete sentence follows here.")
+
+
+def test_first_short_sentence_merges_forward():
+    from backend.main import split_into_sentences
+
+    out = split_into_sentences("OK. The rest of this sentence carries the meaning.")
+    assert len(out) == 1
+    assert out[0]["en"].startswith("OK. The rest")
+
+
+def test_single_short_passage_is_kept():
+    from backend.main import split_into_sentences, MIN_SENTENCE_WORDS
+
+    out = split_into_sentences("Too short.")
+    assert len(out) == 1
+    assert MIN_SENTENCE_WORDS == 5
+
+
+def test_word_level_sentences_still_respect_min_words():
+    from types import SimpleNamespace
+    from backend.main import sentences_from_words
+
+    words = [
+        SimpleNamespace(word=" Yes.", start=0.0, end=0.2),
+        SimpleNamespace(word=" This", start=0.6, end=0.8),
+        SimpleNamespace(word=" sentence", start=0.8, end=1.0),
+        SimpleNamespace(word=" has", start=1.0, end=1.1),
+        SimpleNamespace(word=" enough", start=1.1, end=1.3),
+        SimpleNamespace(word=" words.", start=1.3, end=1.6),
+    ]
+    out = sentences_from_words(words)
+    assert len(out) == 1, [s["en"] for s in out]
+    assert out[0]["start"] == 0.0
