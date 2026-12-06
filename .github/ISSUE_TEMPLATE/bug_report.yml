@@ -1,55 +1,60 @@
-name: Bug report
-description: Report a reproducible problem in the desktop application.
-title: "[Bug]: "
+name: 问题反馈（Bug）
+description: 某个功能不对、崩了、或者结果明显算错
+title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Remove API keys, personal learning records, private audio, and sensitive paths before submitting.
+        谢谢反馈。为了让问题能复现，请尽量把下面几项填全；涉及数据的部分可以先脱敏。
+  - type: dropdown
+    id: run-mode
+    attributes:
+      label: 你怎么启动的
+      options:
+        - 便携版 exe（release 里的 zip 解压）
+        - 源码启动（start.bat / start.sh）
+        - 其他
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
-      label: App version
-      placeholder: 2.6.3
-    validations:
-      required: true
-  - type: dropdown
-    id: package
-    attributes:
-      label: Package
-      options:
-        - Offline large package
-        - Portable package
-        - Source checkout
-    validations:
-      required: true
-  - type: input
-    id: windows
-    attributes:
-      label: Windows version
-      placeholder: Windows 11 24H2
+      label: 版本
+      description: 顶栏或设置页显示的版本号；源码启动可以写 commit 前 7 位
+      placeholder: v0.2.0 / fe9983e
     validations:
       required: true
   - type: textarea
-    id: steps
+    id: what
     attributes:
-      label: Reproduction steps
+      label: 发生了什么
+      description: 你在第几步、点了什么、期望看到什么、实际看到什么
       placeholder: |
-        1. Open ...
-        2. Click ...
-        3. Observe ...
+        第 2 步点「显示出意群」后……
+        期望：每句下面出现斜杠切分
+        实际：……
     validations:
       required: true
   - type: textarea
-    id: expected
+    id: repro
     attributes:
-      label: Expected behavior
-    validations:
-      required: true
+      label: 复现步骤
+      placeholder: |
+        1. 导入 SRT 字幕
+        2. 进入第 4 步
+        3. 点「整篇背一遍」并录 20 秒
+        4. 结果……
   - type: textarea
-    id: observed
+    id: env
     attributes:
-      label: Actual behavior
-    validations:
-      required: true
+      label: 环境
+      placeholder: |
+        Windows 11 23H2 / Chrome 131
+        Whisper 是否已安装：是 / 否
+        数据目录：默认 / 自定义（路径）
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图（可选）
+      description: 便携版日志在程序目录的 `app.log`；截图可以直接拖进来

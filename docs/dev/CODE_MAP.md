@@ -249,6 +249,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 词汇量 / 输入输出比（E1） | `static/lexical.js`·`analyze` / `ioRatio` | 报告 passage 里的「词汇」块，输出词数来自 `state.recite[pid]` |
 | 整篇抽句（B9） | `pickSpotSentence` | 句导航「抽一句」，弱句加权、最近 3 句不重复，记 `state.spotHistory` |
 | PDF 报告（E4） | `exportReportPdf` | 复用 `ReportCore.toMarkdown` → 新窗口 HTML + 浏览器打印 |
+| 数据集导出（E12/H1） | `static/dataset.js`·`buildRows` / `toCsv` / `dataCard` + `exportDataset` | 报告 footer「导出数据集」，篇目 id 哈希、不含录音译文 |
+| 字幕编辑器（A8） | `bindSubEditor` / `renderSubRows` / `drawWave` / `prepareWave` | `static/waveform.js`·`peaks`，入口在原生音频盒「字幕编辑器」 |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -297,6 +299,14 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `extractContour(pcm, sr)` 自相关求 F0（40ms 帧 / 20ms 跳，静音与低置信帧留 `null`，再过中值滤波）· `resample(contour, n)` 等间隔取 n 点 · `toSemitones` 转半音并减均值（只留形状） · `compare(a, b)` DTW 平均代价 → `similarity 0..1` · `summarize` 句尾下坠（半音）/音域。没有参考音时只比"这次 vs 上次"。
 
+### `WaveformCore` — `static/waveform.js`（波形）
+
+`peaks(pcm, buckets, sampleRate)` 压成 0..1 的桶包络（静音保持 0，不因归一化被抬高）· `rangeToRatio(start,end,duration)` 映射到画布比例 · `checkRanges(items)` 找重叠 / 空隙>1.5s / 起止倒置 / 未打点。
+
+### `DatasetCore` — `static/dataset.js`（练习数据集）
+
+`buildRows(state)` 一行一次录音尝试（老的单条记录按一次算）· `toCsv(rows)` 固定列序 · `dataCard(rows)` 生成列说明 Markdown · `hashId` 把篇目 id 换成 `p+hash`，不暴露标题。
+
 ### `FillerCore` — `static/filler.js`（填充词）
 
 `analyze(transcript, {durationSec})` → 犹豫音（um/uh/er/hmm，直接算）/ 话语标记（like/you know/basically…，只报数）/ 连续重复卡壳（"the the"）/ 每 100 词与每分钟次数。词表是 `HESITATIONS` 与 `DISCOURSE` 两个常量。
@@ -343,7 +353,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**122 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**134 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -357,7 +367,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/subtitle.test.js` | 5 | `SubtitleCore` | srt/vtt/lrc 解析、碎片合并 |
 | `tests/filler.test.js` | 5 | `FillerCore` | 犹豫音/话语标记分开、重复卡壳、每分钟次数、空输入 |
 | `tests/lexical.test.js` | 5 | `LexicalCore` | 唯一率、实词计数、输入输出比三档、缺数据返回 null |
-| `tests/ui.test.js` | 23 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
+| `tests/waveform.test.js` | 6 | `WaveformCore` | 桶数、静音保持 0、空输入、区间比例、重叠/空隙/倒置 |
+| `tests/dataset.test.js` | 5 | `DatasetCore` | 一行一次尝试、id 哈希、缺失留空、CSV 表头、数据卡片 |
+| `tests/ui.test.js` | 24 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
@@ -420,5 +432,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
+| 字幕编辑器 / 波形 / 时间轴校对 | `static/waveform.js` + `index.html`·`bindSubEditor` / `prepareWave` / `drawWave` |
+| 数据集导出字段 | `static/dataset.js`（`COLUMNS` / `buildRows` / `dataCard`） |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |
 | 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |

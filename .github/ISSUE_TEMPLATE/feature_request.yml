@@ -1,38 +1,40 @@
-name: Feature request
-description: Propose a focused improvement.
-title: "[Feature]: "
+name: 功能建议
+description: 想要一个现在没有的能力，或觉得某个口径不合理
+title: "[Feature] "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前建议先看 `docs/METHOD.md`（口径）与 `docs/COMPARISON.md`（定位）。
+        本项目有一条硬约束：**只做能测的量，不猜词汇难度与发音好坏**。需要参考音或声学模型的评分，请说明打算怎么验证。
   - type: textarea
     id: problem
     attributes:
-      label: User problem
-      description: What practical study or desktop workflow is blocked?
+      label: 你遇到的具体问题
+      description: 描述场景，不要直接跳到方案
+      placeholder: 练整篇背诵时，我总是第 7 句卡住，但软件只说"全文完成度 78%"，看不出卡在哪。
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed behavior
+      label: 你希望的解决办法
+      placeholder: 逐句显示"这一句卡了几次"，并能直接跳到那一句重录。
+    validations:
+      required: true
+  - type: dropdown
+    id: measure
+    attributes:
+      label: 这个功能靠什么数据判断
+      options:
+        - 已有数据就能算（录音、转写、时间轴、分数）
+        - 需要新采集的数据（说明采集方式）
+        - 需要模型或参考音（说明验证方式）
+        - 说不清
     validations:
       required: true
   - type: textarea
-    id: alternatives
+    id: alternative
     attributes:
-      label: Alternatives considered
-  - type: dropdown
-    id: scope
-    attributes:
-      label: Primary area
-      options:
-        - Listening and dictation
-        - Reading
-        - Writing
-        - Speaking
-        - Vocabulary and review
-        - Desktop packaging
-        - Data, privacy, and backup
-        - Documentation
-        - Other
-    validations:
-      required: true
+      label: 你现在的替代做法（可选）

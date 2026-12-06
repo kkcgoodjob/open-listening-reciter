@@ -599,3 +599,35 @@ test('「抽一句」会把当前句换成另一句，并记进 spotHistory', as
     page.close();
   }
 });
+
+// ---------------- 字幕编辑器（A8） ----------------
+
+test('字幕编辑器：能打开、能手填起止、保存后写进 timestamps', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnSubtitleEditor');
+    await page.settle();
+    assert.equal(page.isHidden('#subEditorModal'), false, '点入口要弹出编辑器');
+    assert.ok(page.eval("document.querySelectorAll('#subRows [data-sub-field=\"start\"]').length >= 1"));
+
+    page.eval(`(() => {
+      const s = document.querySelector('#subRows [data-sub-no="1"][data-sub-field="start"]');
+      const e = document.querySelector('#subRows [data-sub-no="1"][data-sub-field="end"]');
+      s.value = '1.2'; s.dispatchEvent(new Event('input', { bubbles: true }));
+      e.value = '4.5'; e.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    page.click('#btnSubSave');
+    await page.settle();
+
+    const p = page.eval('getActivePassage().id');
+    const ts = page.eval(`state.timestamps[getActivePassage().id + '::0']`);
+    assert.equal(ts.start, 1.2);
+    assert.equal(ts.end, 4.5);
+    assert.equal(ts.source, 'manual');
+    assert.equal(page.isHidden('#subEditorModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
