@@ -372,6 +372,7 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**
 - `node --test tests/*.test.js` 80 条全过（新增 review 3 条 + ui 2 条）；`pytest -q` 9 条全过。
+- 界面真机（Windows 源码版 + Chrome headless，见 `docs/dev/screenshots/`）：`review_backfill_before.png` 提示「有 3 句历史低分句还没进计划」，`review_backfill_after.png` 补排后三条按 43 / 61 / 听写排序全部「今日到期」，顶栏徽标 0 → 3。
 - 页面实测：一个篇目 3 句，第 1 句 45 分、第 2 句 88 分、第 3 句听写连错 3 次 → 打开复习中心提示 2 句；点补排后两条进入「按句子」，第 1 句 45 分排最前，顶栏徽标变 2；归档篇目不参与扫描。
 
 **遗留**
