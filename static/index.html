@@ -1230,7 +1230,7 @@
         const info = await res.json();
         backendOnline = true;
         whisperAvailable = Boolean(info.whisper_available);
-        pill.textContent = '本地后端已连接';
+        pill.textContent = info.version ? `本地后端已连接 · v${info.version}` : '本地后端已连接';
         pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700';
         if (whisperAvailable) document.getElementById('whisperOptionRow').classList.remove('hidden');
         try {

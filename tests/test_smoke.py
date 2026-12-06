@@ -1,5 +1,7 @@
 import sqlite3
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from backend.main import DB_PATH, OFFICIAL_SOURCES, app
@@ -16,7 +18,7 @@ def test_health_reports_local_app_version() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["mode"] == "local_fullstack"
-    assert payload["version"] == "2.7.0"
+    assert payload["version"] == "2.8.0"
 
 
 def test_home_serves_the_application_shell() -> None:
@@ -149,7 +151,8 @@ def test_sentences_from_words_single_word_and_empty():
 
     assert sentences_from_words([]) == []
     one = sentences_from_words([SimpleNamespace(word=" Hi.", start=0.5, end=0.7)])
-    assert len(one) == 1 and one[0]["start"] == 0.32 and one[0]["end"] == 1.0
+    assert len(one) == 1 and one[0]["start"] == 0.32
+    assert abs(one[0]["end"] - (0.7 + 0.24)) < 0.011
 
 
 def test_sentences_from_words_keeps_min_duration():

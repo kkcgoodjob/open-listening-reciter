@@ -709,13 +709,14 @@ test('句尾落点会被下一句句首夹住，不吞掉下一个词', async ()
   const page = await mountPage({
     state: makeState({
       timestamps: {
-        'p-test::0': { start: 0, end: 5.9, source: 'manual' },
+        'p-test::0': { start: 0, end: 6.4, source: 'manual' },
         'p-test::1': { start: 6.1, end: 9, source: 'manual' }
       }
     })
   });
   try {
-    const stop = page.eval('segmentStopFor(getActivePassage(), 0, 5.9)');
+    // 时间轴把句尾标到 6.4（已经越到下一句 6.1 之后），播放时按下一句首词夹回 6.05
+    const stop = page.eval('segmentStopFor(getActivePassage(), 0, 6.4)');
     assert.ok(Math.abs(stop - 6.05) < 1e-6, 'should clamp to next.start - 0.05, got ' + stop);
     // 下一句很远时不动
     const stop2 = page.eval(`(() => {
@@ -732,7 +733,7 @@ test('句尾落点会被下一句句首夹住，不吞掉下一个词', async ()
 test('定点停：currentTime 到点就暂停并回落到句尾', async () => {
   const page = await mountPage();
   try {
-    const done = page.eval(`(() => {
+    const done = await page.eval(`(() => {
       const player = document.getElementById('nativeAudioPlayer');
       let paused = false, t = 0;
       Object.defineProperty(player, 'paused', { get: () => paused, configurable: true });

@@ -259,6 +259,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 句子状态留底/恢复 | `snapshotPassage` / `restorePassageSnapshot` / `latestSnapshot` | `state.passageSnapshots[pid]`（保留最近 3 份），换音频/重转写前自动存 |
 | 篇目重建后状态继承 | `adoptPassageState` | 按"标题 + 句数"认亲，`renderAll` 首步调用 |
 | 最小 5 词合并 | `mergeShortSentences`（前端）/ `merge_short_sentences`（后端） | 文本导入、字幕导入、转写拼句全部生效 |
+| 句界按音频能量校准 | `audio_envelope_db` / `_gap_valley` / `_trim_energy_start`（后端） | 句尾切两句之间的静音谷底，句首切真正起声处；没有音频时退回 `PAD_HEAD/PAD_TAIL` |
+| 播放定点停 | `armSegmentStop` / `cancelSegmentStop` / `segmentStopFor`（前端） | rAF 逐帧比对 `currentTime`，提前 `STOP_LEAD=0.03s` 停并回落到句尾；同时被下一句句首夹住 |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -363,7 +365,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**137 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**139 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
@@ -379,7 +381,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `tests/lexical.test.js` | 5 | `LexicalCore` | 唯一率、实词计数、输入输出比三档、缺数据返回 null |
 | `tests/waveform.test.js` | 6 | `WaveformCore` | 桶数、静音保持 0、空输入、区间比例、重叠/空隙/倒置 |
 | `tests/dataset.test.js` | 5 | `DatasetCore` | 一行一次尝试、id 哈希、缺失留空、CSV 表头、数据卡片 |
-| `tests/ui.test.js` | 27 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
+| `tests/ui.test.js` | 29 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
 **页面级测试怎么跑**（`tests/helpers/page.js` 是脚手架，不是业务代码）：
@@ -444,6 +446,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
 | 一句最少几个词、碎片怎么并 | `backend/main.py`·`MIN_SENTENCE_WORDS` / `merge_short_sentences` + `index.html`·`mergeShortSentences` |
 | 书签、句子状态恢复 | `index.html`·`toggleBookmark` / `snapshotPassage` / `restorePassageSnapshot` / `adoptPassageState` |
+| 句尾咬到下一句第一个词 / 播放晚停 | `backend/main.py`·`_gap_valley` + `index.html`·`armSegmentStop` |
 | 断句时间轴差半个词、句尾被切 | `backend/main.py`·`sentences_from_words` / `PAD_HEAD` / `PAD_TAIL` + 字幕编辑器「整篇微调」 |
 | 字幕编辑器 / 波形 / 时间轴校对 | `static/waveform.js` + `index.html`·`bindSubEditor` / `prepareWave` / `drawWave` |
 | 数据集导出字段 | `static/dataset.js`（`COLUMNS` / `buildRows` / `dataCard`） |
