@@ -109,3 +109,32 @@ test('时间轴汇总：越界分数被夹到 0–100', () => {
   assert.strictEqual(t.bars[0].score, 100);
   assert.strictEqual(t.bars[1].score, 0);
 });
+
+test('FC 折算：时长贴合且无卡顿 -> 7.5 档', () => {
+  const pcm = build([{ ms: 100 }, { ms: 1400, tone: true }, { ms: 100 }]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1400, words: 28 });
+  const b = S.estimateFluencyBand(r);
+  assert.strictEqual(b.band, 7.5);
+  assert.ok(b.reasons.length > 0);
+  assert.ok(b.caveat.includes('发音'));
+});
+
+test('FC 折算：明显偏慢 + 多次停顿 -> 6 分以下', () => {
+  const pcm = build([
+    { ms: 200 }, { ms: 700, tone: true }, { ms: 500 },
+    { ms: 700, tone: true }, { ms: 500 },
+    { ms: 700, tone: true }, { ms: 500 },
+    { ms: 700, tone: true },
+  ]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1400, words: 28 });
+  const b = S.estimateFluencyBand(r);
+  assert.ok(b.band <= 6, `band=${b.band}`);
+  assert.strictEqual(b.level !== 'good', true);
+});
+
+test('FC 折算：没录到人声时给 null 而不是瞎打分', () => {
+  const pcm = build([{ ms: 1000 }]);
+  const r = S.measureRecitation(pcm, SR, { durationMs: 1000, words: 20 });
+  const b = S.estimateFluencyBand(r);
+  assert.strictEqual(b.band, null);
+});

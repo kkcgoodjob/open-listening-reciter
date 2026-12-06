@@ -1726,6 +1726,18 @@
       chips.push(chip('停顿', r.pauseCount + ' 处' + (r.pauseCount ? ' · ' + (r.pauseTotalMs / 1000).toFixed(1) + 's' : '')));
       chips.push(chip('起句延迟', (r.startMs / 1000).toFixed(1) + 's'));
 
+      const fb = window.SpeechCore && SpeechCore.estimateFluencyBand
+        ? SpeechCore.estimateFluencyBand(r)
+        : { band: null, reasons: [], caveat: '' };
+      const bandLine = fb.band === null ? '' : `
+        <div class="pt-1.5 border-t border-white/70">
+          <div class="text-[11px] font-semibold text-slate-800">流利度折算 ≈ <span class="text-indigo-700 text-sm">${fb.band.toFixed(1)}</span>
+            <span class="font-normal text-slate-500">（口语 FC 维度）</span>
+          </div>
+          <div class="text-[10px] text-slate-500 mt-0.5">依据：${escapeHtml(fb.reasons.join('；'))}</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(fb.caveat)}</div>
+        </div>`;
+
       card.className = `rounded-xl border ${tone[0]} ${tone[1]} p-3.5 space-y-2`;
       card.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1734,7 +1746,8 @@
         </div>
         <ul class="text-xs text-slate-700 space-y-1 list-disc pl-4">
           ${r.advice.map(t => `<li>${escapeHtml(t)}</li>`).join('')}
-        </ul>`;
+        </ul>
+        ${bandLine}`;
       card.classList.remove('hidden');
     }
 

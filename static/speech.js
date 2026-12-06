@@ -209,7 +209,55 @@
     };
   }
 
+  /**
+   * 口语「流利与连贯（FC）」折算：只用时长与停顿这类可测的量。
+   * 明确不做 LR / GRA / P —— 那三项需要语义与发音评估，靠现有数据只能瞎猜。
+   * @param {object} r measureRecitation() 的返回值
+   * @returns {{band:number|null, level:string, reasons:string[], caveat:string}}
+   */
+  function estimateFluencyBand(r) {
+    if (!r || !r.spanMs) {
+      return { band: null, level: 'unknown', reasons: ['这句没录到有效人声，无法折算'], caveat: '' };
+    }
+    var band = 7.5;
+    var reasons = [];
+
+    if (r.ratio !== null && r.ratio !== undefined) {
+      var dev = Math.abs(r.ratio - 1);
+      if (dev <= 0.05) { band = 7.5; reasons.push('时长与原声几乎一致（' + Math.round(r.ratio * 100) + '%）'); }
+      else if (dev <= 0.10) { band = 7.0; reasons.push('时长偏差 ' + Math.round(dev * 100) + '%，节奏基本跟上'); }
+      else if (dev <= 0.18) { band = 6.5; reasons.push('时长偏差 ' + Math.round(dev * 100) + '%，语速还差一档'); }
+      else if (dev <= 0.28) { band = 6.0; reasons.push('时长偏差 ' + Math.round(dev * 100) + '%，明显赶或拖'); }
+      else { band = 5.5; reasons.push('时长偏差 ' + Math.round(dev * 100) + '%，节奏没跟上原声'); }
+    } else {
+      band = 6.5;
+      reasons.push('本句没有原声时长参照，按停顿与起句估');
+    }
+
+    // 停顿占比：一句只有几秒，用"每分钟停顿次数"会被放大成假警报，
+    // 改成"停顿时长 / 说话跨度"，短句长句都能比。
+    var coverage = r.spanMs ? r.pauseTotalMs / r.spanMs : 0;
+    if (coverage >= 0.25) { band -= 1; reasons.push('停顿占 ' + Math.round(coverage * 100) + '% 的时间，卡顿偏多'); }
+    else if (coverage >= 0.12) { band -= 0.5; reasons.push('停顿占 ' + Math.round(coverage * 100) + '% 的时间，有卡顿'); }
+    else if (r.pauseCount === 0) { reasons.push('全程没有明显卡顿'); }
+    else { reasons.push('停顿只占 ' + Math.round(coverage * 100) + '%，基本流畅'); }
+    if (r.pauseCount >= 3) { band -= 0.5; reasons.push('断了 ' + r.pauseCount + ' 次，意群切得太碎'); }
+
+    if (r.longestPauseMs > 1200) { band -= 0.5; reasons.push('最长一次停了 ' + (r.longestPauseMs / 1000).toFixed(1) + 's，属于明显中断'); }
+    if (r.startMs > 1500) { band -= 0.5; reasons.push('起句犹豫 ' + (r.startMs / 1000).toFixed(1) + 's'); }
+
+    band = Math.max(4, Math.min(8, Math.round(band * 2) / 2));
+    var level = band >= 7 ? 'good' : (band >= 6 ? 'fair' : 'weak');
+    return {
+      band: band,
+      level: level,
+      reasons: reasons,
+      caveat: '仅折算流利与连贯（FC）；词汇、语法、发音需要语义与音素级评估，这里不做猜测。',
+    };
+  }
+
   return {
+    estimateFluencyBand: estimateFluencyBand,
     buildEnvelope: buildEnvelope,
     analyzeEnvelope: analyzeEnvelope,
     measureRecitation: measureRecitation,
