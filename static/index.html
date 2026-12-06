@@ -415,6 +415,9 @@
               <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
               <span>一键翻译本篇</span>
             </button>
+            <button id="btnToggleChunking" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition">
+              <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5"></i><span>显示出意群</span>
+            </button>
             <button id="btnToggleTranslation" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition">
               <i data-lucide="languages" class="w-3.5 h-3.5"></i>
               <span>隐藏中文翻译</span>
@@ -516,6 +519,7 @@
               <span>开始录音自检</span>
             </button>
             <span id="recordStatus" class="text-xs text-slate-500">录下自己的背诵，对比原音频检查连读与卡顿</span>
+            <button id="btnOpenRecite" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold transition">整篇背一遍</button>
           </div>
           <audio id="recordedAudioPlayer" controls class="hidden h-9 max-w-full"></audio>
         </div>
@@ -597,6 +601,31 @@
   </div>
 
   <!-- Self-check Report Modal -->
+  <!-- Full Recitation Check Modal -->
+  <div id="reciteModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[86vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="mic-2" class="w-4 h-4 text-indigo-600"></i>
+            全文背诵检测
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">不看稿，从第一句背到最后一句；录完自动转写，逐句告诉你哪句背下来了、哪句卡住</p>
+        </div>
+        <button id="btnCloseRecite" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3 overflow-y-auto">
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="btnReciteRecord" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition">
+            <i data-lucide="mic" class="w-4 h-4"></i><span>开始整篇背诵</span>
+          </button>
+          <span id="reciteStatus" class="text-xs text-slate-500">最长 5 分钟，中途可以停</span>
+        </div>
+        <div id="reciteResult" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
@@ -611,6 +640,7 @@
             <button data-scope="7" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">近 7 天</button>
             <button data-scope="30" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">近 30 天</button>
             <button data-scope="milestone" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">十篇里程碑</button>
+            <button data-scope="metrics" class="report-scope px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">六指标</button>
           </div>
         </div>
         <button id="btnCloseReport" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1007,6 +1037,7 @@
       savedAt: 0,
       loopSentence: false,
       showTranslation: true,
+      showChunking: false,
       paraMode: 'sentence',   // 精读视图：sentence 按句 / para 按段（仅本次会话，不入库）
       clozeLevel: 1,
       clozeScope: 'sentence',
@@ -1868,14 +1899,31 @@
         const ref = hasRef ? { durationMs: (ts.end - ts.start) * 1000, words } : { words };
         const r = window.SpeechCore.measureRecitation(pcm, audio.sampleRate, ref);
         if (ctx.close) ctx.close();
-        renderRecitationCard(r, hasRef);
+        const prevAttempts = (state.speech[tsKey(p.id, idx)] || {}).attempts || [];
+        const prevCurve = prevAttempts.length ? prevAttempts[prevAttempts.length - 1].prosodyCurve : null;
+        let prosody = null;
+        if (window.ProsodyCore) {
+          try {
+            const curve = ProsodyCore.resample(ProsodyCore.extractContour(pcm, audio.sampleRate), 24);
+            if (curve) {
+              prosody = {
+                curve,
+                summary: ProsodyCore.summarize(curve),
+                vsPrev: prevCurve ? ProsodyCore.compare(curve, prevCurve) : null
+              };
+            }
+          } catch (e) { prosody = null; }
+        }
+        renderRecitationCard(r, hasRef, [], prosody);
         const fb = window.SpeechCore && SpeechCore.estimateFluencyBand ? SpeechCore.estimateFluencyBand(r) : { band: null };
         const node = recordAttempt(tsKey(p.id, idx), {
           score: r.score, ratio: r.ratio, wpm: r.wpm, refWpm: r.refWpm || null,
           pauseCount: r.pauseCount, pauseTotalMs: r.pauseTotalMs, spanMs: r.spanMs,
-          startMs: r.startMs, band: fb.band, at: Date.now()
+          startMs: r.startMs, band: fb.band, at: Date.now(),
+          prosodyCurve: prosody ? prosody.curve.map(v => Math.round(v * 10) / 10) : null,
+          tailDrop: prosody && prosody.summary ? prosody.summary.tailDrop : null
         });
-        renderRecitationCard(r, hasRef, node.attempts);
+        renderRecitationCard(r, hasRef, node.attempts, prosody);
         renderScoreTimeline();
         maybeEnqueueSentence(tsKey(p.id, idx), r.score, 'speech', `第 ${idx + 1} 句`);
       } catch (err) {
@@ -1908,7 +1956,37 @@
         </div>`;
     }
 
-    function renderRecitationCard(r, hasRef, attempts) {
+    function prosodyBlock(prosody) {
+      if (!prosody || !prosody.curve) return '';
+      const vals = prosody.curve;
+      const min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+      const span = Math.max(1, max - min);
+      const W = 100, H = 28;
+      const pts = vals.map((v, i) => {
+        const x = (i / (vals.length - 1)) * W;
+        const y = H - 2 - ((v - min) / span) * (H - 4);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const sm = prosody.summary || {};
+      const trendText = sm.trend === 'falling' ? `句尾下坠 ${Math.abs(sm.tailDrop)} 个半音`
+        : sm.trend === 'rising' ? `句尾上扬 ${sm.tailDrop} 个半音` : '句尾基本持平';
+      const vs = prosody.vsPrev && typeof prosody.vsPrev.similarity === 'number'
+        ? `<span class="font-bold ${prosody.vsPrev.similarity >= 0.75 ? 'text-emerald-600' : prosody.vsPrev.similarity >= 0.5 ? 'text-amber-600' : 'text-rose-600'}">与上次相似 ${Math.round(prosody.vsPrev.similarity * 100)}%</span>`
+        : '<span class="text-slate-400">再录一次就能比"像不像上次"</span>';
+      return `
+        <div class="pt-1.5 border-t border-white/70 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-semibold text-slate-800">语调曲线（基频 F0）</div>
+            <div class="text-[10px] text-slate-500">${trendText}</div>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="w-full h-8">
+            <polyline points="${pts}" fill="none" stroke="#0ea5e9" stroke-width="0.8" stroke-linejoin="round" />
+          </svg>
+          <div class="text-[10px] text-slate-500">${vs} · 音域 ${sm.range} 个半音（只比形状，不比男女声音高）</div>
+        </div>`;
+    }
+
+    function renderRecitationCard(r, hasRef, attempts, prosody) {
       const card = document.getElementById('recitationCard');
       if (!card) return;
       const tone = r.level === 'smooth' ? ['border-emerald-200', 'bg-emerald-50', 'text-emerald-700']
@@ -1943,6 +2021,7 @@
           ${r.advice.map(t => `<li>${escapeHtml(t)}</li>`).join('')}
         </ul>
         ${bandLine}
+        ${prosodyBlock(prosody)}
         ${attemptsSparkline(attempts)}
         <div class="pt-1.5 border-t border-white/70 flex flex-wrap items-center justify-between gap-2">
           <span class="text-[11px] text-slate-500">想知道哪几个词没读出来？把这段录音转成文字，跟原句逐词对一遍。</span>
@@ -1958,7 +2037,10 @@
         return {
           no: i + 1, en: s.en || '', cn: s.cn || '',
           score: rec.score, band: rec.band, ratio: rec.ratio, wpm: rec.wpm, refWpm: rec.refWpm,
-          pauseCount: rec.pauseCount, pauseTotalMs: rec.pauseTotalMs, spanMs: rec.spanMs, startMs: rec.startMs
+          pauseCount: rec.pauseCount, pauseTotalMs: rec.pauseTotalMs, spanMs: rec.spanMs, startMs: rec.startMs,
+          hitRate: (Array.isArray(rec.attempts) && rec.attempts.length && typeof rec.attempts[rec.attempts.length - 1].hitRate === 'number')
+            ? rec.attempts[rec.attempts.length - 1].hitRate
+            : (typeof rec.hitRate === 'number' ? rec.hitRate : null)
         };
       });
     }
@@ -1967,6 +2049,11 @@
 
     function buildCurrentReport() {
       if (!window.ReportCore) return null;
+      if (reportScope === 'metrics') {
+        const p = getActivePassage();
+        if (!p) return null;
+        return ReportCore.buildMetrics(collectSentenceRows(p));
+      }
       if (reportScope === 'milestone') {
         const passages = getAllPassages().map(p => {
           const points = {};
@@ -2015,6 +2102,46 @@
         mistakes, hardSentences,
         studySeconds: state.studySeconds
       });
+    }
+
+    function sparkline(values, unit) {
+      const pts = [];
+      const max = 100, min = 0;
+      const width = 100, height = 26;
+      values.forEach((v, i) => {
+        if (v === null || v === undefined) return;
+        const x = values.length > 1 ? (i / (values.length - 1)) * width : width / 2;
+        const y = height - 3 - ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * (height - 6);
+        pts.push([x, y, v]);
+      });
+      if (!pts.length) return '<div class="h-[26px] flex items-center text-[10px] text-slate-300">暂无数据</div>';
+      const line = pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const dots = pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="1.3" fill="#4f46e5" />`).join('');
+      return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" class="w-full h-[26px]">
+        <polyline points="${line}" fill="none" stroke="#4f46e5" stroke-width="0.7" />
+        ${dots}
+      </svg>`;
+    }
+
+    function renderMetrics(report) {
+      const body = document.getElementById('reportBody');
+      const cards = report.series.map(s => {
+        const avg = s.avg === null ? '—' : s.avg + (s.unit ? ' ' + s.unit : '');
+        const range = s.count ? `区间 ${s.min} – ${s.max}` : '还没录过这项';
+        return `
+          <div class="p-3 rounded-xl border border-slate-200 bg-white">
+            <div class="flex items-baseline justify-between">
+              <div class="text-[11px] font-semibold text-slate-600">${escapeHtml(s.label)}</div>
+              <div class="text-sm font-bold text-slate-900">${avg}</div>
+            </div>
+            ${sparkline(s.values, s.unit)}
+            <div class="text-[10px] text-slate-400">${escapeHtml(range)} · ${s.count}/${report.total} 句有数据</div>
+          </div>`;
+      }).join('');
+      body.innerHTML = `
+        <div class="text-xs text-slate-500">当前篇目 ${report.total} 句，横轴就是第 1 句到第 ${report.total} 句；六个指标都来自实际录音，缺数据的地方留空，不做推测。</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>
+        <div class="text-[10px] text-slate-400 leading-relaxed">口径：综合分 = 时长比 + 语速 + 停顿 + 起句延迟的加权；FC 折算只覆盖口语流利与连贯；时长比 = 你的时长 / 原句时长；词级命中来自"录音转写对照"，需要点过「对照原文查漏词」才有数据。</div>`;
     }
 
     function renderMilestones(report) {
@@ -2095,6 +2222,7 @@
       }
       if (report.kind === 'rollup') { renderRollup(report); return; }
       if (report.kind === 'milestone') { renderMilestones(report); return; }
+      if (report.kind === 'metrics') { renderMetrics(report); return; }
       const st = report.stats;
       const cellCls = 'p-3 rounded-xl border border-slate-200 bg-slate-50/70';
       const statCard = (label, val, hint) => `
@@ -2330,6 +2458,126 @@
         <span class="text-amber-700">（漏了 ${spots.length} 处虚词）</span>
         <div class="mt-1 text-amber-800/90">这些词在原声里被压得很轻，不是你没认真听。把播放速度调到 0.75 倍，先单独跟读这几处，再回原速整句过一遍。</div>`;
       box.classList.remove('hidden');
+    }
+
+    // ---------- 全文背诵检测（C10） ----------
+    let reciteRecorder = null;
+    let reciteChunks = [];
+    let reciteTimer = null;
+
+    function renderReciteResult(out, transcript) {
+      const box = document.getElementById('reciteResult');
+      if (!box || !out) return;
+      const chip = { ok: ['bg-emerald-100 text-emerald-700', '背下来了'], partial: ['bg-amber-100 text-amber-700', '卡壳'], miss: ['bg-rose-100 text-rose-700', '没背出来'] };
+      const pct = Math.round(out.completion * 100);
+      const tone = pct >= 85 ? 'border-emerald-200 bg-emerald-50/70' : pct >= 60 ? 'border-amber-200 bg-amber-50/70' : 'border-rose-200 bg-rose-50/70';
+      box.innerHTML = `
+        <div class="rounded-xl border ${tone} p-3.5 space-y-1">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <div class="text-sm font-bold text-slate-900">全文完成度 ${pct}%</div>
+            <div class="text-[11px] text-slate-600">背下来 ${out.okCount} 句 · 卡壳 ${out.partialCount} 句 · 没背出来 ${out.missCount} 句</div>
+          </div>
+          <div class="text-[11px] text-slate-500">词级命中 ${out.words.matched} / ${out.words.total} 个词（对齐是单调的，语序错乱会算成漏词，不会被白给分）</div>
+        </div>
+        <div class="space-y-1.5">
+          ${out.sentences.map(s => `
+            <div class="p-2.5 rounded-xl border border-slate-200 bg-white">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-semibold text-slate-500">第 ${s.no} 句 · 命中 ${Math.round(s.hitRate * 100)}%</div>
+                  <div class="text-xs text-slate-800 leading-relaxed line-clamp-2">${escapeHtml(s.en)}</div>
+                </div>
+                <span class="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${chip[s.status][0]}">${chip[s.status][1]}</span>
+              </div>
+            </div>`).join('')}
+        </div>
+        ${out.missedWords.length ? `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50">
+          <div class="text-[11px] font-semibold text-slate-600 mb-1">没说出来 / 说错的词</div>
+          <div class="flex flex-wrap gap-1 text-[11px]">${out.missedWords.map(w => `<span class="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700">${escapeHtml(w)}</span>`).join(' ')}</div>
+        </div>` : ''}
+        <details class="text-[10px] text-slate-400"><summary class="cursor-pointer">看转写原文</summary><div class="mt-1 leading-relaxed">${escapeHtml(transcript)}</div></details>`;
+    }
+
+    async function finishRecite(blob) {
+      const p = getActivePassage();
+      const status = document.getElementById('reciteStatus');
+      if (!p) return;
+      if (!ENABLE_BACKEND_API || !backendOnline) { showToast('整篇检测需要本地后端（转写跑在本机）'); return; }
+      if (!window.ReciteCore) { showToast('背诵内核没加载，刷新页面重试'); return; }
+      status.textContent = '上传录音中…';
+      try {
+        const fd = new FormData();
+        fd.append('file', new Blob([blob], { type: blob.type || 'audio/webm' }), `recite_${Date.now()}.webm`);
+        const up = await fetch('/api/audio/upload', { method: 'POST', body: fd });
+        if (!up.ok) throw new Error('upload');
+        const { audioUrl } = await up.json();
+        status.textContent = '转写中（整篇录音长一点，第一次加载模型会慢）…';
+        const res = await fetch('/api/audio/asr', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audio_url: audioUrl })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { status.textContent = data.detail || '转写失败，检查 Whisper'; return; }
+        const out = ReciteCore.evaluate({
+          sentences: (p.sentences || []).map(x => x.en || ''),
+          transcript: data.text || ''
+        });
+        status.textContent = `完成度 ${Math.round(out.completion * 100)}% · ${p.title}`;
+        renderReciteResult(out, data.text || '');
+      } catch (e) {
+        status.textContent = '这次没成功，检查后端是否在线再试';
+      }
+    }
+
+    function bindRecite() {
+      const btn = document.getElementById('btnReciteRecord');
+      const status = document.getElementById('reciteStatus');
+      if (!btn || btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', async () => {
+        if (reciteRecorder && reciteRecorder.state === 'recording') {
+          reciteRecorder.stop();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('当前环境没有麦克风权限，用本地浏览器打开再试');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          reciteChunks = [];
+          reciteRecorder = new MediaRecorder(stream);
+          reciteRecorder.ondataavailable = e => { if (e.data.size > 0) reciteChunks.push(e.data); };
+          reciteRecorder.onstop = () => {
+            stream.getTracks().forEach(t => t.stop());
+            clearTimeout(reciteTimer);
+            btn.innerHTML = '<i data-lucide="mic" class="w-4 h-4"></i><span>开始整篇背诵</span>';
+            btn.className = 'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition';
+            if (window.lucide) lucide.createIcons();
+            const blob = new Blob(reciteChunks, { type: 'audio/webm' });
+            if (blob.size < 2000) { status.textContent = '这段太短了，重录一次'; return; }
+            finishRecite(blob);
+          };
+          reciteRecorder.start();
+          status.textContent = '正在录整篇… 背完点同一个按钮停止';
+          btn.innerHTML = '<i data-lucide="square" class="w-4 h-4"></i><span>录音中，点我停止</span>';
+          btn.className = 'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition';
+          if (window.lucide) lucide.createIcons();
+          reciteTimer = setTimeout(() => { if (reciteRecorder && reciteRecorder.state === 'recording') reciteRecorder.stop(); }, 5 * 60 * 1000);
+        } catch (e) {
+          showToast('没拿到麦克风权限');
+        }
+      });
+      document.getElementById('btnCloseRecite').addEventListener('click', () => {
+        if (reciteRecorder && reciteRecorder.state === 'recording') reciteRecorder.stop();
+        document.getElementById('reciteModal').classList.add('hidden');
+      });
+      const open = document.getElementById('btnOpenRecite');
+      if (open) open.addEventListener('click', () => {
+        document.getElementById('reciteModal').classList.remove('hidden');
+        document.getElementById('reciteStatus').textContent = '最长 5 分钟，中途可以停';
+        if (window.lucide) lucide.createIcons();
+      });
     }
 
     // ---------- 录音转写 · 词级对照（C4） ----------
@@ -2743,6 +2991,7 @@
                   ${hasAudio ? `<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">${tsText}</span>` : ''}
                 </div>
                 <p class="en-lookup-text text-sm sm:text-base font-medium text-slate-900 leading-relaxed">${window.Gloss ? Gloss.wrap(s.en, idx) : escapeHtml(s.en)}</p>
+                ${state.showChunking && window.ChunkingCore ? `<p class="text-[11px] text-violet-700 bg-violet-50/80 rounded-lg px-2 py-1 leading-relaxed">意群：${escapeHtml(ChunkingCore.render(s.en))}</p>` : ''}
                 ${state.showTranslation ? `<p class="gs-cn${s.cn ? '' : ' loading'}" data-idx="${idx}" data-filled="${s.cn ? '1' : '0'}">${s.cn ? escapeHtml(s.cn) : ''}</p>` : ''}
               </div>
               <div class="flex items-center gap-1 shrink-0">
@@ -2916,6 +3165,8 @@
 
       document.getElementById('passageNotes').value = state.notes[p.id] || '';
       document.getElementById('btnToggleTranslation').innerHTML = `<i data-lucide="languages" class="w-3.5 h-3.5"></i><span>${state.showTranslation ? '隐藏中文翻译' : '显示中文翻译'}</span>`;
+      const ck = document.getElementById('btnToggleChunking');
+      if (ck) ck.innerHTML = `<i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5"></i><span>${state.showChunking ? '隐藏意群' : '显示出意群'}</span>`;
       if (window.Gloss) Gloss.onRender(p);
       if (state.paraMode === 'para') paintParaCn();
     }
@@ -4318,6 +4569,12 @@
       document.getElementById('btnClearDictation').addEventListener('click', () => renderStep1(true));
 
       // Step 2 Deep Study & Timestamp Editor
+      document.getElementById('btnToggleChunking').addEventListener('click', () => {
+        state.showChunking = !state.showChunking;
+        saveState();
+        renderAll();
+        if (window.lucide) lucide.createIcons();
+      });
       document.getElementById('btnToggleTranslation').addEventListener('click', () => {
         state.showTranslation = !state.showTranslation;
         renderStep2();
@@ -4874,6 +5131,7 @@
     applyAppearance();
     renderHotkeyHints();
     bindEvents();
+    bindRecite();
     bindCachePanel();
     renderSavedLinks();
     renderAll();
@@ -4896,5 +5154,8 @@
   <script src="/static/review.js"></script>
   <script src="/static/report.js"></script>
   <script src="/static/subtitle.js"></script>
+  <script src="/static/recite.js"></script>
+  <script src="/static/chunking.js"></script>
+  <script src="/static/prosody.js"></script>
 </body>
 </html>

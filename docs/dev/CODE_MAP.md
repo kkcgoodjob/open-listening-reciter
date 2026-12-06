@@ -241,6 +241,10 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 录音转写 → 词级对照（C4） | `compareRecordingAsr` / `renderAsrCompare` / `currentRecordingUrl` | `POST /api/audio/asr` + `AlignCore.diffText` |
 | 十篇里程碑 | `renderMilestones` | `ReportCore.buildMilestones`，报告里 `data-scope="milestone"` |
 | 字幕导入（srt/vtt/lrc） | `static/subtitle.js`·`parse` / `mergeShort` | 导入弹窗 `#importSubtitleFile`，写 `state.timestamps[...].source='subtitle'` |
+| 全文背诵检测（C10） | `bindRecite` / `finishRecite` / `renderReciteResult` | `static/recite.js`·`evaluate` + `POST /api/audio/asr`，弹窗 `#reciteModal` |
+| 六指标看板（E2） | `buildMetrics`（内核）/ `renderMetrics` / `sparkline` | 报告 `data-scope="metrics"`，数据源 `collectSentenceRows`（含 `hitRate`） |
+| 意群切分（B10） | `static/chunking.js`·`split` / `render` | 开关 `#btnToggleChunking` + `state.showChunking`，句卡内紫色一行 |
+| 语调曲线（C9） | `prosodyBlock` + `ProsodyCore.extractContour/resample/compare/summarize` | 在白框里由 `analyzeRecording` 顺带算，曲线存 `attempts[].prosodyCurve` |
 | 空态文案 | `paintEmptyHint`(3418) | 有归档时指路「显示已归档」 |
 | 列表与头部渲染 | `renderPassageList`(1333) / `renderHeader`(2657) / `renderSentenceNav`(2678) / `renderActiveStep`(3385) / `renderAll`(3401) | 全部 |
 | 设置与外观 | `applyAppearance`(3485) / `renderAccentPresets`(3592) / `paintWhisper`(3604) / `refreshWhisper`(3671) / `startWhisperInstall`(3686) | `/api/settings`、`/api/whisper/*` |
@@ -277,6 +281,18 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `Vocab.openWord(word)` 打开词典并查词 · `Vocab.open(tab)` 打开指定页签（`dict` / `book` / `review`）。面板内部状态自管，不与主 `state` 混。
 
+### `ReciteCore` — `static/recite.js`（整篇背诵完成度）
+
+`tokenize` 归一化分词 · `evaluate({sentences, transcript})` 把整篇参考词流与转写作一次单调对齐，返回 `completion / words{total,matched} / sentences[{hitRate,status}] / missedWords`。`status` 三档：`ok`(≥0.8) / `partial`(≥0.4) / `miss`。语序错乱会被算成漏词，不需要额外打顺序分。
+
+### `ChunkingCore` — `static/chunking.js`（意群切分）
+
+`split(text)` → `{chunks, words, marks}` · `render(text)` → `a / b / c`。只按"文本里看得见的边界"切：标点、并列/从属连词、关系词、过长片段（>12 词硬切），过短片段（<2 词）并回前一块。`BREAK_WORDS` 是唯一词表，改规则只改这里。
+
+### `ProsodyCore` — `static/prosody.js`（语调曲线 + DTW）
+
+`extractContour(pcm, sr)` 自相关求 F0（40ms 帧 / 20ms 跳，静音与低置信帧留 `null`，再过中值滤波）· `resample(contour, n)` 等间隔取 n 点 · `toSemitones` 转半音并减均值（只留形状） · `compare(a, b)` DTW 平均代价 → `similarity 0..1` · `summarize` 句尾下坠（半音）/音域。没有参考音时只比"这次 vs 上次"。
+
 ### `Gloss` — `static/gloss.js`（正文译文/划词）
 
 `wrap` 给正文挂事件 · `onRender` 渲染后补挂 · `fillAll` / `translateAll` 整篇翻译 · `refreshCn` 刷新行内译文 · `ensureSentenceCn` 单句补译 · `hide` 关浮层 · `lookup` 取词 · `_batch` 批量。
@@ -294,7 +310,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | `reviews` | 篇目级艾宾浩斯 | `schedulePassageReview`、`completeReviewStep` |
 | `sentenceReviews` | 句子级艾宾浩斯（key=`pid::idx`） | `maybeEnqueueSentence`、`completeSentenceReview` |
 | `mistakes` / `mistakeSentences` | 错词本 / 同句连错计数 | `recordMistakes` |
-| `speech` | 每句复述战绩 `{score,ratio,wpm,pauseCount,recUrl,at}` | `analyzeRecording`、`renderRecitationCard` |
+| `speech` | 每句复述战绩 `{score,ratio,wpm,pauseCount,recUrl,at,attempts[]}` | `analyzeRecording`、`renderRecitationCard` |
+| `speech[key].attempts[]` | 最近 12 次 `{score,band,wpm,pauseCount,startMs,prosodyCurve,tailDrop,hitRate}` | `recordAttempt`、`buildMetrics` |
+| `showChunking` | 是否在句卡显示意群切分 | `#btnToggleChunking` |
 | `archived` | 归档快照 `{at,sentences,recorded,avgScore,mastered}` | `archivePassage`、`restorePassage` |
 | `feedLinks` | 拉取中心保存的渠道与节目链接（关窗不清空） | `upsertFeedLink`、`renderSavedLinks` |
 | `recRetention` / `autoSaveRecording` | 录音保留策略 / 是否自动存盘 | `pruneRecordings`、设置面板 |
@@ -311,14 +329,18 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 ## 8. 测试覆盖映射
 
-`npm test`（= `node --test tests/*.test.js`）**90 条**；`python3 -m pytest -q` **11 条**。
+`npm test`（= `node --test tests/*.test.js`）**110 条**；`python3 -m pytest -q` **11 条**。
 
 | 测试文件 | 条数 | 覆盖模块 | 说人话 |
 | --- | --- | --- | --- |
 | `tests/align.test.js` | 17 | `AlignCore` | 拼错/写错/漏词/多写/语序/漏虚词 |
 | `tests/speech.test.js` | 16 | `SpeechCore` | 包络切段、停顿阈值、FC 扣分、时间轴、保留策略 |
-| `tests/report.test.js` | 18 | `ReportCore` | 单篇报告字段、跨篇汇总口径、Markdown 文案 |
+| `tests/report.test.js` | 22 | `ReportCore` | 单篇报告字段、跨篇汇总口径、Markdown 文案、十篇里程碑、六指标序列 |
 | `tests/review.test.js` | 11 | `ReviewCore` | 排期推进、未到期拒绝、70 分门槛、毕业 |
+| `tests/recite.test.js` | 5 | `ReciteCore` | 全文一致 100%、漏整句、半句卡壳、语序错乱扣分、空输入 |
+| `tests/chunking.test.js` | 6 | `ChunkingCore` | 标点边界、连词边界、词首误匹配、短片段合并、超长硬切 |
+| `tests/prosody.test.js` | 7 | `ProsodyCore` | F0 提取、静音不猜、升降调、自比 1.0、跨音高同形状、形状相反、数据不足返回 null |
+| `tests/subtitle.test.js` | 5 | `SubtitleCore` | srt/vtt/lrc 解析、碎片合并 |
 | `tests/ui.test.js` | 21 | 整页（jsdom） | 首屏渲染、步骤切换、听写批改、时间轴、报告、归档与恢复、复习徽标、设置面板、离线兜底、拉取链接常驻、缓存进度与暂停、Whisper 进度条、历史低分句补排 |
 | `tests/test_smoke.py` | 9 | 后端 | 首启空库、state 存取、健康检查、缓存任务参数校验、Whisper 进度字段 |
 
@@ -378,5 +400,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 艾宾浩斯补排 | `review.js`·`pickCandidates` + `index.html`·`collectBackfillCandidates` / `backfillSentenceReviews` |
 | 拉取中心 / 缓存任务（进度、暂停、删除） | `backend/main.py`·`_run_cache_job` 一组 + `index.html`·`renderSavedLinks` / `pollCacheJobs` |
 | Whisper 安装进度 | `backend/main.py`·`_watch_whisper_install` / `_watch_model_progress` + `paintWhisper` |
+| 全文背诵完成度、三档判定阈值 | `static/recite.js`（`OK_RATE` / `PARTIAL_RATE` / `evaluate`）+ `index.html`·`finishRecite` |
+| 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
+| 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
+| 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |
 | 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |

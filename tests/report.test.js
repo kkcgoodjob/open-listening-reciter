@@ -236,3 +236,33 @@ test('buildMilestones 空输入不炸', () => {
   assert.deepEqual(out.items, []);
   assert.equal(out.stats.avgAll, null);
 });
+
+// ---------------- 六指标看板 ----------------
+
+test('buildMetrics 输出六条序列，缺数据留空不猜', () => {
+  const { buildMetrics } = require('../static/report.js');
+  const out = buildMetrics([
+    { no: 1, score: 72, band: 6.5, ratio: 1.03, wpm: 132, pauseCount: 2, hitRate: 88 },
+    { no: 2, score: 64, band: 6.0, ratio: 1.15, wpm: 118, pauseCount: 4 },
+    { no: 3, score: null, band: null, ratio: null, wpm: null, pauseCount: null }
+  ]);
+  assert.equal(out.kind, 'metrics');
+  assert.equal(out.series.length, 6);
+  const score = out.series.find(s => s.key === 'score');
+  assert.deepEqual(score.values, [72, 64, null]);
+  assert.equal(score.count, 2);
+  assert.equal(score.avg, 68);
+  const ratio = out.series.find(s => s.key === 'ratio');
+  assert.deepEqual(ratio.values, [103, 115, null]);
+  const hit = out.series.find(s => s.key === 'hitRate');
+  assert.deepEqual(hit.values, [88, null, null]);
+  assert.equal(hit.count, 1);
+});
+
+test('buildMetrics 空输入给六条空序列', () => {
+  const { buildMetrics } = require('../static/report.js');
+  const out = buildMetrics([]);
+  assert.equal(out.series.length, 6);
+  assert.equal(out.series[0].avg, null);
+  assert.deepEqual(out.labels, []);
+});

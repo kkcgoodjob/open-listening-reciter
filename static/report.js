@@ -488,6 +488,41 @@
   }
 
   /**
+   * 六指标看板：把逐句数据转成 6 条序列（每句一个点），用于按篇切换的 sparkline。
+   * 六个指标都是"可测量的量"，不猜词汇与发音。
+   * rows: [{ no, score, band, ratio, wpm, pauseCount, hitRate }]
+   */
+  function buildMetrics(rows) {
+    var list = rows || [];
+    var defs = [
+      { key: 'score', label: '综合分', unit: '分', pick: function (r) { return num(r.score); } },
+      { key: 'band', label: 'FC 折算', unit: '', pick: function (r) { return num(r.band); } },
+      { key: 'ratio', label: '时长比', unit: '%', pick: function (r) { return num(r.ratio) === null ? null : Math.round(r.ratio * 100); } },
+      { key: 'wpm', label: '语速', unit: 'WPM', pick: function (r) { return num(r.wpm); } },
+      { key: 'pauseCount', label: '停顿次数', unit: '处', pick: function (r) { return num(r.pauseCount); } },
+      { key: 'hitRate', label: '词级命中', unit: '%', pick: function (r) { return num(r.hitRate); } }
+    ];
+    var series = defs.map(function (d) {
+      var values = list.map(function (r) {
+        var v = d.pick(r);
+        return v === null || v === undefined ? null : v;
+      });
+      var real = values.filter(function (v) { return v !== null; });
+      return {
+        key: d.key,
+        label: d.label,
+        unit: d.unit,
+        values: values,
+        count: real.length,
+        min: real.length ? Math.min.apply(null, real) : null,
+        max: real.length ? Math.max.apply(null, real) : null,
+        avg: real.length ? Math.round((real.reduce(function (a, b) { return a + b; }, 0) / real.length) * 10) / 10 : null
+      };
+    });
+    return { kind: 'metrics', labels: list.map(function (r) { return r.no; }), series: series, total: list.length };
+  }
+
+  /**
    * 十篇里程碑：按篇目顺序给出「未开始 / 进行中 / 已完成」与平均分折线数据。
    * passages: [{ title, archived, sentences: [], points: {idx: rec}, mastered: n }]
    */
@@ -538,6 +573,7 @@
     buildReport: buildReport,
     buildRollup: buildRollup,
     buildMilestones: buildMilestones,
+    buildMetrics: buildMetrics,
     toMarkdown: toMarkdown,
     sentenceAdvice: sentenceAdvice,
     fmtStamp: fmtStamp,
