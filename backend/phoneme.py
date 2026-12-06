@@ -31,8 +31,51 @@ _ARPA_TO_IPA = {
 _VOWELS = {"AA", "AE", "AH", "AO", "AW", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
 
 
+_CMU_ERROR: Optional[str] = None
+
+
+def _dict_file_candidates() -> List[str]:
+    """cmudict.dict 的可能位置：正常安装 / PyInstaller 打包后。"""
+    out: List[str] = []
+    try:
+        import importlib.resources as res
+
+        out.append(str(res.files("cmudict").joinpath("data/cmudict.dict")))
+    except Exception:
+        pass
+    try:
+        import pathlib
+        import cmudict  # type: ignore
+
+        out.append(str(pathlib.Path(cmudict.__file__).parent / "data" / "cmudict.dict"))
+    except Exception:
+        pass
+    import sys
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        out.append(str(__import__("pathlib").Path(base) / "cmudict" / "data" / "cmudict.dict"))
+    out.append(str(__import__("pathlib").Path(__file__).resolve().parent.parent / "libs" / "cmudict" / "data" / "cmudict.dict"))
+    return out
+
+
+def _parse_cmudict_file(path: str) -> Dict[str, List[List[str]]]:
+    table: Dict[str, List[List[str]]] = {}
+    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith(";;;"):
+                continue
+            head, _, rest = line.partition(" ")
+            word = head.split("(")[0].lower()
+            phones = rest.split()
+            if word and phones:
+                table.setdefault(word, []).append(phones)
+    return table
+
+
 def _load_cmudict() -> Optional[Dict[str, List[List[str]]]]:
-    global _CMU, _CMU_TRIED
+    """先走 cmudict 包；包读不到就直接读它那个 .dict 文件（打包后常见）。"""
+    global _CMU, _CMU_TRIED, _CMU_ERROR
     if _CMU is not None or _CMU_TRIED:
         return _CMU
     with _LOCK:
@@ -43,8 +86,22 @@ def _load_cmudict() -> Optional[Dict[str, List[List[str]]]]:
             import cmudict  # type: ignore
 
             _CMU = cmudict.dict()
-        except Exception:
-            _CMU = None
+            if _CMU:
+                return _CMU
+        except Exception as exc:  # noqa: BLE001
+            _CMU_ERROR = f"{type(exc).__name__}: {exc}"
+        import os
+        for cand in _dict_file_candidates():
+            try:
+                if cand and os.path.exists(cand):
+                    table = _parse_cmudict_file(cand)
+                    if table:
+                        _CMU = table
+                        _CMU_ERROR = None
+                        return _CMU
+            except Exception as exc:  # noqa: BLE001
+                _CMU_ERROR = f"{type(exc).__name__}: {exc}"
+        _CMU = None
     return _CMU
 
 
