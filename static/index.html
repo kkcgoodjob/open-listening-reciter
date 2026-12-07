@@ -534,7 +534,21 @@
               <i data-lucide="eye" class="w-4 h-4"></i>
               <span>查看原文</span>
             </button>
-            <button id="btnClearDictation" class="px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs sm:text-sm transition">清空</button>
+            <div class="relative">
+              <button id="btnClearDictation" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs sm:text-sm transition">
+                <span>清空</span><i data-lucide="chevron-down" class="w-3 h-3"></i>
+              </button>
+              <div id="clearDictationMenu" class="hidden absolute left-0 top-full mt-1 z-30 w-60 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 space-y-0.5">
+                <button id="btnClearDraftOnly" class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50">
+                  <div class="text-xs font-semibold text-slate-800">只清文字</div>
+                  <div class="text-[10px] text-slate-500 mt-0.5">清掉听写框和批改结果，错句本、错词本都保留</div>
+                </button>
+                <button id="btnClearDraftAndSentence" class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-rose-50">
+                  <div class="text-xs font-semibold text-rose-700">全清（含这句的错句本记录）</div>
+                  <div class="text-[10px] text-slate-500 mt-0.5">连这句在错句本里的那条一起删；错词本不动</div>
+                </button>
+              </div>
+            </div>
           </div>
           <div id="dictationScoreBadge" class="hidden px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700"></div>
         </div>
@@ -1784,6 +1798,7 @@
       recRetention: 'keep',
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 错词本：写错/漏写的词
       mistakeTab: 'word',      // 错题本当前页签：word / sent
+      dictationDrafts: {},     // { "pid::idx": { text, checked, at } } 每句各自保留听写草稿
       mistakeSentencesLog: [], // 错句本：[{ key, pid, idx, title, en, userText, misses, subs, accuracy, at, count }]
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
@@ -1856,6 +1871,13 @@
         mistakeSentences: state.mistakeSentences,
         mistakeSentencesLog: (state.mistakeSentencesLog || []).slice(0, 200),
         mistakeTab: state.mistakeTab || 'word',
+        dictationDrafts: (() => {
+          // 只留最近 300 条，按时间倒序截断；草稿是纯文本，体积可控
+          const all = Object.entries(state.dictationDrafts || {})
+            .sort((a, b) => (b[1].at || 0) - (a[1].at || 0))
+            .slice(0, 300);
+          return Object.fromEntries(all);
+        })(),
         speech: state.speech,
         autoSaveRecording: Boolean(state.autoSaveRecording),
         hintLevel: Number(state.hintLevel) || 0,
@@ -7199,15 +7221,103 @@
     }
 
     let lastDictationKey = null;
+
+    /** 听写草稿：一句一份，切句子不丢，切回来能接着写 */
+    function saveDictationDraft(key, text, checked) {
+      if (!key) return;
+      const drafts = state.dictationDrafts || (state.dictationDrafts = {});
+      const cur = drafts[key] || {};
+      const val = String(text == null ? '' : text);
+      if (!val.trim()) {
+        // 写空了就当没写过：留个空壳只会让"这句写过吗"变模糊
+        if (drafts[key] && !checked) delete drafts[key];
+        else if (drafts[key]) drafts[key] = { text: '', checked: false, at: Date.now() };
+        return;
+      }
+      if (cur.text === val && cur.checked === Boolean(checked)) return;   // 没变化不折腾
+      drafts[key] = { text: val, checked: Boolean(checked), at: Date.now() };
+    }
+
+    function draftOf(key) {
+      return (state.dictationDrafts || {})[key] || null;
+    }
+
+    function clearDictationBox() {
+      document.getElementById('dictationInput').value = '';
+      document.getElementById('dictationResultBox').classList.add('hidden');
+      document.getElementById('dictationScoreBadge').classList.add('hidden');
+    }
+
+    /**
+     * 画一次听写批改的结果。
+     * record=true 时才往错词本 / 错句本记账；切句子回填历史草稿时只画不记，
+     * 否则每切一次就多算一次错，次数会虚高。
+     */
+    function paintDictationCheck(p, idx, userText, opts) {
+      const text = String(userText || '').trim();
+      if (!text) return null;
+      const s = p.sentences[idx];
+      if (!s) return null;
+      const { result, accuracy, counts, orderConsistency, refLength } = computeWordDiff(s.en, text);
+      document.getElementById('dictationDiffOutput').innerHTML = result.map(item => {
+        const title = item.type === 'sub' ? ` title="你写的是：${escapeHtml(item.userText || '')}"` : '';
+        return `<span class="diff-${item.type}"${title}>${escapeHtml(item.text)}</span>`;
+      }).join(' ');
+      document.getElementById('dictationErrorDetail').textContent =
+        describeAlignErrors(counts, orderConsistency, refLength);
+      renderWeakHint(window.AlignCore ? AlignCore.weakMissing(result) : []);
+      document.getElementById('dictationCnHint').textContent = s.cn ? `参考中文：${s.cn}` : '';
+      document.getElementById('dictationResultBox').classList.remove('hidden');
+      const badge = document.getElementById('dictationScoreBadge');
+      badge.textContent = `听写正确率 ${accuracy}%`;
+      badge.className = accuracy >= 85
+        ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700'
+        : 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700';
+      badge.classList.remove('hidden');
+
+      if (opts && opts.record) {
+        // 错词沉淀：写错/写漏的实词进错词本；整句里错的几处同时进错句本
+        maybeEnqueueSentence(tsKey(p.id, idx), accuracy, 'dictation', '听写');
+        const miss = recordMistakes(p, idx, result, { userText: text, accuracy });
+        if (miss.added.length) {
+          const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
+          document.getElementById('dictationErrorDetail').textContent += `；已记入错词本：${shown}`;
+        }
+      }
+      return accuracy;
+    }
+
     function renderStep1(forceClear) {
       const p = getActivePassage();
       if (!p) return;
       const key = tsKey(p.id, state.sentenceIdx);
-      if (forceClear || lastDictationKey !== key) {
-        document.getElementById('dictationInput').value = '';
-        document.getElementById('dictationResultBox').classList.add('hidden');
-        document.getElementById('dictationScoreBadge').classList.add('hidden');
+      if (forceClear) {
+        if (lastDictationKey) delete (state.dictationDrafts || {})[lastDictationKey];
+        clearDictationBox();
         lastDictationKey = key;
+        saveState();
+        return;
+      }
+      if (lastDictationKey === key) return;   // 同一句重渲染别动输入框里的字
+
+      // 换句前先把上一句正在写的存一下（输入事件有 400ms 防抖，这里补一刀）
+      const input = document.getElementById('dictationInput');
+      if (lastDictationKey) {
+        const prevChecked = !document.getElementById('dictationResultBox').classList.contains('hidden');
+        saveDictationDraft(lastDictationKey, input.value, prevChecked);
+      }
+      lastDictationKey = key;
+
+      const draft = draftOf(key);
+      if (draft && draft.text) {
+        input.value = draft.text;
+        if (draft.checked) paintDictationCheck(p, state.sentenceIdx, draft.text, { record: false });
+        else {
+          document.getElementById('dictationResultBox').classList.add('hidden');
+          document.getElementById('dictationScoreBadge').classList.add('hidden');
+        }
+      } else {
+        clearDictationBox();
       }
     }
 
@@ -9241,33 +9351,63 @@
       document.getElementById('btnCheckDictation').addEventListener('click', () => {
         const p = getActivePassage();
         if (!p) return;
-        const s = p.sentences[state.sentenceIdx];
         const userText = document.getElementById('dictationInput').value.trim();
         if (!userText) { showToast('请先输入你听到的英文内容'); return; }
-        const { result, accuracy, counts, orderConsistency, refLength } = computeWordDiff(s.en, userText);
-        document.getElementById('dictationDiffOutput').innerHTML = result.map(item => {
-          const title = item.type === 'sub' ? ` title="你写的是：${escapeHtml(item.userText || '')}"` : '';
-          return `<span class="diff-${item.type}"${title}>${escapeHtml(item.text)}</span>`;
-        }).join(' ');
-        document.getElementById('dictationErrorDetail').textContent =
-          describeAlignErrors(counts, orderConsistency, refLength);
-        renderWeakHint(window.AlignCore ? AlignCore.weakMissing(result) : []);
-        document.getElementById('dictationCnHint').textContent = s.cn ? `参考中文：${s.cn}` : '';
-        document.getElementById('dictationResultBox').classList.remove('hidden');
-        const badge = document.getElementById('dictationScoreBadge');
-        badge.textContent = `听写正确率 ${accuracy}%`;
-        badge.className = accuracy >= 85
-          ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700'
-          : 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700';
-        badge.classList.remove('hidden');
+        paintDictationCheck(p, state.sentenceIdx, userText, { record: true });
+        saveDictationDraft(tsKey(p.id, state.sentenceIdx), userText, true);
+        saveState();
+      });
 
-        // 错词沉淀：写错/写漏的实词进错词本，同一句连错两次进难句本
-        maybeEnqueueSentence(tsKey(p.id, state.sentenceIdx), accuracy, 'dictation', '听写');
-        const miss = recordMistakes(p, state.sentenceIdx, result, { userText, accuracy });
-        if (miss.added.length) {
-          const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
-          document.getElementById('dictationErrorDetail').textContent += `；已记入错词本：${shown}`;
-        }
+      // 输入即存草稿：切句子再回来字还在
+      let draftTimer = null;
+      document.getElementById('dictationInput').addEventListener('input', (e) => {
+        const p = getActivePassage();
+        if (!p) return;
+        const key = tsKey(p.id, state.sentenceIdx);
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(() => {
+          const checked = !document.getElementById('dictationResultBox').classList.contains('hidden');
+          saveDictationDraft(key, e.target.value, checked);
+          saveState();
+        }, 400);
+      });
+
+      // 清空：只清文字 / 全清（含这句的错句本记录）
+      const closeClearMenu = () => document.getElementById('clearDictationMenu').classList.add('hidden');
+      document.getElementById('btnClearDictation').addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.getElementById('clearDictationMenu').classList.toggle('hidden');
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#clearDictationMenu') && !e.target.closest('#btnClearDictation')) closeClearMenu();
+      });
+      document.getElementById('btnClearDraftOnly').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        clearDictationBox();
+        saveDictationDraft(tsKey(p.id, state.sentenceIdx), '', false);
+        delete state.dictationDrafts[tsKey(p.id, state.sentenceIdx)];
+        lastDictationKey = tsKey(p.id, state.sentenceIdx);
+        saveState();
+        closeClearMenu();
+        showToast('已清空听写文字（错句本、错词本都保留）');
+      });
+      document.getElementById('btnClearDraftAndSentence').addEventListener('click', () => {
+        const p = getActivePassage();
+        if (!p) return;
+        const key = tsKey(p.id, state.sentenceIdx);
+        const had = (state.mistakeSentencesLog || []).some(it => it.key === key);
+        if (had && !confirm('这句在错句本里的记录会一起删掉（错词本不受影响）。确定全清？')) { closeClearMenu(); return; }
+        clearDictationBox();
+        delete state.dictationDrafts[key];
+        lastDictationKey = key;
+        // 只删这句的错句记录与连错计数；错词本（state.mistakes）一个字都不动
+        state.mistakeSentencesLog = (state.mistakeSentencesLog || []).filter(it => it.key !== key);
+        if (state.mistakeSentences) delete state.mistakeSentences[key];
+        saveState();
+        renderMistakeBadge();
+        closeClearMenu();
+        showToast('已全清：听写文字、这句的错句记录都删了（错词本未动）');
       });
       document.getElementById('btnRevealSentence').addEventListener('click', () => {
         const p = getActivePassage();
@@ -9281,7 +9421,6 @@
         document.getElementById('dictationResultBox').classList.remove('hidden');
         if (window.Gloss) Gloss.ensureSentenceCn(idx);
       });
-      document.getElementById('btnClearDictation').addEventListener('click', () => renderStep1(true));
 
       // Step 2 Deep Study & Timestamp Editor
       document.getElementById('btnToggleChunking').addEventListener('click', () => {

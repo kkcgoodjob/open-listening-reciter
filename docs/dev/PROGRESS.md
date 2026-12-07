@@ -934,3 +934,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` 5 条（记录内容含原句/我的原文/漏听/听错/正确率；同句只累计；删词摘差异并整条移除；两栏切换与各自清空；去重听跳句并回第 1 步）。
 
+### 2026-12-07 · #69 听写草稿按句留存 / 清空两档
+
+**做了什么**：`state.dictationDrafts` 键 `pid::idx`，`saveDictationDraft` / `draftOf` / `clearDictationBox`；`#dictationInput` 的 `input` 事件 400ms 防抖落草稿；`renderStep1` 在换句时先补存上一句、再回填新句（有草稿且 `checked` 就调 `paintDictationCheck(..., {record:false})` 重画批改结果）。批改渲染从按钮回调里抽成 `paintDictationCheck`，`record:true` 才写错词本/错句本。`#btnClearDictation` 改为下拉：`#btnClearDraftOnly`（只清文字）与 `#btnClearDraftAndSentence`（额外删本句错句记录与 `state.mistakeSentences[key]`，不碰 `state.mistakes`）。
+
+**为什么**：一篇稿子同一句往往要写两三遍（先盲听、看完原文再写），旧实现切句即清空，等于把「重写」这条路堵死了。
+
+**验收**：`ui.test.js` 3 条（切回恢复且计数不涨、两档清空边界、写空不留壳）；pytest 40、前端 234 全过。
+

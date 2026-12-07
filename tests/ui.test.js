@@ -2308,3 +2308,82 @@ test('错句本「去重听」：跳回原句并回到第 1 步', async () => {
     page.close();
   }
 });
+
+test('听写草稿：切到下一句再切回来，刚才写的字还在，且不重复记账', async () => {
+  const page = await mountPage();
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+    const wrongsAfterCheck = page.eval('Object.keys(state.mistakes).length');
+    const sentCountAfterCheck = page.eval('state.mistakeSentencesLog.length');
+
+    // 切到第 2 句：输入框应清空（这一句还没写过）
+    page.eval('state.sentenceIdx = 1; renderActiveStep();');
+    await page.settle();
+    assert.equal(page.$('#dictationInput').value, '', '新的一句应该是空的');
+
+    // 切回第 1 句：原来的字要回来，批改结果也要回来
+    page.eval('state.sentenceIdx = 0; renderActiveStep();');
+    await page.settle();
+    assert.match(page.$('#dictationInput').value, /reluctent/, '切回来要恢复上次写的内容');
+    assert.equal(page.isHidden('#dictationResultBox'), false, '恢复时批改结果一起回来');
+    assert.match(page.text('#dictationScoreBadge'), /听写正确率/);
+
+    assert.equal(page.eval('Object.keys(state.mistakes).length'), wrongsAfterCheck, '回填不能重复记错词');
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), sentCountAfterCheck, '回填不能重复记错句');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('清空菜单：只清文字保留错句记录，全清只删这句的错句、错词本一个字不动', async () => {
+  const page = await mountPage();
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+    const wordsBefore = page.eval('JSON.stringify(Object.keys(state.mistakes).sort())');
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 1);
+
+    // 只清文字
+    page.click('#btnClearDictation');
+    assert.equal(page.isHidden('#clearDictationMenu'), false, '点清空要先展开两个选项');
+    page.click('#btnClearDraftOnly');
+    await page.settle();
+    assert.equal(page.$('#dictationInput').value, '');
+    assert.equal(page.isHidden('#dictationResultBox'), true);
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 1, '只清文字不能动错句本');
+    assert.equal(page.eval('Object.keys(state.mistakes).length > 0'), true, '错词本也保留');
+
+    // 再写一次、批改，然后全清
+    page.$('#dictationInput').value = 'majority participants reluctant admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+    page.click('#btnClearDictation');
+    page.click('#btnClearDraftAndSentence');
+    await page.settle();
+    assert.equal(page.$('#dictationInput').value, '');
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 0, '全清要删掉这句的错句记录');
+    assert.equal(page.eval('JSON.stringify(Object.keys(state.mistakes).sort())'), wordsBefore, '全清绝不能连错词一起删');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('听写草稿：写空就当作没写过，不留下空壳', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      const key = 'p-test::0';
+      saveDictationDraft(key, 'hello world', false);
+      saveDictationDraft(key, '', false);
+    })()`);
+    assert.equal(page.eval("(state.dictationDrafts || {})['p-test::0']"), undefined);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
