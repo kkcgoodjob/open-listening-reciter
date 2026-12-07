@@ -47,3 +47,46 @@ test('checkRanges：重叠、空隙、缺失、倒置都能认出来', () => {
 test('checkRanges：干净的时间轴不出提示', () => {
   assert.deepEqual(W.checkRanges([{ no: 1, start: 0, end: 2 }, { no: 2, start: 2.2, end: 4 }]), []);
 });
+
+// ---------------- 双轨：包络 / 起声点 / 两段对比 ----------------
+
+function tone(sr, fromMs, toMs) {
+  const pcm = new Float32Array(Math.round((sr * 2400) / 1000));
+  const a = Math.round((sr * fromMs) / 1000);
+  const b = Math.round((sr * toMs) / 1000);
+  for (let i = a; i < b; i++) pcm[i] = 0.5 * Math.sin(i / 12);
+  return pcm;
+}
+
+test('envelope：按 20ms 切桶，保留真实毫秒', () => {
+  const sr = 16000;
+  const env = W.envelope(tone(sr, 100, 700), sr, 20);
+  assert.equal(env.bucketMs, 20);
+  assert.equal(env.durationMs, 2400);
+  assert.ok(Math.abs(env.peaks.filter(v => v > 0).length - 30) <= 1, '有声约 600ms ≈ 30 桶');
+});
+
+test('onset / offset：起声点与有声段末端', () => {
+  const sr = 16000;
+  const env = W.envelope(tone(sr, 200, 900), sr, 20);
+  assert.ok(Math.abs(W.onsetMs(env) - 200) <= 20);
+  assert.ok(Math.abs(W.offsetMs(env) - 900) <= 20);
+});
+
+test('compare：晚开口 200ms、有声段短 100ms 都能量出来', () => {
+  const sr = 16000;
+  const ref = tone(sr, 100, 1000);
+  const mine = tone(sr, 300, 1100);
+  const r = W.compare(mine, ref, sr);
+  assert.ok(Math.abs(r.delayMs - 200) <= 20, '应报晚 200ms，实际 ' + r.delayMs);
+  assert.ok(Math.abs(r.refVoicedMs - 900) <= 40);
+  assert.ok(Math.abs(r.mineVoicedMs - 800) <= 40);
+  assert.ok(r.durationRatio > 0.85 && r.durationRatio < 0.95);
+});
+
+test('compare：几乎无声的录音返回 null，不硬算', () => {
+  const sr = 16000;
+  const ref = tone(sr, 100, 900);
+  const silent = new Float32Array(sr * 2);
+  assert.equal(W.compare(silent, ref, sr), null);
+});

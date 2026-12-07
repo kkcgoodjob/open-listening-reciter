@@ -897,3 +897,21 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **为什么**：「知道错了」和「听见自己错在哪」是两件事（NextBand 的错误锚定）。
 
 **验收**：`test_asr_words.py` 2 条（带词时间、无词时间降级）；`ui.test.js` 1 条（chip 是按钮、点击从 0.15s 起播）。
+
+### 2026-12-07 · #65 双轨波形与延迟量化
+
+**做了什么**：`waveform.js` 新增 `envelope`（20ms 一桶、保留真实毫秒）、`onsetMs` / `offsetMs`（第一个/最后一个过「峰值 15%」阈值的桶）、`compare(mine, ref, sr)` 返回 `delayMs / refVoicedMs / mineVoicedMs / durationDiffMs / durationRatio`。界面在复述卡加「双轨波形」：`decodePcm` 读两段音频（`AudioContext.decodeAudioData`），`paintWave` 画上下两条柱状图并在起声点画竖线，`#dualWaveText` 写「比原声晚 0.42 秒；有声段…」。
+
+**为什么**：时间对齐是跟读最难自察的部分（shadowing.nihongo.day 的做法）。只量起声点与有声段长度，"像不像"不在这张图里判断。
+
+**边界**：原声没缓存 → 提示去音频缓存拉一次；解不开（webm）→ 说清原因；任一段几乎无声 → `compare` 返回 null，界面说量不出起声点。
+
+**验收**：`waveform.test.js` 新增 4 条（包络毫秒、起声/收尾、晚 200ms 与短 100ms、静音返回 null）；`ui.test.js` 1 条（卡上有入口、没录音时不展开画布）。
+
+### 2026-12-07 · #66 精读三色与已知词计数
+
+**做了什么**：`vocabIndex`（word → 0/1/2）由 `indexVocab` 维护，`loadVocabIndex()` 在后端连上时静默拉一次 `/api/vocab`；`paintWordStatus()` 给 `.gs-w[data-w]` 加 `ws-new / ws-learning / ws-known`，没评过的词不加类；`paintWordCounts()` 更新侧栏 `#wordStatusLegend` 的三个数（全空时整块隐藏）。`renderAll` 与 `renderActiveStep` 末尾各调一次（幂等）。
+
+**为什么**：LingQ 的满页蓝变白是极强的进度可视化；我们只给自己评过的词上色，不使用机器猜测的「已知」。
+
+**验收**：`ui.test.js` 1 条（三个词分别蓝/黄/绿、未评词不上色、计数 1/1/1）。

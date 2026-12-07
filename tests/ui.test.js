@@ -2066,3 +2066,51 @@ test('点词跳播：漏词 chip 是可点的按钮，点了按词级时间播�
     page.close();
   }
 });
+
+// ---------------- 精读三色 / 已知词计数 / 双轨入口 ----------------
+
+test('精读三色：评过的词上色，没评过的保持原样，侧栏计数跟着变', async () => {
+  const page = await mountPage();
+  try {
+    const res = page.eval(`(() => {
+      state.activeStep = 2;   // 精读
+      indexVocab([
+        { word: 'majority', last_grade: 0 },
+        { word: 'reluctant', last_grade: 1 },
+        { word: 'participants', last_grade: 2 }
+      ]);
+      renderAll();
+      const pick = w => document.querySelector('.gs-w[data-w="' + w + '"]');
+      return {
+        majority: pick('majority') ? pick('majority').className : null,
+        reluctant: pick('reluctant') ? pick('reluctant').className : null,
+        participants: pick('participants') ? pick('participants').className : null,
+        admit: pick('admit') ? pick('admit').className : null,
+        legend: !document.getElementById('wordStatusLegend').classList.contains('hidden'),
+        counts: [document.getElementById('wsNew').textContent, document.getElementById('wsLearning').textContent, document.getElementById('wsKnown').textContent]
+      };
+    })()`);
+    assert.match(res.majority || '', /ws-new/);
+    assert.match(res.reluctant || '', /ws-learning/);
+    assert.match(res.participants || '', /ws-known/);
+    assert.ok(!/ws-/.test(res.admit || ''), '没评过的词不该上色');
+    assert.equal(res.legend, true);
+    assert.deepEqual(res.counts, ['1', '1', '1']);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('双轨波形：复述卡上有入口，点的时候没录音会提示而不是报错', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("renderRecitationCard({score:72,ratio:1.02,wpm:130,pauseCount:1,pauseTotalMs:200,startMs:500,level:'close',advice:['ok']}, true, [])");
+    assert.ok(page.document.querySelector('.btn-dual-wave'), '卡上应有双轨按钮');
+    page.eval("document.querySelector('.btn-dual-wave').click()");
+    assert.equal(page.isHidden('#dualWaveBox'), true, '没录音时不该展开画布');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

@@ -13,6 +13,10 @@
       background-color: #F8F7F4;
       color: #1E293B;
     }
+    /* 精读三色：只给"我评过的词"上色，没评过的保持原样，避免满页花花绿绿 */
+    .gs-w.ws-new { background: #E0F2FE; color: #075985; border-radius: 3px; padding: 0 1px; }
+    .gs-w.ws-learning { background: #FEF3C7; color: #92400E; border-radius: 3px; padding: 0 1px; }
+    .gs-w.ws-known { border-bottom: 1px dotted #34D399; }
     .cloze-blank {
       display: inline-block;
       min-width: 2.2rem;
@@ -164,6 +168,11 @@
         <span class="flex-1 text-xs text-slate-400">搜句子 / 译文 / 标题</span>
         <kbd class="text-[10px] px-1 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400">Ctrl K</kbd>
       </button>
+      <div id="wordStatusLegend" class="hidden items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-500 shadow-sm">
+        <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-sky-400 inline-block"></i>生词 <b id="wsNew" class="text-slate-700">0</b></span>
+        <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-amber-400 inline-block"></i>学习中 <b id="wsLearning" class="text-slate-700">0</b></span>
+        <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></i>已知 <b id="wsKnown" class="text-slate-700">0</b></span>
+      </div>
       <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
@@ -1949,6 +1958,7 @@
         pill.style.cursor = 'pointer';
         pill.title = '点击重新检查连接';
         if (whisperAvailable) document.getElementById('whisperOptionRow').classList.remove('hidden');
+        loadVocabIndex();   // 精读三色 + 已知词计数，只在后台拉一次
         try {
           const srcRes = await fetch('/api/sources');
           if (srcRes.ok) {
@@ -2811,6 +2821,62 @@
       return 'unrated';
     }
 
+    // ---------- 精读三色：按生词本状态给正文上色 ----------
+    // word -> grade（0 不认识 / 1 模糊 / 2 认识）；只存评过的词，没评过的不上色
+    let vocabIndex = {};
+
+    function indexVocab(items) {
+      vocabIndex = {};
+      (items || []).forEach(it => {
+        const w = String(it.word || '').toLowerCase().trim();
+        if (!w) return;
+        const g = Number(it.last_grade);
+        vocabIndex[w] = (g === 0 || g === 1 || g === 2) ? g : null;
+      });
+      paintWordStatus();
+      paintWordCounts();
+    }
+
+    /** 给正文里每个 .gs-w 上色；每次渲染后调用一次，幂等 */
+    function paintWordStatus() {
+      const spans = document.querySelectorAll('.gs-w[data-w]');
+      spans.forEach(el => {
+        const g = vocabIndex[el.dataset.w];
+        el.classList.remove('ws-new', 'ws-learning', 'ws-known');
+        if (g === 0) el.classList.add('ws-new');
+        else if (g === 1) el.classList.add('ws-learning');
+        else if (g === 2) el.classList.add('ws-known');
+      });
+    }
+
+    /** 侧栏「生词 / 学习中 / 已知」三个计数；已知词是只增不减的进度感 */
+    function paintWordCounts() {
+      const box = document.getElementById('wordStatusLegend');
+      if (!box) return;
+      let n = 0, l = 0, k = 0, total = 0;
+      Object.keys(vocabIndex).forEach(w => {
+        const g = vocabIndex[w];
+        if (g === null || g === undefined) return;
+        total += 1;
+        if (g === 0) n += 1; else if (g === 1) l += 1; else k += 1;
+      });
+      box.classList.toggle('hidden', total === 0);
+      box.classList.toggle('flex', total > 0);
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      set('wsNew', n); set('wsLearning', l); set('wsKnown', k);
+    }
+
+    /** 启动时悄悄拉一次生词本，只为了上色与计数，不打开面板 */
+    async function loadVocabIndex() {
+      if (!(ENABLE_BACKEND_API && backendOnline)) return;
+      try {
+        const res = await fetch('/api/vocab');
+        if (!res.ok) return;
+        const data = await res.json();
+        indexVocab(data.items || []);
+      } catch (e) {}
+    }
+
     async function loadVocab() {
       const list = document.getElementById('vocabList');
       if (!(ENABLE_BACKEND_API && backendOnline)) {
@@ -2821,6 +2887,7 @@
         const res = await fetch('/api/vocab');
         const data = await res.json();
         vocabItems = data.items || [];
+        indexVocab(vocabItems);
         renderVocab();
         refreshVocabBadge(data.due || 0);
       } catch (err) {
@@ -3224,11 +3291,112 @@
         ${bandLine}
         ${prosodyBlock(prosody)}
         ${attemptsSparkline(attempts)}
-        <div class="pt-1.5 border-t border-white/70 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11px] text-slate-500">想知道哪几个词没读出来？把这段录音转成文字，跟原句逐词对一遍。</span>
-          <button class="btn-asr-compare px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold">对照原文查漏词</button>
+        <div class="pt-1.5 border-t border-white/70 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500">想知道哪几个词没读出来？把这段录音转成文字，跟原句逐词对一遍。</span>
+            <button class="btn-asr-compare px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold">对照原文查漏词</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500">时间上到底差多少？把原声和我的画成两条轨，起声点差多少毫秒直接标出来。</span>
+            <button class="btn-dual-wave px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold">双轨波形</button>
+          </div>
+          <div id="dualWaveBox" class="hidden space-y-1">
+            <div class="text-[10px] text-slate-400">原声</div>
+            <canvas id="waveRef" width="640" height="36" class="w-full h-9 rounded-lg bg-white/70"></canvas>
+            <div class="text-[10px] text-slate-400">我的</div>
+            <canvas id="waveMine" width="640" height="36" class="w-full h-9 rounded-lg bg-white/70"></canvas>
+            <div id="dualWaveText" class="text-[11px] font-semibold text-slate-700"></div>
+            <div class="text-[10px] text-slate-400">只量起声点和有声段长度；"像不像原声"不在这张图里判断。</div>
+          </div>
         </div>`;
       card.classList.remove('hidden');
+      bindDualWave();
+    }
+
+    // ---------- 双轨波形：原声 vs 我的 ----------
+    let audioCtxRef = null;
+    function getAudioCtx() {
+      if (!audioCtxRef) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtxRef = new Ctx();
+      }
+      return audioCtxRef;
+    }
+
+    /** 取一段音频的 PCM（优先本地缓存文件；跨域或没缓存会失败，交给调用方提示） */
+    async function decodePcm(url) {
+      const ctx = getAudioCtx();
+      if (!ctx) throw new Error('no-audio-context');
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('fetch-failed');
+      const buf = await res.arrayBuffer();
+      const audio = await ctx.decodeAudioData(buf);
+      return { pcm: audio.getChannelData(0), sampleRate: audio.sampleRate };
+    }
+
+    /** 把一段包络画成柱状图，起声点画一条竖线 */
+    function paintWave(canvas, pcm, sampleRate, color) {
+      if (!canvas || !window.WaveformCore || !pcm) return;
+      const env = WaveformCore.envelope(pcm, sampleRate, 20);
+      const onset = WaveformCore.onsetMs(env);
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const max = Math.max.apply(null, env.peaks.length ? env.peaks : [0]) || 1;
+      const n = env.peaks.length || 1;
+      const bw = w / n;
+      ctx.fillStyle = color;
+      env.peaks.forEach((v, i) => {
+        const bh = Math.max(1, (v / max) * (h - 4));
+        ctx.fillRect(i * bw, h - bh, Math.max(1, bw - 0.5), bh);
+      });
+      if (onset !== null) {
+        const x = Math.round((onset / (env.bucketMs * n)) * w);
+        ctx.fillStyle = '#4f46e5';
+        ctx.fillRect(x, 0, 2, h);
+      }
+    }
+
+    async function renderDualWave() {
+      const p = getActivePassage();
+      const box = document.getElementById('dualWaveBox');
+      const text = document.getElementById('dualWaveText');
+      if (!p || !box || !text) return;
+      const mineUrl = currentRecordingUrl();
+      if (!mineUrl) { showToast('这句还没有录音'); return; }
+      if (!p.audioUrl) { showToast('这篇还没有原声，先在素材里挂上音频'); return; }
+      if (!window.WaveformCore) { showToast('波形内核没加载，刷新页面重试'); return; }
+      text.textContent = '正在读两段音频…';
+      box.classList.remove('hidden');
+      try {
+        const [mine, ref] = await Promise.all([decodePcm(mineUrl), decodePcm(p.audioUrl)]);
+        const cmp = WaveformCore.compare(mine.pcm, ref.pcm, mine.sampleRate);
+        paintWave(document.getElementById('waveRef'), ref.pcm, ref.sampleRate, '#94a3b8');
+        paintWave(document.getElementById('waveMine'), mine.pcm, mine.sampleRate, '#6366f1');
+        if (!cmp) { text.textContent = '这两段音频有一段几乎没声音，量不出起声点'; return; }
+        const late = cmp.delayMs;
+        const lateText = Math.abs(late) < 60 ? '基本同时开口'
+          : (late > 0 ? `比原声晚 ${(late / 1000).toFixed(2)} 秒` : `比原声早 ${(-late / 1000).toFixed(2)} 秒`);
+        const dur = cmp.durationDiffMs === null ? ''
+          : `；有声段 ${(cmp.mineVoicedMs / 1000).toFixed(1)}s，比原声${cmp.durationDiffMs >= 0 ? '长' : '短'} ${(Math.abs(cmp.durationDiffMs) / 1000).toFixed(1)}s（原声 ${(cmp.refVoicedMs / 1000).toFixed(1)}s，${Math.round((cmp.durationRatio || 0) * 100)}%）`;
+        text.textContent = lateText + dur;
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        text.textContent = /fetch-failed/.test(msg)
+          ? '原声还没缓存到本地，先去「音频缓存」拉一次这段音频'
+          : '这段音频解不开（可能是 webm 格式），换个浏览器或重录一次 wav 再试';
+      }
+    }
+
+    function bindDualWave() {
+      const card = document.getElementById('recitationCard');
+      if (!card || card.dataset.dualBound) return;
+      card.dataset.dualBound = '1';
+      card.addEventListener('click', e => {
+        if (!e.target.closest('.btn-dual-wave')) return;
+        renderDualWave();
+      });
     }
 
     // ---------- 整篇自检报告 ----------
@@ -7669,6 +7837,7 @@
       if (state.activeStep === 2) renderStep2();
       if (state.activeStep === 3) renderStep3();
       if (state.activeStep === 4) renderStep4();
+      paintWordStatus();   // 切到精读时正文是新渲染的，补一次三色
       if (window.lucide) lucide.createIcons();
     }
 
@@ -7984,6 +8153,7 @@
       }
       renderHeader();
       renderActiveStep();
+      paintWordStatus();   // 正文是刚渲染的，重新上一次三色（幂等）
     }
 
     // 空态文案分两种：真没素材 / 全收进归档了。后者要告诉用户去哪儿捞回来
@@ -10206,6 +10376,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     bindPhoneme();
     bindHints();
     bindAsrCompare();
+    bindDualWave();
     paintAutoGapButton();
     refreshVocabBadge();
     bindLearning();
