@@ -133,6 +133,10 @@
           生词本
           <span id="vocabBadge" class="hidden ml-0.5 px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">0</span>
         </button>
+        <button id="btnOpenWeekly" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs sm:text-sm font-semibold transition" title="学习周报：这 7 天练了多少、错在哪、下周怎么练，可一键发到邮箱">
+          <i data-lucide="mail" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">周报</span>
+        </button>
         <button id="btnOpenReport" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-900 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
           <span class="hidden sm:inline">自检报告</span>
@@ -1401,8 +1405,43 @@
         <div class="flex items-center gap-2">
           <button id="btnCopyReport" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">复制 Markdown</button>
           <button id="btnExportDataset" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="导出匿名练习数据（CSV + 说明），不含录音与译文">导出数据集</button>
-          <button id="btnPdfReport" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">导出 PDF</button>
+          <button id="btnPdfReport" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="打开打印视图，用浏览器另存为 PDF">打印 / 存 PDF</button>
+          <button id="btnNotesPdf" class="px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition" title="生成 A4 学习笔记 PDF：逐句原文、译文、成绩、错词、生词、备注">导出 PDF 笔记</button>
           <button id="btnDownloadReport" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">导出 .md</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 学习周报：本地生成 + 自家邮箱发送 -->
+  <div id="weeklyModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="mail" class="w-4 h-4 text-indigo-600"></i>
+            学习周报
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">把最近 7 天的录音分数、错题、口语、词汇排成一封邮件；数据只来自本机，不发就什么都不出这台电脑</p>
+          <div class="flex items-center gap-1 mt-2">
+            <button data-wdays="7" class="weekly-range px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white">最近 7 天</button>
+            <button data-wdays="30" class="weekly-range px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">最近 30 天</button>
+            <span id="weeklyPeriod" class="text-[11px] text-slate-400 ml-1"></span>
+          </div>
+        </div>
+        <button id="btnCloseWeekly" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 overflow-y-auto">
+        <pre id="weeklyPreview" class="text-[12px] leading-relaxed whitespace-pre-wrap font-sans bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-800"></pre>
+        <div id="weeklyMailNote" class="mt-3 text-[11px] text-slate-500"></div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <span id="weeklyHint" class="text-[11px] text-slate-400">想自动发？设置 → 周报邮件 里填 SMTP 并勾「每周一自动发」</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnWeeklyRefresh" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">重新生成</button>
+          <button id="btnWeeklyCopy" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">复制正文</button>
+          <button id="btnWeeklyMailto" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="不配 SMTP 时，用系统邮件客户端带上正文">用邮件客户端</button>
+          <button id="btnWeeklySend" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">发到我的邮箱</button>
         </div>
       </div>
     </div>
@@ -1662,6 +1701,66 @@
             <button id="btnSaveDataDir" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
           </div>
           <div id="dataDirNote" class="text-[11px] text-slate-500"></div>
+        </section>
+
+        <section class="space-y-3" id="mailSection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">周报邮件</h4>
+            <span id="mailBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">未配置</span>
+          </div>
+          <p class="text-[11px] text-slate-500">这个程序是单机版，没有云端服务器，所以"自动发邮件"只能用<b>你自己的邮箱</b>发给你自己：填 SMTP 地址 + 邮箱 + 授权码（不是登录密码）。配置只写在程序目录的 <code>config.json</code>，不会上传。不填也不影响周报生成，只是发不出去。</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label class="space-y-1 sm:col-span-2">
+              <span class="text-[11px] text-slate-500">SMTP 服务器</span>
+              <input id="mailHost" list="mailHostPresets" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="smtp.qq.com" />
+              <datalist id="mailHostPresets"><option value="smtp.qq.com"></option><option value="smtp.163.com"></option><option value="smtp.126.com"></option><option value="smtp.gmail.com"></option><option value="smtp.outlook.com"></option></datalist>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">端口</span>
+              <input id="mailPort" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="465" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">发件邮箱</span>
+              <input id="mailUser" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="you@qq.com" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">授权码 <span id="mailPassHint" class="text-slate-400"></span></span>
+              <input id="mailPass" type="password" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="留空＝不改" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">收件邮箱</span>
+              <input id="mailTo" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="默认发给发件邮箱自己" />
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+            <label class="inline-flex items-center gap-1.5"><input id="mailSsl" type="checkbox" class="rounded accent-indigo-600" /> SSL（465 端口勾上；587 不勾）</label>
+            <label class="inline-flex items-center gap-1.5"><input id="mailAuto" type="checkbox" class="rounded accent-indigo-600" /> 每周一首次打开时自动发</label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnSaveMail" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+            <button id="btnTestMail" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">发一封测试邮件</button>
+            <span id="mailMsg" class="text-[11px] text-slate-500"></span>
+          </div>
+          <p id="mailPresetNote" class="text-[11px] text-slate-400"></p>
+        </section>
+
+        <section class="space-y-3" id="phonemeSection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">音素评分（选做组件）</h4>
+            <span id="phonemeBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">音素近似</span>
+          </div>
+          <p class="text-[11px] text-slate-500">默认只给「这个词该念成什么音」＋词级对照，界面标<b>音素近似</b>。想要"真的听你发了什么音"，得另外放一套声学模型（wav2vec2 之类，约 350–400 MB），放在<b>独立目录</b>里，跟程序和数据分开存；没装就一直是近似值，不会假装给你打分。</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="phonemeDir" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="例如 D:\models\phoneme（留空＝data\models\phoneme）" />
+            <button id="btnSavePhonemeDir" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存目录</button>
+            <button id="btnCheckPhoneme" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">重新检测</button>
+          </div>
+          <div id="phonemeDetail" class="text-[11px] text-slate-500 leading-relaxed"></div>
+          <details class="text-[11px] text-slate-500">
+            <summary class="cursor-pointer">怎么接通？点开看步骤（不联网也能做）</summary>
+            <ol id="phonemeHowTo" class="mt-2 space-y-1 list-decimal list-inside leading-relaxed"></ol>
+            <div id="phonemeSuggested" class="mt-2 space-y-1"></div>
+          </details>
         </section>
 
         <section class="space-y-2" id="whisperSection">
@@ -6878,6 +6977,7 @@
         asrWordTimes = Array.isArray(data.words) ? data.words : [];
         renderAsrCompare(diff, data.text || '');
         bindAsrCompare();
+        maybePhonemeScore(src.url, ref, box);
         const rec = state.speech[key];
         if (rec && Array.isArray(rec.attempts) && rec.attempts.length) {
           const last = rec.attempts[rec.attempts.length - 1];
@@ -6889,6 +6989,33 @@
         showToast('转写请求没发出去，检查后端是否在跑');
         if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
       }
+    }
+
+    /** 可选声学模型复核：只在设置里接通了模型才跑，没接通就安静跳过 */
+    async function maybePhonemeScore(audioUrl, text, box) {
+      try {
+        if (!phonemeStatusCache) {
+          const r = await fetch('/api/phoneme/engine');
+          if (!r.ok) return;
+          phonemeStatusCache = await r.json();
+        }
+        if (!phonemeStatusCache || !phonemeStatusCache.usable) return;
+        const res = await fetch('/api/phoneme/score', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audio_url: audioUrl, text: text || '' })
+        });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!d.available) return;
+        const w = d.words || {};
+        const el = document.createElement('div');
+        el.className = 'mt-2 pt-2 border-t border-slate-200 text-[11px] text-slate-700 space-y-1';
+        el.innerHTML = `<div class="font-semibold text-emerald-700">声学模型复核（选做组件）：词级命中 ${Math.round((w.accuracy || 0) * 100)}%</div>` +
+          `<div class="text-slate-500">模型听到：${escapeHtml(d.transcript || '')}</div>` +
+          ((w.miss || []).length ? `<div>没听出来：${w.miss.slice(0, 8).map(m => escapeHtml(m.word)).join('、')}</div>` : '') +
+          `<div class="text-slate-400">这是可选模型的判词，不是官方评分；没装模型时以上面的词表对照为准。</div>`;
+        if (box) box.appendChild(el);
+      } catch (e) {}
     }
 
     // ---------- 录音保留策略 ----------
@@ -8244,6 +8371,370 @@
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = oldLabel || '译此段'; }
       }
+    }
+
+    // ---------- 学习周报：本地生成 + 自家 SMTP 发送 ----------
+    let weeklyDays = 7;
+    let weeklyBuilt = null;
+    let mailStatusCache = null;
+    let phonemeStatusCache = null;
+
+    function weeklyPassages() {
+      return getAllPassages().map(p => {
+        const points = {};
+        (p.sentences || []).forEach((_, i) => {
+          const rec = state.speech[tsKey(p.id, i)];
+          if (rec) points[i] = rec;
+        });
+        return { id: p.id, title: p.title, sentences: p.sentences, points };
+      });
+    }
+
+    async function fetchVocabSummary() {
+      try {
+        const res = await fetch('/api/vocab');
+        if (!res.ok) return null;
+        const d = await res.json();
+        const counts = { known: 0, fuzzy: 0, new: 0, unrated: 0 };
+        (d.items || []).forEach(i => { counts[vocabStateOf(i)] += 1; });
+        return {
+          total: (d.items || []).length,
+          due: d.due || 0,
+          known: counts.known,
+          fuzzy: counts.fuzzy,
+          unknown: (counts.new || 0) + (counts.unrated || 0)
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function weeklyInput(vocab) {
+      return {
+        now: Date.now(),
+        days: weeklyDays,
+        vocab,
+        passages: weeklyPassages(),
+        state: {
+          speech: state.speech,
+          studyByDay: state.studyByDay,
+          sentencesByDay: state.sentencesByDay,
+          mistakes: state.mistakes,
+          mistakeSentencesLog: state.mistakeSentencesLog,
+          topicLog: state.topicLog,
+          essayHistory: state.essayHistory,
+          hardSentences: state.hardSentences
+        }
+      };
+    }
+
+    function paintWeeklyMailNote() {
+      const note = document.getElementById('weeklyMailNote');
+      if (!note) return;
+      const m = mailStatusCache;
+      if (!m) { note.textContent = ''; return; }
+      if (m.configured) {
+        note.innerHTML = `会发到 <b>${escapeHtml(m.to || m.user)}</b>（${escapeHtml(m.host)}:${m.port}${m.ssl ? ' · SSL' : ' · STARTTLS'}）` +
+          (m.auto ? ' · 已开「每周一自动发」' : '');
+      } else {
+        note.innerHTML = `还没配邮箱（缺：${escapeHtml((m.missing || []).join('、'))}）。可以先用「用邮件客户端」，或去 设置 → 周报邮件 填 SMTP。`;
+      }
+    }
+
+    async function renderWeekly() {
+      if (!window.WeeklyCore) { showToast('周报内核没加载，刷新重试'); return; }
+      const vocab = await fetchVocabSummary();
+      weeklyBuilt = WeeklyCore.build(weeklyInput(vocab));
+      const pre = document.getElementById('weeklyPreview');
+      if (pre) pre.textContent = weeklyBuilt.text;
+      const per = document.getElementById('weeklyPeriod');
+      if (per) per.textContent = `${weeklyBuilt.stats.from} ~ ${weeklyBuilt.stats.to}`;
+      document.querySelectorAll('.weekly-range').forEach(b => {
+        const on = Number(b.dataset.wdays) === weeklyDays;
+        b.className = on
+          ? 'weekly-range px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white'
+          : 'weekly-range px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200';
+      });
+      if (!mailStatusCache) {
+        try { const r = await fetch('/api/mail/status'); if (r.ok) mailStatusCache = (await r.json()).mail; } catch (e) {}
+      }
+      paintWeeklyMailNote();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function sendWeeklyMail(silent) {
+      if (!weeklyBuilt) await renderWeekly();
+      if (!weeklyBuilt) return false;
+      if (!ENABLE_BACKEND_API || !backendOnline) { showToast('发邮件需要本地后端在跑'); return false; }
+      try {
+        const res = await fetch('/api/mail/send', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject: weeklyBuilt.subject, text: weeklyBuilt.text, html: weeklyBuilt.html })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { if (!silent) showToast(d.detail || '发送失败'); return false; }
+        state.lastWeeklyMailAt = Date.now();
+        saveState();
+        if (!silent) showToast('已发到 ' + (d.to || '你的邮箱'));
+        return true;
+      } catch (e) {
+        if (!silent) showToast('发送失败：连不上后端');
+        return false;
+      }
+    }
+
+    async function maybeAutoWeekly() {
+      if (!ENABLE_BACKEND_API || !backendOnline) return;
+      try {
+        const r = await fetch('/api/mail/status');
+        if (!r.ok) return;
+        mailStatusCache = (await r.json()).mail;
+        if (!mailStatusCache.configured || !mailStatusCache.auto) return;
+        const now = Date.now();
+        const last = Number(state.lastWeeklyMailAt) || 0;
+        const isMonday = new Date(now).getDay() === 1;
+        if (!isMonday || now - last < 6 * 86400000) return;
+        const ok = await sendWeeklyMail(true);
+        if (ok) showToast('本周周报已自动发到 ' + (mailStatusCache.to || '你的邮箱'));
+      } catch (e) {}
+    }
+
+    // ---------- PDF 学习笔记 ----------
+    async function exportNotesPdf() {
+      const p = getActivePassage();
+      if (!p) { showToast('先选一篇篇目'); return; }
+      if (!ENABLE_BACKEND_API || !backendOnline) { showToast('导出 PDF 需要本地后端在跑'); return; }
+      const points = {};
+      (p.sentences || []).forEach((_, i) => {
+        const rec = state.speech[tsKey(p.id, i)];
+        if (rec) points[String(i)] = rec;
+      });
+      const mistakes = Object.entries(state.mistakes || {})
+        .map(([word, r]) => ({ word, count: r.count, kinds: [r.spell ? '拼错' : '', r.wrong ? '写错' : '', r.miss ? '漏写' : ''].filter(Boolean).join(' / ') }))
+        .slice(0, 40);
+      let vocab = [];
+      try {
+        const v = await (await fetch('/api/vocab')).json();
+        vocab = (v.items || []).filter(i => !i.source_pid || i.source_pid === p.id)
+          .map(i => ({ word: i.word, status: ({ known: '认识', fuzzy: '模糊', new: '不认识', unrated: '待评' })[vocabStateOf(i)], cn: i.meaning || '' }));
+      } catch (e) {}
+      const hard = (state.hardSentences || []).filter(h => h.pid === p.id).map(h => ({ no: h.idx + 1, en: h.en, cn: h.cn }));
+      try {
+        showToast('正在排版 PDF…');
+        const res = await fetch('/api/export/pdf', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: p.title, sentences: p.sentences, points, mastered: state.mastered[p.id] || [],
+            mistakes, vocab, notes: (state.notes || {})[p.id] || '', hardSentences: hard
+          })
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          showToast(d.detail || 'PDF 生成失败');
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${p.title || '学习笔记'}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast('PDF 笔记已生成');
+      } catch (e) {
+        showToast('PDF 生成失败：后端没响应');
+      }
+    }
+
+    // ---------- 设置：周报邮件 ----------
+    function paintMailSettings(m) {
+      if (!m) return;
+      mailStatusCache = m;
+      const badge = document.getElementById('mailBadge');
+      if (badge) {
+        badge.textContent = m.configured ? '已配置' : '未配置';
+        badge.className = m.configured
+          ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700'
+          : 'text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      }
+      const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+      set('mailHost', m.host || '');
+      set('mailPort', m.port || 465);
+      set('mailUser', m.user || '');
+      set('mailTo', m.to || '');
+      const ssl = document.getElementById('mailSsl'); if (ssl) ssl.checked = Boolean(m.ssl);
+      const auto = document.getElementById('mailAuto'); if (auto) auto.checked = Boolean(m.auto);
+      const hint = document.getElementById('mailPassHint');
+      if (hint) hint.textContent = m.configured ? '（已保存，留空不改）' : '';
+      const note = document.getElementById('mailPresetNote');
+      if (note) note.textContent = m.note || 'QQ / 163 用「授权码」当密码；Gmail 需要应用专用密码，通常还要代理。';
+      paintWeeklyMailNote();
+    }
+
+    async function loadSettingsExtras() {
+      if (!ENABLE_BACKEND_API) return;
+      try {
+        const r = await fetch('/api/mail/status');
+        if (r.ok) {
+          const d = await r.json();
+          paintMailSettings(d.mail);
+          paintPhonemeEngine(d.phoneme_engine);
+        }
+      } catch (e) {}
+    }
+
+    async function saveMailSettings() {
+      const pass = document.getElementById('mailPass').value;
+      const payload = {
+        mail_host: document.getElementById('mailHost').value.trim(),
+        mail_port: Number(document.getElementById('mailPort').value) || 465,
+        mail_user: document.getElementById('mailUser').value.trim(),
+        mail_to: document.getElementById('mailTo').value.trim(),
+        mail_ssl: document.getElementById('mailSsl').checked,
+        mail_auto: document.getElementById('mailAuto').checked
+      };
+      if (pass) payload.mail_pass = pass;
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { document.getElementById('mailMsg').textContent = d.detail || '保存失败'; return; }
+        paintMailSettings(d.mail);
+        document.getElementById('mailPass').value = '';
+        document.getElementById('mailMsg').textContent = '已保存';
+      } catch (e) {
+        document.getElementById('mailMsg').textContent = '保存失败：后端没响应';
+      }
+    }
+
+    async function testMail() {
+      const msg = document.getElementById('mailMsg');
+      msg.textContent = '正在发…';
+      const built = WeeklyCore ? WeeklyCore.build(weeklyInput(null)) : null;
+      try {
+        const res = await fetch('/api/mail/send', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: '［测试］Open Listening Reciter 周报通道',
+            text: '这是一封测试邮件：看到它说明 SMTP 通了。\n\n' + (built ? built.text : '')
+          })
+        });
+        const d = await res.json().catch(() => ({}));
+        msg.textContent = res.ok ? `已发到 ${d.to}` : (d.detail || '发送失败');
+      } catch (e) {
+        msg.textContent = '发送失败：后端没响应';
+      }
+    }
+
+    // ---------- 设置：音素评分（选做） ----------
+    function paintPhonemeEngine(st) {
+      if (!st) return;
+      phonemeStatusCache = st;
+      const badge = document.getElementById('phonemeBadge');
+      if (badge) {
+        badge.textContent = st.usable ? '可评分' : (st.installed ? '缺依赖' : '音素近似');
+        badge.className = st.usable
+          ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700'
+          : 'text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      }
+      const dir = document.getElementById('phonemeDir');
+      if (dir && !dir.value) dir.value = st.model_dir || '';
+      const det = document.getElementById('phonemeDetail');
+      if (det) {
+        const deps = st.deps || {};
+        det.innerHTML = `模型目录：<code>${escapeHtml(st.model_dir)}</code> · 已占 ${st.model_size_mb || 0} MB<br>` +
+          `依赖：torch ${deps.torch ? '✓' : '✗'} · transformers ${deps.transformers ? '✓' : '✗'}` +
+          (st.last_error ? `<br><span class="text-rose-600">上次错误：${escapeHtml(st.last_error)}</span>` : '');
+      }
+      const how = document.getElementById('phonemeHowTo');
+      if (how) how.innerHTML = (st.how_to || []).map(x => `<li>${escapeHtml(x)}</li>`).join('');
+      const sug = document.getElementById('phonemeSuggested');
+      if (sug) {
+        sug.innerHTML = (st.suggested || []).map(m =>
+          `<div>· <b>${escapeHtml(m.name)}</b>（约 ${m.size_mb} MB）— ${escapeHtml(m.note)}</div>`).join('');
+      }
+    }
+
+    async function savePhonemeDir() {
+      const dir = document.getElementById('phonemeDir').value.trim();
+      try {
+        const res = await fetch('/api/phoneme/engine', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_dir: dir })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { showToast(d.detail || '目录不可用'); return; }
+        paintPhonemeEngine(d);
+        showToast('模型目录已记录');
+      } catch (e) {
+        showToast('保存失败：后端没响应');
+      }
+    }
+
+    async function checkPhoneme() {
+      try {
+        const d = await (await fetch('/api/phoneme/engine')).json();
+        paintPhonemeEngine(d);
+        showToast(d.usable ? '已接通：可以走声学模型' : '还没接通，仍用音素近似');
+      } catch (e) {}
+    }
+
+    function bindWeekly() {
+      const openBtn = document.getElementById('btnOpenWeekly');
+      if (openBtn) openBtn.addEventListener('click', async () => {
+        document.getElementById('weeklyModal').classList.remove('hidden');
+        await renderWeekly();
+      });
+      const close = document.getElementById('btnCloseWeekly');
+      if (close) close.addEventListener('click', () => document.getElementById('weeklyModal').classList.add('hidden'));
+      document.querySelectorAll('.weekly-range').forEach(b => {
+        b.addEventListener('click', async () => {
+          weeklyDays = Number(b.dataset.wdays) === 30 ? 30 : 7;
+          await renderWeekly();
+        });
+      });
+      const refresh = document.getElementById('btnWeeklyRefresh');
+      if (refresh) refresh.addEventListener('click', () => renderWeekly());
+      const copy = document.getElementById('btnWeeklyCopy');
+      if (copy) copy.addEventListener('click', async () => {
+        if (!weeklyBuilt) return;
+        try {
+          await navigator.clipboard.writeText(weeklyBuilt.text);
+          showToast('正文已复制');
+        } catch (e) {
+          const ta = document.createElement('textarea');
+          ta.value = weeklyBuilt.text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('正文已复制');
+        }
+      });
+      const mailto = document.getElementById('btnWeeklyMailto');
+      if (mailto) mailto.addEventListener('click', () => {
+        if (!weeklyBuilt) return;
+        window.location.href = WeeklyCore.mailtoLink(weeklyBuilt.subject, weeklyBuilt.text);
+      });
+      const send = document.getElementById('btnWeeklySend');
+      if (send) send.addEventListener('click', () => sendWeeklyMail(false));
+
+      const notesPdf = document.getElementById('btnNotesPdf');
+      if (notesPdf) notesPdf.addEventListener('click', exportNotesPdf);
+
+      const saveMail = document.getElementById('btnSaveMail');
+      if (saveMail) saveMail.addEventListener('click', saveMailSettings);
+      const testBtn = document.getElementById('btnTestMail');
+      if (testBtn) testBtn.addEventListener('click', testMail);
+      const savePh = document.getElementById('btnSavePhonemeDir');
+      if (savePh) savePh.addEventListener('click', savePhonemeDir);
+      const checkPh = document.getElementById('btnCheckPhoneme');
+      if (checkPh) checkPh.addEventListener('click', checkPhoneme);
+      const settingsBtn = document.getElementById('btnOpenSettings');
+      if (settingsBtn) settingsBtn.addEventListener('click', () => setTimeout(loadSettingsExtras, 120));
+      setTimeout(maybeAutoWeekly, 2500);
     }
 
     function bindGrammarChips() {
@@ -12153,6 +12644,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     bindPhoneme();
     bindHints();
     bindTopics();
+    bindWeekly();
     bindAsrCompare();
     bindDualWave();
     paintAutoGapButton();
@@ -12186,6 +12678,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
   <script src="/static/keywords.js"></script>
   <script src="/static/grammar.js"></script>
   <script src="/static/topics.js"></script>
+  <script src="/static/weekly.js"></script>
   <script src="/static/chunking.js"></script>
   <script src="/static/prosody.js"></script>
   <script src="/static/filler.js"></script>

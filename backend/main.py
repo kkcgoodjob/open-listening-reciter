@@ -28,7 +28,7 @@ import httpx
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -36,8 +36,14 @@ from starlette.concurrency import run_in_threadpool
 try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
     from exam import parse_any as exam_parse_any, template_payload as exam_template_payload
     from phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
+    import mailer as mail_layer
+    import pdf_notes as pdf_layer
+    import phoneme_engine as phoneme_engine_layer
 except ImportError:  # pragma: no cover
     from backend import ai as ai_layer
+    from backend import mailer as mail_layer
+    from backend import pdf_notes as pdf_layer
+    from backend import phoneme_engine as phoneme_engine_layer
     from backend.exam import parse_any as exam_parse_any, template_payload as exam_template_payload
     from backend.phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
 
@@ -242,7 +248,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.26.0")
+app = FastAPI(title="Open Listening Reciter", version="3.27.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -1229,6 +1235,44 @@ class SettingsPayload(BaseModel):
     ai_api_key: Optional[str] = None
     ai_model: Optional[str] = None
     ai_vendor: Optional[str] = None
+    # 周报邮件（自家 SMTP）
+    mail_host: Optional[str] = None
+    mail_port: Optional[int] = None
+    mail_user: Optional[str] = None
+    mail_pass: Optional[str] = None
+    mail_to: Optional[str] = None
+    mail_ssl: Optional[bool] = None
+    mail_auto: Optional[bool] = None
+    mail_from_name: Optional[str] = None
+    # 可选音素评分：模型放哪
+    phoneme_model_dir: Optional[str] = None
+
+
+class MailPayload(BaseModel):
+    subject: str
+    text: str
+    html: Optional[str] = None
+
+
+class PdfPayload(BaseModel):
+    title: str = "学习笔记"
+    sentences: List[Dict[str, Any]] = []
+    points: Dict[str, Any] = {}
+    mastered: List[Any] = []
+    mistakes: List[Dict[str, Any]] = []
+    vocab: List[Dict[str, Any]] = []
+    notes: str = ""
+    hardSentences: List[Dict[str, Any]] = []
+
+
+class PhonemeEnginePayload(BaseModel):
+    model_dir: Optional[str] = None
+
+
+class PhonemeScorePayload(BaseModel):
+    audio_url: str = ""
+    text: str = ""
+    focus: str = ""
 
 
 class TranslatePayload(BaseModel):
@@ -1264,6 +1308,8 @@ async def get_settings():
         "ai_configured": bool(ai["base"] and ai["model"]),
         "ai_key_set": bool(ai["key"]),
         "baidu_configured": bool((cfg.get("baidu_appid") or "").strip() and (cfg.get("baidu_key") or "").strip()),
+        "mail": mail_layer.status(cfg),
+        "phoneme_engine": phoneme_engine_layer.status(DATA_DIR, cfg),
     }
 
 
@@ -1313,8 +1359,133 @@ async def net_status(probe: bool = True):
     return out
 
 
+MAIL_KEYS = ("mail_host", "mail_port", "mail_user", "mail_pass", "mail_to", "mail_ssl", "mail_auto", "mail_from_name")
+
+
+def _mail_and_engine_status() -> Dict[str, Any]:
+    cfg = _read_config()
+    return {
+        "mail": mail_layer.status(cfg),
+        "phoneme_engine": phoneme_engine_layer.status(DATA_DIR, cfg),
+    }
+
+
+@app.get("/api/mail/status")
+async def mail_status():
+    cfg = _read_config()
+    return {"mail": mail_layer.status(cfg), "phoneme_engine": phoneme_engine_layer.status(DATA_DIR, cfg)}
+
+
+@app.post("/api/mail/send")
+async def mail_send(req: "MailPayload"):
+    cfg = _read_config()
+    try:
+        out = await run_in_threadpool(mail_layer.send, cfg, req.subject, req.text, req.html)
+    except mail_layer.MailError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return out
+
+
+@app.post("/api/export/pdf")
+async def export_pdf(req: "PdfPayload"):
+    """把一篇的逐句 / 译文 / 成绩 / 错词 / 生词 / 备注排成 PDF，直接回二进制。"""
+    title = (req.title or "学习笔记").strip() or "学习笔记"
+    passage = {"title": title, "sentences": req.sentences or []}
+    extras = {
+        "points": req.points or {},
+        "mastered": req.mastered or [],
+        "mistakes": req.mistakes or [],
+        "vocab": req.vocab or [],
+        "notes": req.notes or "",
+        "hardSentences": req.hardSentences or [],
+    }
+    try:
+        data = await run_in_threadpool(pdf_layer.build, passage, extras)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF 生成失败：{type(exc).__name__}: {exc}") from exc
+    from urllib.parse import quote
+
+    fname = quote(f"{title}.pdf")
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename=notes.pdf; filename*=UTF-8''{fname}"},
+    )
+
+
+@app.get("/api/phoneme/engine")
+async def phoneme_engine_status():
+    return phoneme_engine_layer.status(DATA_DIR, _read_config())
+
+
+@app.post("/api/phoneme/engine")
+async def phoneme_engine_config(req: "PhonemeEnginePayload"):
+    cfg = _read_config()
+    if req.model_dir is not None:
+        try:
+            phoneme_engine_layer.set_dir(DATA_DIR, cfg, req.model_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _write_config({"phoneme_model_dir": (req.model_dir or "").strip()})
+    return phoneme_engine_layer.status(DATA_DIR, _read_config())
+
+
+@app.post("/api/phoneme/score")
+async def phoneme_score(req: "PhonemeScorePayload"):
+    """可选音素评分：没接通模型就老实说没接通，不拿近似值冒充。"""
+    filename = os.path.basename(urlparse(req.audio_url or "").path)
+    audio_path = AUDIO_DIR / filename
+    if not filename or not audio_path.exists():
+        raise HTTPException(status_code=404, detail="没找到这段录音文件，可能已被清理")
+    cfg = _read_config()
+    words = None
+    try:
+        rep = phoneme_sentence_report(req.text or "", req.focus or "", 40)
+        words = rep.get("words")
+    except Exception:
+        words = None
+    out = await run_in_threadpool(
+        phoneme_engine_layer.score, audio_path, req.text or "", req.focus or "",
+        data_dir=DATA_DIR, cfg=cfg, phoneme_words=words,
+    )
+    return out
+
+
 @app.post("/api/settings")
 async def update_settings(req: SettingsPayload):
+    # 周报邮件 / 音素模型目录：只写 config.json，不触发重启
+    newpatch: Dict[str, Any] = {}
+    for key in MAIL_KEYS:
+        val = getattr(req, key)
+        if val is None:
+            continue
+        if key == "mail_pass":
+            # 空字符串代表"不改"，避免把已存的授权码清掉；要清就用 "__clear__"
+            if val == "":
+                continue
+            if val == "__clear__":
+                newpatch["mail_pass"] = ""
+                continue
+            newpatch["mail_pass"] = val.strip()
+        elif key == "mail_port":
+            newpatch[key] = int(val)
+        elif key in ("mail_ssl", "mail_auto"):
+            newpatch[key] = bool(val)
+        else:
+            newpatch[key] = (val or "").strip()
+    if req.phoneme_model_dir is not None:
+        try:
+            phoneme_engine_layer.set_dir(DATA_DIR, _read_config(), req.phoneme_model_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        newpatch["phoneme_model_dir"] = (req.phoneme_model_dir or "").strip()
+    if newpatch:
+        _write_config(newpatch)
+    if newpatch and all(getattr(req, k) is None for k in (
+        "data_dir", "proxy_mode", "proxy_url", "translate_engine", "ai_base_url", "ai_api_key", "ai_model", "ai_vendor"
+    )):
+        return {"saved": True, **_mail_and_engine_status()}
+
     # 翻译引擎与 AI 端点（可单独保存，不影响代理/数据目录）
     tpatch: Dict[str, Any] = {}
     if req.translate_engine is not None:

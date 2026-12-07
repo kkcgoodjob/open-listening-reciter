@@ -2929,3 +2929,40 @@ test('背景音：按钮文案跟 state 走；没有 AudioContext 时拒绝开�
     page.close();
   }
 });
+
+test('学习周报：点开就有正文，能切 30 天，复制按钮不报错', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.isHidden('#weeklyModal'), true);
+    page.click('#btnOpenWeekly');
+    await page.settle();
+    assert.equal(page.isHidden('#weeklyModal'), false);
+    assert.match(page.text('#weeklyPreview'), /雅思精听周报/);
+    assert.match(page.text('#weeklyPreview'), /下周怎么练/);
+    page.click('.weekly-range[data-wdays="30"]');
+    await page.settle();
+    assert.match(page.text('#weeklyPreview'), /这 30 天/);
+    page.click('#btnCloseWeekly');
+    assert.equal(page.isHidden('#weeklyModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('PDF 笔记与设置扩展：按钮在、区块在、状态能画出来', async () => {
+  const page = await mountPage();
+  try {
+    assert.ok(page.$('#btnNotesPdf'), '报告弹窗里要有「导出 PDF 笔记」');
+    page.click('#btnOpenSettings');
+    await page.settle();
+    assert.ok(page.$('#mailHost') && page.$('#mailAuto'), '周报邮件区块要在设置里');
+    assert.ok(page.$('#phonemeDir') && page.$('#phonemeBadge'), '音素评分区块要在设置里');
+    page.eval("paintMailSettings({configured:false,missing:['授权码'],host:'',port:465,ssl:true,user:'',to:'',auto:false,note:''}); paintPhonemeEngine({usable:false,installed:false,model_dir:'D:/m',model_size_mb:0,deps:{torch:false,transformers:false},how_to:['a'],suggested:[]});");
+    assert.match(page.text('#mailBadge'), /未配置/);
+    assert.match(page.text('#phonemeBadge'), /音素近似/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

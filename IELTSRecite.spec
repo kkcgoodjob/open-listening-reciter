@@ -11,6 +11,12 @@ try:
 except Exception:
     pass  # 没装 cmudict 时退回规则 G2P，不阻塞打包
 hiddenimports += collect_submodules('pip')
+# PDF 学习笔记：reportlab 在函数里才 import，PyInstaller 静态分析看不见，这里显式带上
+try:
+    hiddenimports += collect_submodules('reportlab')
+    datas += collect_data_files('reportlab')
+except Exception:
+    pass  # 没装 reportlab 时「导出 PDF 笔记」会报缺组件，不影响其它功能
 
 
 a = Analysis(

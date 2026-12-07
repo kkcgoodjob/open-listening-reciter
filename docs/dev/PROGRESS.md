@@ -1065,3 +1065,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：`grammar.js` 11 条规则（passive/subjunctive/inversion/cleft/modalperfect/perfect/relative/nounclause/comparison/adverbial/nonfinite）按"越具体越前"排，`detect()` 最多 3 条、命中虚拟语气时滤掉情态完成；`sentenceCardHtml` 在译文上方插 `grammarChipsHtml()`，`bindGrammarChips()` 事件委托展开 `[data-gram-box]`。`topics.js` 自写 40+16+30 条，Part 2 用 `CUE_PREP=60 / CUE_SPEAK=120` + 250ms tick 的 SVG dashoffset 环，阶段切换 880Hz、到点 520Hz，记录进 `state.topicLog`（上限 60）。背景音用 WebAudio 现场合成 2s 循环 buffer（粉噪走 Paul Kellet、棕噪积分、雨声过 bandpass 1200Hz），`shouldDuck()` 看 `isRecording` 与原生播放器 paused，播原声/录音时 gain 0.12→0.03。
 
 **验收**：`grammar.test.js` 8 条、`topics.test.js` 5 条、`ui.test.js` +3；前端 281 条全过，后端 47 条全过；vm 浏览器实测 chip 展开、cue 环从 01:00 倒数、背景音三档循环。
+
+### 2026-12-07 · #81 学习周报 / PDF 笔记 / 音素选做通道
+
+**需求（竞品 §15 剩余 D9 / E8 / C5）**：周报想让"这一周练成什么样"有个固定出口；PDF 笔记要能打印带走；音素评分不能默认塞一个 300MB 模型，但用户想升级时得有一条能接通的通道。
+
+**做法**：`weekly.js` 从 `state.speech / studyByDay / mistakes / topicLog / essayHistory` 取窗口内数据，先算本周与上一周均值对比，再按"跟读 / 听写 / 口语 / 词汇写作 / 下周建议"五段成文，没数据的段落直接写"没动"。`mailer.py` 走 stdlib smtplib，配置存 `config.json`（授权码只在本机），失败翻译成人话（授权码错 / 收件被拒 / 连不上）。`pdf_notes.py` 用 reportlab platypus，字体按 Windows→Linux→macOS 顺序找 TTF，找不到退 `STSong-Light` CID。`phoneme_engine.py` 只做"通道 + 检测 + 可选的 wav2vec2 推理"，模型目录独立可配，未接通时 `/api/phoneme/score` 明确返回 `available:false`。
+
+**验收**：`weekly.test.js` 6 条（窗口统计 / 环比 / 最好最弱 / 专注分钟 / 空数据 / mailto 编码）、`test_mail.py` 7 条、`test_pdf_notes.py` 3 条、`test_phoneme_engine.py` 7 条（含假引擎注入跑通词级结果）、`ui.test.js` +2；vm 浏览器实测周报正文、PDF 下载、设置区块渲染。

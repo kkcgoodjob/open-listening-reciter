@@ -391,6 +391,35 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 入口：`#topicsModal` + `renderTopicBody()` + `startCuePhase('prep'|'speak')`（`CUE_PREP=60`/`CUE_SPEAK=120`），记录进 `state.topicLog`。
 
+
+### `WeeklyCore` — `static/weekly.js`（学习周报）
+
+| 导出 | 用途 |
+| --- | --- |
+| `build({now,days,state,passages,vocab})` | 返回 `{subject,text,html,stats}`；窗口内录音、环比、最好/最弱、错题、口语、词汇、下周建议 |
+| `mailtoLink(subject,text)` | 不配 SMTP 时调系统邮件客户端 |
+
+入口：`#weeklyModal`（页头「周报」）→ `renderWeekly()`；发送走 `POST /api/mail/send`，自动发送在 `maybeAutoWeekly()`（周一首次打开、距上次 ≥6 天）。
+
+### `backend/mailer.py`（周报邮件）
+
+`smtplib` + `email.mime`；`status()` 给缺失项与常见服务商预设，`send()` 把鉴权失败/收件被拒/连接失败翻译成中文 `MailError`。配置键：`mail_host / mail_port / mail_user / mail_pass / mail_to / mail_ssl / mail_auto`。
+
+### `backend/pdf_notes.py`（PDF 学习笔记）
+
+`build(passage, extras) -> bytes`；reportlab platypus 排 A4。字体顺序：Windows `msyh/simsun` → Linux `wqy/uming/droid` → macOS `PingFang` → `STSong-Light` CID 兜底。入口 `POST /api/export/pdf` ← 报告弹窗「导出 PDF 笔记」。
+
+### `backend/phoneme_engine.py`（音素评分选做通道）
+
+| 导出 | 用途 |
+| --- | --- |
+| `status(data_dir,cfg)` | 引擎档位、模型目录体积、torch/transformers 是否在、缺什么、安装路线 |
+| `set_dir(...)` | 记录模型目录（默认 `data/models/phoneme`，可外置） |
+| `score(...)` | 接通则跑 wav2vec2 CTC 出词级命中；未接通返回 `available:false` |
+| `_word_align` | 期望词 vs 听到词的顺序对齐，给"没听出来"的词 |
+
+入口：设置 →「音素评分（选做组件）」；已接通时 `compareRecordingAsr()` 之后追加 `maybePhonemeScore()` 的复核段。
+
 ### `SubtitleCore` — `static/subtitle.js`（字幕解析）
 
 `parse(text, ext)` → `[{ en, cn, start, end }]`（srt / vtt / lrc 自动识别）· `mergeShort(cues, maxGap)` 合并过短相邻条。
@@ -549,6 +578,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 本句语法点 | `static/grammar.js`·`detect` + `index.html`·`grammarChipsHtml`/`bindGrammarChips` |
 | 口语话题库 / cue card 计时 | `static/topics.js` + `index.html`·`#topicsModal`/`renderTopicBody`/`startCuePhase` |
 | 背景音（粉噪/棕噪/雨声 + ducking） | `index.html`·`noiseBuffer`/`startNoise`/`cycleNoise`/`duckNoise`、`state.noiseKind` |
+| 学习周报 + 邮件 | `static/weekly.js`·`build` + `backend/mailer.py` + `POST /api/mail/send` |
+| PDF 学习笔记 | `backend/pdf_notes.py`·`build` + `POST /api/export/pdf` + `#btnNotesPdf` |
+| 音素评分（选做） | `backend/phoneme_engine.py` + `GET/POST /api/phoneme/engine`、`POST /api/phoneme/score` |
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |
