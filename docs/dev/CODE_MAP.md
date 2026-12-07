@@ -44,6 +44,10 @@
 | 本篇高频词 | `static/index.html` | `passageKeywords` / `renderKeywords` / `addKeywordToVocab`（`POST /api/vocab`） | 在用 |
 | 生词本导出 | `static/index.html` | `vocabCSV` / `exportVocabCSV`；Markdown 分支在 `#btnExportVocabMd` 监听里 | 在用 |
 | 学习周报 | `static/index.html` | `weeklyReport` / `exportWeeklyReport` / `downloadText`（入口 `#btnWeeklyReport`） | 在用 |
+| 写作按题目分组 | `static/index.html` | `essayTaskFilter` / `renderEssayHistory`（`#essayHistoryFilter`，分组标题用 `ESSAY_TASK_LABEL`） | 在用 |
+| 词级 diff | `static/writing.js`、`static/index.html` | `wordDiff` / `wordTokens` / `joinTokens`；对比面板 `compareEssays` 里渲染 `del` / `ins` | 在用 |
+| 真题库做题统计 | `static/index.html` | `examStats`（累计次数/题量/正确率）；`renderExamList` 里 `#examStatsLine` 与每套「近 N 次」 | 在用 |
+| 生词本按篇目筛选 | `static/index.html` | `vocabSource` / `renderVocab`（`#vocabSourceFilter`，按 `source_pid` 对照 `getAllPassages()`） | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。
 

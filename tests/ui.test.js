@@ -1812,3 +1812,79 @@ test('学习周报：汇总近 7 天分钟/句子并给出下一步', async () =
     page.close();
   }
 });
+
+test('写作历史：按题目分组，筛选只显示该任务', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.essayHistory = [
+      {id:'a1',at:1733500000000,task:'task1',text:'First chart essay text',words:160,ttr:0.5,issueCount:2},
+      {id:'a2',at:1733500100000,task:'task2',text:'Second opinion essay text',words:260,ttr:0.48,issueCount:3},
+      {id:'a3',at:1733500200000,task:'task2',text:'Another opinion essay',words:270,ttr:0.5,issueCount:1}
+    ]; renderEssayHistory(); 1`);
+    assert.match(page.text('#essayHistory'), /Task 2（大作文） · 2/);
+    assert.match(page.text('#essayHistory'), /Task 1（小作文） · 1/);
+    page.eval("const s=document.getElementById('essayHistoryFilter'); s.value='task1'; s.dispatchEvent(new window.Event('change',{bubbles:true})); 1");
+    assert.match(page.text('#essayHistoryCount'), /1 \/ 3 篇/);
+    assert.doesNotMatch(page.text('#essayHistory'), /Another opinion essay/);
+    assert.match(page.text('#essayHistory'), /First chart essay/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('两版对比：显示词级删除/新增高亮', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.essayHistory = [
+      {id:'w1',at:1733500000000,task:'task2',text:'I like cats very much .',words:6,ttr:1,issueCount:0,paragraphs:1,sentences:1,avgSentenceWords:6,longRatio:0,linkersKinds:0},
+      {id:'w2',at:1733500100000,task:'task2',text:'I love cats very much .',words:6,ttr:1,issueCount:0,paragraphs:1,sentences:1,avgSentenceWords:6,longRatio:0,linkersKinds:0}
+    ]; renderEssayHistory();
+    document.querySelectorAll('#essayHistory [data-compare-id]').forEach(el=>{ el.checked = true; });
+    compareEssays(); 1`);
+    const html = page.$('#essayCompare').innerHTML;
+    assert.match(html, /词级变化/);
+    assert.match(html, /<del[^>]*>like<\/del>/);
+    assert.match(html, /<ins[^>]*>love<\/ins>/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('真题库：累计做题次数与正确率统计', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.examSets = [{id:'x1',title:'剑 18 Test 1',kind:'listening',questions:[{no:1},{no:2}]}];
+      state.examAttempts = { x1: [ {at:Date.now()-86400000,total:10,right:7,wrong:[2,3,4]}, {at:Date.now(),total:10,right:9,wrong:[5]} ] };
+      renderExamList(); 1`);
+    assert.match(page.text('#examStatsLine'), /累计 2 次 · 20 题 · 正确率 80%/);
+    assert.match(page.text('#examList'), /近 2 次 70 → 90%/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('生词本：按来源篇目筛选', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.customPassages = [{id:'p_a',title:'TED 拖延症',category:'自定义',sentences:[]},{id:'p_b',title:'城市规划',category:'自定义',sentences:[]}];
+      vocabItems = [
+        {word:'alpha',meaning:'甲',source_pid:'p_a'},
+        {word:'beta',meaning:'乙',source_pid:'p_b'},
+        {word:'gamma',meaning:'丙',source_pid:'p_a'}
+      ];
+      renderVocab(); 1`);
+    assert.equal(page.eval("document.querySelectorAll('#vocabSourceFilter option').length"), 3);
+    assert.match(page.text('#vocabSourceFilter'), /TED 拖延症/);
+    page.eval("const s=document.getElementById('vocabSourceFilter'); s.value='p_b'; s.dispatchEvent(new window.Event('change',{bubbles:true})); 1");
+    const text = page.text('#vocabList');
+    assert.match(text, /beta/);
+    assert.doesNotMatch(text, /alpha/);
+    assert.doesNotMatch(text, /gamma/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

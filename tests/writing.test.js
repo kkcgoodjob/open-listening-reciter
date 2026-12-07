@@ -104,3 +104,13 @@ test('compare：两版都有 AI band 才比 band', () => {
   const d2 = WritingCoach.compare(a, b);
   assert.equal(d2.rows.some(r => r.label === 'AI band'), false, '缺一侧 band 就不比');
 });
+
+test('wordDiff：删除/新增/相同片段与标点', () => {
+  const segs = WritingCoach.wordDiff('I like cats .', 'I love cats .');
+  assert.deepEqual(segs.map(s => s.type), ['same', 'del', 'add', 'same']);
+  assert.equal(segs[1].text, 'like');
+  assert.equal(segs[2].text, 'love');
+  assert.equal(segs[3].text, 'cats.');
+  assert.deepEqual(WritingCoach.wordDiff('same text', 'same text').map(s => s.type), ['same']);
+  assert.equal(WritingCoach.wordDiff('', 'hello world')[0].type, 'same');
+});

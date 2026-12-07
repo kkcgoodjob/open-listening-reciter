@@ -811,3 +811,27 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做了什么**：`weeklyReport()` 汇总近 7 天 `studyByDay` / `sentencesByDay`，加连续天数、掌握率、难句、生词到期、真题套数与次数，输出逐日表格与 1–3 条下一步；`exportWeeklyReport()` 导出 Markdown。
 
 **验收**：`ui.test.js` 1 条（30 分钟 / 12 句 / 难句 1 条、含每日与下一步段）。
+
+### 2026-12-07 · #52 写作按题目分组
+
+**做了什么**：`essayTaskFilter` + `#essayHistoryFilter`；`renderEssayHistory()` 先按 task1 → task2 → general → 其他分组，组头显示 `Task 1（小作文） · N`，组内保持时间倒序；筛选时计数改成「1 / 3 篇」。顺带把 `renderEssayHistory` / `compareEssays` 挂到 `window`，写作块与页面级测试都能调。
+
+**验收**：`ui.test.js` 1 条（两个组头、筛选后只剩 Task 1、计数 1 / 3）。
+
+### 2026-12-07 · #53 词级 diff
+
+**做了什么**：`WritingCoach.wordDiff(old, new)` 按词 + 标点做 LCS，返回连续片段 `{type:'same'|'del'|'add', tokens, text}`；`joinTokens` 处理标点不吞空格。超过 25 万格（约 500×500 词）直接放弃比对返回原文，避免卡页面。对比面板在指标表下渲染 `<del>` / `<ins>`。
+
+**验收**：`writing.test.js` 1 条（like→love 的 del/add/same 顺序与标点合并）；`ui.test.js` 1 条（面板出现「词级变化」与 del/ins）。
+
+### 2026-12-07 · #54 真题库做题统计
+
+**做了什么**：`examStats()` 汇总所有 `state.examAttempts` 的次数、题量、正确数、正确率，并按天聚合；题库工具栏 `#examStatsLine` 显示「累计 N 次 · M 题 · 正确率 X%」。每套题的卡片补 `近 3 次 70 → 90%` 趋势（至少 2 次才显示）。
+
+**验收**：`ui.test.js` 1 条（2 次 / 20 题 / 80%、近 2 次 70 → 90%）。
+
+### 2026-12-07 · #55 生词本按篇目筛选
+
+**做了什么**：`vocabSource` + `#vocabSourceFilter`，每次 `renderVocab()` 按 `source_pid` 聚合并用 `getAllPassages()` 取标题，选项带数量；已删篇目的词归入「已不在素材库」；与三色筛选叠加，空态文案区分「本为空」和「筛没了」。
+
+**验收**：`ui.test.js` 1 条（3 个选项、选 p_b 后只剩 beta）。

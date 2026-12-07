@@ -892,7 +892,14 @@
         </div>
         <div class="rounded-xl border border-slate-200 p-3">
           <div class="flex items-center justify-between mb-2">
-            <div class="text-xs font-bold text-slate-700">历史记录 <span id="essayHistoryCount" class="text-slate-400 font-normal">0 篇</span></div>
+            <div class="text-xs font-bold text-slate-700 flex items-center gap-2">历史记录 <span id="essayHistoryCount" class="text-slate-400 font-normal">0 篇</span>
+              <select id="essayHistoryFilter" class="px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-[10px] font-normal text-slate-500">
+                <option value="all">全部题目</option>
+                <option value="task1">Task 1</option>
+                <option value="task2">Task 2</option>
+                <option value="general">General</option>
+              </select>
+            </div>
             <button id="btnEssayCompare" class="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600">对比选中的两版</button>
           </div>
           <div id="essayHistory" class="space-y-1"></div>
@@ -938,6 +945,9 @@
           <button data-vf="fuzzy" class="px-2.5 py-1.5 bg-white text-slate-600 border-l border-slate-200">模糊</button>
           <button data-vf="known" class="px-2.5 py-1.5 bg-white text-slate-600 border-l border-slate-200">认识</button>
         </div>
+        <select id="vocabSourceFilter" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600">
+          <option value="all">全部篇目</option>
+        </select>
         <span id="vocabStats" class="text-[11px] text-slate-500"></span>
         <span id="vocabMsg" class="text-[11px] text-slate-400"></span>
         <span class="flex-1"></span>
@@ -967,6 +977,7 @@
         <button id="btnExamImportToggle" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">导入题库</button>
         <button id="btnExamFromPassage" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">用当前篇目生成一套</button>
         <a id="btnExamTemplate" href="/api/exam/template" target="_blank" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">看模板</a>
+        <span id="examStatsLine" class="text-[11px] text-slate-500 ml-auto"></span>
       </div>
 
       <div id="examImportBox" class="hidden px-5 py-3 border-b border-slate-100 bg-slate-50/70 space-y-2">
@@ -2723,23 +2734,44 @@
       }).catch(() => {});
     }
 
+    let vocabSource = 'all';
     function renderVocab() {
       const list = document.getElementById('vocabList');
       const stats = document.getElementById('vocabStats');
       if (!list) return;
+      const countBySource = {};
+      (vocabItems || []).forEach(i => {
+        const pid = i.source_pid || '';
+        if (pid) countBySource[pid] = (countBySource[pid] || 0) + 1;
+      });
+      const sel = document.getElementById('vocabSourceFilter');
+      if (sel) {
+        if (vocabSource !== 'all' && !countBySource[vocabSource]) vocabSource = 'all';
+        const options = ['<option value="all">全部篇目</option>'].concat(Object.keys(countBySource).map(pid => {
+          const p = getAllPassages().find(x => x.id === pid);
+          const title = p ? p.title : '已不在素材库';
+          return `<option value="${pid}">${escapeHtml(title)}（${countBySource[pid]}）</option>`;
+        }));
+        sel.innerHTML = options.join('');
+        sel.value = vocabSource;
+      }
       const counts = { known: 0, fuzzy: 0, new: 0, unrated: 0 };
       vocabItems.forEach(i => { counts[vocabStateOf(i)] += 1; });
       if (stats) {
         stats.textContent = `认识 ${counts.known} · 模糊 ${counts.fuzzy} · 不认识 ${counts.new} · 待评 ${counts.unrated}`;
       }
-      const shown = vocabItems.filter(i => {
+      const bySource = vocabItems.filter(i => vocabSource === 'all' || (i.source_pid || '') === vocabSource);
+      const shown = bySource.filter(i => {
         if (vocabFilter === 'all') return true;
         const st = vocabStateOf(i);
         if (vocabFilter === 'new') return st === 'new' || st === 'unrated';
         return st === vocabFilter;
       });
       if (!shown.length) {
-        list.innerHTML = `<div class="text-center py-10 text-xs text-slate-400">${vocabItems.length ? '这个状态下还没有词' : '生词本还是空的：在错词本里点「加入词汇工作台」，或在精读里查词后加入'}</div>`;
+        const why = !vocabItems.length
+          ? '生词本还是空的：在错词本里点「加入词汇工作台」，或在精读里查词后加入'
+          : '这个筛选条件下还没有词';
+        list.innerHTML = `<div class="text-center py-10 text-xs text-slate-400">${why}</div>`;
         return;
       }
       const dot = { known: 'bg-emerald-500', fuzzy: 'bg-amber-400', new: 'bg-rose-500', unrated: 'bg-slate-300' };
@@ -3905,6 +3937,32 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    function examStats() {
+      const sets = state.examSets || [];
+      const all = [];
+      Object.keys(state.examAttempts || {}).forEach(id => {
+        (state.examAttempts[id] || []).forEach(a => all.push(a));
+      });
+      const questions = all.reduce((a, x) => a + (Number(x.total) || 0), 0);
+      const right = all.reduce((a, x) => a + (Number(x.right) || 0), 0);
+      const days = {};
+      all.forEach(x => {
+        const d = new Date(x.at);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        days[key] = days[key] || { q: 0, r: 0 };
+        days[key].q += Number(x.total) || 0;
+        days[key].r += Number(x.right) || 0;
+      });
+      return {
+        runs: all.length,
+        questions,
+        right,
+        accuracy: questions ? Math.round((right / questions) * 100) : null,
+        days,
+        sets: sets.length
+      };
+    }
+
     function renderExamList() {
       const box = document.getElementById('examList');
       const totals = document.getElementById('examTotals');
@@ -3912,6 +3970,13 @@
       const sets = state.examSets || [];
       const qTotal = sets.reduce((a, s) => a + (s.questions || []).length, 0);
       if (totals) totals.textContent = `${sets.length} 套 · ${qTotal} 题`;
+      const stats = examStats();
+      const statsLine = document.getElementById('examStatsLine');
+      if (statsLine) {
+        statsLine.textContent = stats.runs
+          ? `累计 ${stats.runs} 次 · ${stats.questions} 题 · 正确率 ${stats.accuracy}%`
+          : '还没做过题，导入后开一套试试';
+      }
       if (!sets.length) {
         box.innerHTML = `
           <div class="text-center py-10 space-y-2">
@@ -3924,6 +3989,7 @@
         const tries = (state.examAttempts || {})[set.id] || [];
         const last = tries[tries.length - 1];
         const acc = last ? Math.round((last.right / Math.max(1, last.total)) * 100) : null;
+        const trend = tries.slice(-3).map(t => Math.round((t.right / Math.max(1, t.total)) * 100));
         return `
           <div class="rounded-xl border border-slate-200 p-3.5 flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -3931,6 +3997,7 @@
               <div class="text-[11px] text-slate-500 mt-0.5">${set.questions.length} 题 · ${escapeHtml(set.kind || 'listening')}${set.note ? ' · ' + escapeHtml(set.note) : ''}</div>
               <div class="text-[11px] mt-1 ${acc === null ? 'text-slate-400' : acc >= 85 ? 'text-emerald-600' : acc >= 60 ? 'text-amber-600' : 'text-rose-600'}">
                 ${acc === null ? '还没做过' : `上次 ${last.right}/${last.total}（${acc}%）${last.wrong && last.wrong.length ? ' · 错 ' + last.wrong.length + ' 题' : ''}`}
+                ${trend.length >= 2 ? `<span class="text-slate-400"> · 近 ${trend.length} 次 ${trend.join(' → ')}%</span>` : ''}
               </div>
             </div>
             <div class="flex flex-col items-end gap-1 shrink-0">
@@ -9082,14 +9149,26 @@ In conclusion, I believe a balance is needed. Universities should let students c
         saveState();
         renderEssayHistory();
       }
+      let essayTaskFilter = 'all';
+      const ESSAY_TASK_LABEL = { task1: 'Task 1（小作文）', task2: 'Task 2（大作文）', general: 'General' };
       function renderEssayHistory() {
         const box = document.getElementById('essayHistory');
-        const list = state.essayHistory || [];
+        const all = state.essayHistory || [];
         const count = document.getElementById('essayHistoryCount');
-        if (count) count.textContent = list.length + ' 篇';
+        const list = all.filter(h => essayTaskFilter === 'all' || h.task === essayTaskFilter);
+        if (count) count.textContent = (essayTaskFilter === 'all' ? all.length : `${list.length} / ${all.length}`) + ' 篇';
         if (!box) return;
-        box.innerHTML = list.length
-          ? list.map((h, i) => {
+        // 按题目分组：Task 1 → Task 2 → General，组内按时间倒序
+        const order = ['task1', 'task2', 'general'];
+        const groups = [];
+        order.forEach(t => {
+          const rows = list.filter(h => h.task === t);
+          if (rows.length) groups.push({ task: t, rows });
+        });
+        const rest = list.filter(h => !order.includes(h.task));
+        if (rest.length) groups.push({ task: '', rows: rest });
+        box.innerHTML = groups.length
+          ? groups.map(g => `${g.task ? `<div class="text-[10px] font-bold text-slate-400 px-1 pt-1">${ESSAY_TASK_LABEL[g.task]} · ${g.rows.length}</div>` : ''}` + g.rows.map((h, i) => {
               const when = new Date(h.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
               return `<div class="flex items-center gap-2 text-[11px] px-2 py-1.5 rounded-lg bg-slate-50">
                 <input type="checkbox" data-compare-id="${h.id}" class="rounded accent-sky-600" />
@@ -9102,8 +9181,8 @@ In conclusion, I believe a balance is needed. Universities should let students c
                 <button data-load-essay="${h.id}" class="shrink-0 text-sky-700 font-semibold hover:underline">载入</button>
                 <button data-del-essay="${h.id}" class="shrink-0 text-slate-400 hover:text-rose-600">删</button>
               </div>`;
-            }).join('')
-          : '<div class="text-[11px] text-slate-400 px-1">还没有记录，体检一次就会存下来。</div>';
+            }).join('')).join('')
+          : `<div class="text-[11px] text-slate-400 px-1">${all.length ? '这个题目下还没有记录' : '还没有记录，体检一次就会存下来。'}</div>`;
       }
       function essayFromHistory(id) {
         const h = (state.essayHistory || []).find(x => x.id === id);
@@ -9123,6 +9202,16 @@ In conclusion, I believe a balance is needed. Universities should let students c
         const [oldH, newH] = a.at <= b.at ? [a, b] : [b, a];
         const diff = WritingCoach.compare(oldH, newH);
         box.classList.remove('hidden');
+        const segs = (WritingCoach.wordDiff && oldH.text && newH.text) ? WritingCoach.wordDiff(oldH.text, newH.text) : [];
+        const wordDiffHtml = segs.length ? `
+          <div class="mt-2 pt-2 border-t border-sky-200">
+            <div class="text-[10px] font-semibold text-slate-500 mb-1">词级变化 <span class="font-normal text-slate-400">（红色删除线＝旧版有、新版删了；绿色＝新版新增）</span></div>
+            <p class="text-[11px] leading-5 text-slate-700">${segs.map(seg => seg.type === 'del'
+              ? `<del class="text-rose-600 bg-rose-50">${escapeHtml(seg.text)}</del>`
+              : seg.type === 'add'
+                ? `<ins class="text-emerald-700 bg-emerald-50 no-underline">${escapeHtml(seg.text)}</ins>`
+                : escapeHtml(seg.text)).join(' ')}</p>
+          </div>` : '';
         box.innerHTML = `<div class="text-[11px] font-semibold text-sky-800 mb-1">${escapeHtml(diff.verdict)}</div>` +
           diff.rows.map(r => {
             const sign = r.delta > 0 ? '+' : '';
@@ -9131,7 +9220,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
               <span class="text-slate-600">${escapeHtml(r.label)}</span>
               <span class="text-slate-500">${escapeHtml(String(r.from))}${r.unit} → <span class="font-semibold ${tone}">${escapeHtml(String(r.to))}${r.unit}（${sign}${escapeHtml(String(r.delta))}${r.unit}）</span></span>
             </div>`;
-          }).join('');
+          }).join('') + wordDiffHtml;
       }
       function loadEssayIntoEditor(id) {
         const h = (state.essayHistory || []).find(x => x.id === id);
@@ -9233,6 +9322,13 @@ In conclusion, I believe a balance is needed. Universities should let students c
       });
       document.getElementById('btnEssayAi').addEventListener('click', runEssayAi);
       document.getElementById('btnEssayCompare').addEventListener('click', compareEssays);
+      // 写作块里这几个函数只在本作用域内用，挂到 window 方便跨块调用与页面级测试
+      window.renderEssayHistory = renderEssayHistory;
+      window.compareEssays = compareEssays;
+      document.getElementById('essayHistoryFilter').addEventListener('change', e => {
+        essayTaskFilter = e.target.value;
+        renderEssayHistory();
+      });
       document.getElementById('essayHistory').addEventListener('click', e => {
         const load = e.target.closest('[data-load-essay]');
         if (load) { loadEssayIntoEditor(load.dataset.loadEssay); return; }
@@ -9312,6 +9408,10 @@ In conclusion, I believe a balance is needed. Universities should let students c
         await loadVocab();
       });
       document.getElementById('btnCloseVocab').addEventListener('click', () => document.getElementById('vocabModal').classList.add('hidden'));
+      document.getElementById('vocabSourceFilter').addEventListener('change', e => {
+        vocabSource = e.target.value;
+        renderVocab();
+      });
       document.getElementById('vocabFilters').addEventListener('click', e => {
         const btn = e.target.closest('[data-vf]');
         if (!btn) return;

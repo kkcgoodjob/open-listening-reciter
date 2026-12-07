@@ -278,5 +278,62 @@
     return { rows, verdict };
   }
 
-  return { VERSION, TARGETS, analyze, toMarkdown, compare };
+
+  // 词级 diff：给「两版对比」用。按词（含标点）做 LCS，返回连续片段。
+  // 只做展示，不参与任何评分；超长文本直接放弃比对，避免 O(n*m) 卡住页面。
+  function wordTokens(text) {
+    return String(text || '').match(/[A-Za-z0-9']+|[^\sA-Za-z0-9']/g) || [];
+  }
+
+  function joinTokens(tokens) {
+    let out = '';
+    tokens.forEach((t, i) => {
+      const punct = /^[.,!?;:…'"()\-–—]$/.test(t);
+      if (i === 0 || punct) out += t;
+      else out += ' ' + t;
+    });
+    return out;
+  }
+
+  function wordDiff(oldText, newText) {
+    const a = wordTokens(oldText);
+    const b = wordTokens(newText);
+    if (!a.length || !b.length) return [{ type: 'same', tokens: b.length ? b : a, text: joinTokens(b.length ? b : a) }];
+    if (a.length * b.length > 250000) {
+      return [{ type: 'same', tokens: b, text: joinTokens(b) }];
+    }
+    const n = a.length;
+    const m = b.length;
+    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = 1; i <= n; i++) {
+      for (let j = 1; j <= m; j++) {
+        dp[i][j] = a[i - 1].toLowerCase() === b[j - 1].toLowerCase()
+          ? dp[i - 1][j - 1] + 1
+          : Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+    const stack = [];
+    let i = n;
+    let j = m;
+    while (i > 0 || j > 0) {
+      if (i > 0 && j > 0 && a[i - 1].toLowerCase() === b[j - 1].toLowerCase()) {
+        stack.push({ type: 'same', token: a[i - 1] }); i--; j--;
+      } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+        stack.push({ type: 'add', token: b[j - 1] }); j--;
+      } else {
+        stack.push({ type: 'del', token: a[i - 1] }); i--;
+      }
+    }
+    const out = [];
+    stack.reverse().forEach(seg => {
+      const last = out[out.length - 1];
+      if (last && last.type === seg.type) last.tokens.push(seg.token);
+      else out.push({ type: seg.type, tokens: [seg.token] });
+    });
+    out.forEach(seg => { seg.text = joinTokens(seg.tokens); });
+    return out;
+  }
+
+  return { VERSION, TARGETS, analyze, toMarkdown, compare, wordDiff };
+
 });
