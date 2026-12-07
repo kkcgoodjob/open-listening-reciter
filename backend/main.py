@@ -36,6 +36,7 @@ try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
     from exam import parse_any as exam_parse_any, template_payload as exam_template_payload
     from phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
 except ImportError:  # pragma: no cover
+    from backend import ai as ai_layer
     from backend.exam import parse_any as exam_parse_any, template_payload as exam_template_payload
     from backend.phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
 
@@ -210,6 +211,7 @@ def _seed_new_data_dir(target: Path) -> None:
 
 DATA_DIR = _resolve_data_dir()
 _seed_new_data_dir(DATA_DIR)
+ai_layer.configure(DATA_DIR)
 AUDIO_DIR = DATA_DIR / "audio"
 MODELS_DIR = DATA_DIR / "models"
 DB_PATH = DATA_DIR / "recite.db"
@@ -238,7 +240,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.8.0")
+app = FastAPI(title="Open Listening Reciter", version="3.9.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -2988,3 +2990,67 @@ async def save_state(payload: StatePayload, force: bool = False):
         conn.commit()
     return {"ok": True, "updated_at": time.time()}
 
+
+
+# ---------------------------------------------------------------------------
+# AI 增强（可选，本地优先；云端版预留入口）
+# ---------------------------------------------------------------------------
+class AIConfigPayload(BaseModel):
+    mode: Optional[str] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    cloud_url: Optional[str] = None
+    license: Optional[str] = None
+
+
+class EssayReviewPayload(BaseModel):
+    text: str
+    task: str = "task2"
+
+
+@app.get("/api/ai/status")
+async def ai_status():
+    return ai_layer.status()
+
+
+@app.post("/api/ai/config")
+async def ai_config(req: AIConfigPayload):
+    payload = req.model_dump(exclude_none=True)
+    return {"ok": True, **ai_layer.save_config(payload)}
+
+
+@app.post("/api/ai/config/clear")
+async def ai_config_clear():
+    return {"ok": True, **ai_layer.clear_config()}
+
+
+@app.post("/api/ai/test")
+async def ai_test():
+    import time as _time
+    t0 = _time.time()
+    try:
+        reply = ai_layer.chat([{"role": "user", "content": "只回复：pong"}], temperature=0, timeout=20)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "reply": (reply or "")[:40], "ms": int((_time.time() - t0) * 1000)}
+
+
+@app.get("/api/entitlement")
+async def entitlement():
+    return ai_layer.entitlement()
+
+
+@app.post("/api/writing/review")
+async def writing_review(req: EssayReviewPayload):
+    text = (req.text or "").strip()
+    if len(text) < 20:
+        raise HTTPException(status_code=400, detail="作文太短，先写两句再批")
+    if len(text) > 8000:
+        raise HTTPException(status_code=400, detail="单次最多 8000 字符，长文请分段批")
+    try:
+        return ai_layer.review_essay(text, req.task)
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

@@ -843,6 +843,8 @@
           <button id="btnEssayAnalyze" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">体检</button>
           <button id="btnEssayClear" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">清空</button>
           <button id="btnEssayExport" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">导出 Markdown</button>
+          <button id="btnEssayAi" class="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold" title="需要先在设置里配置模型">AI 批改</button>
+          <span id="essayAiStatus" class="text-[10px] text-slate-400"></span>
           <span id="essayMsg" class="text-[11px] text-slate-500"></span>
         </div>
         <div class="rounded-xl border border-slate-200 p-3">
@@ -853,6 +855,7 @@
           <div id="essayHistory" class="space-y-1"></div>
           <div id="essayCompare" class="hidden mt-2 rounded-lg border border-sky-200 bg-sky-50/50 p-2"></div>
         </div>
+        <div id="essayAi" class="hidden rounded-xl border border-violet-200 bg-violet-50/50 p-3 space-y-2"></div>
         <div id="essayResult" class="hidden space-y-4">
           <div id="essayStats" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
           <div class="rounded-xl border border-slate-200 p-3">
@@ -1479,6 +1482,35 @@
           </div>
           <p class="text-[11px] text-slate-400">想给没网/网络差的同学用：把 <code>make_wheels.bat</code> 生成的 <code>wheels</code> 文件夹放到 exe 旁边，按钮会自动变成「离线安装」，全程不联网。</p>
           <pre id="whisperLog" class="hidden text-[10px] leading-relaxed bg-slate-900 text-slate-100 rounded-lg p-2 max-h-32 overflow-auto whitespace-pre-wrap"></pre>
+        </section>
+
+        <section class="space-y-3" id="aiReviewSection">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">AI 增强（可选，写作批改）</h4>
+            <span id="aiReviewBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">未配置</span>
+          </div>
+          <p class="text-[11px] text-slate-500">不配置也照样用：写作体检走本地规则，不联网。想让它给「论证跳步 / 用词不地道」这类判断，填一个 <b>OpenAI 兼容接口</b>（DeepSeek、硅基流动、one-api、局域网 Ollama 都行），key 只存在本机 <code>data/ai_config.json</code>，不会上传。</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label class="space-y-1 sm:col-span-2">
+              <span class="text-[11px] text-slate-500">接口地址</span>
+              <input id="aiReviewBaseUrl" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="https://api.deepseek.com/v1" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-500">模型名</span>
+              <input id="aiReviewModel" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="deepseek-chat" />
+            </label>
+          </div>
+          <label class="space-y-1 block">
+            <span class="text-[11px] text-slate-500">API Key <span id="aiReviewKeyHint" class="text-slate-400"></span></span>
+            <input id="aiReviewKey" type="password" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" placeholder="sk-…（留空＝不改）" />
+          </label>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnSaveAiReview" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+            <button id="btnTestAiReview" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600">测试连通</button>
+            <button id="btnClearAiReview" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-500">清除配置</button>
+            <span id="aiReviewMsg" class="text-[11px] text-slate-500"></span>
+          </div>
+          <p class="text-[11px] text-slate-400">云端付费版未上线；这里就是将来接云端的位置（<code>GET /api/entitlement</code> 会告诉前端当前能用哪些能力）。</p>
         </section>
 
         <section class="space-y-3" id="translateSection">
@@ -7604,6 +7636,14 @@
       refreshWhisper();
       document.getElementById('settingsModal').classList.remove('hidden');
       if (window.lucide) lucide.createIcons();
+      if (typeof loadAiReviewStatus === 'function') {
+        loadAiReviewStatus().then(stRaw => {
+          const st = stRaw || {};
+          document.getElementById('aiReviewBaseUrl').value = st.base_url || '';
+          document.getElementById('aiReviewModel').value = st.model || '';
+          document.getElementById('aiReviewMsg').textContent = st.from_env ? '当前来自环境变量（OLR_AI_*），页面上改会覆盖成文件配置' : '';
+        });
+      }
       try {
         const res = await fetch('/api/settings');
         if (res.ok) {
@@ -8543,6 +8583,84 @@
       document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
 
       // 生词本：三色状态（不认识 / 模糊 / 认识）+ 间隔重复评分
+      // ---------- AI 增强（可选） ----------
+      let aiReviewStatus = { configured: false, model: '' };
+      function paintAiReview(d) {
+        aiReviewStatus = d || { configured: false };
+        const badge = document.getElementById('aiReviewBadge');
+        if (badge) {
+          badge.textContent = d && d.configured ? `已配置 · ${d.model}` : '未配置（仅本地规则）';
+          badge.className = d && d.configured
+            ? 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700'
+            : 'text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+        }
+        const hint = document.getElementById('aiReviewKeyHint');
+        if (hint) hint.textContent = d && d.key_set ? `（已存 ${d.key_tail || '****'}，留空不改）` : '';
+        const btn = document.getElementById('btnEssayAi');
+        if (btn) btn.disabled = !(d && d.configured);
+        const st = document.getElementById('essayAiStatus');
+        if (st) st.textContent = d && d.configured ? `AI：${d.model}` : 'AI 未配置，先看规则体检';
+      }
+      async function loadAiReviewStatus() {
+        try {
+          const res = await fetch('/api/ai/status');
+          if (res.ok) {
+            const d = await res.json();
+            paintAiReview(d);
+            return d;
+          }
+        } catch (err) {}
+        return aiReviewStatus;
+      }
+      window.loadAiReviewStatus = loadAiReviewStatus;
+      function renderEssayAi(d) {
+        const box = document.getElementById('essayAi');
+        if (!box) return;
+        box.classList.remove('hidden');
+        const band = d.band === null || d.band === undefined
+          ? '<span class="text-slate-500">模型没给分</span>'
+          : `<span class="text-lg font-bold text-violet-700">${d.band}</span> <span class="text-[10px] text-slate-500">AI 估计分，不是官方成绩</span>`;
+        const fixes = (d.fixes || []).map(f => `<div class="rounded-lg bg-white/70 border border-violet-100 p-2 space-y-0.5">
+          ${f.quote ? `<div class="text-[11px] text-slate-500 italic">“${escapeHtml(f.quote)}”</div>` : ''}
+          <div class="text-[11px] font-semibold text-rose-700">${escapeHtml(f.issue || '')}</div>
+          <div class="text-[11px] text-slate-700">→ ${escapeHtml(f.suggestion || '')}</div>
+        </div>`).join('');
+        box.innerHTML = `<div class="flex items-center justify-between">
+            <div class="text-xs font-bold text-violet-800">AI 批改${d.model ? ' · ' + escapeHtml(d.model) : ''}</div>
+            <div>${band}</div>
+          </div>
+          ${d.summary ? `<div class="text-[11px] text-slate-700 leading-relaxed">${escapeHtml(d.summary)}</div>` : ''}
+          ${(d.strengths || []).length ? `<div class="text-[11px] text-slate-600"><b class="text-emerald-700">写得好的：</b>${d.strengths.map(escapeHtml).join('；')}</div>` : ''}
+          ${fixes ? `<div class="space-y-1.5">${fixes}</div>` : ''}
+          ${(d.next_steps || []).length ? `<div class="text-[11px] text-slate-600"><b class="text-violet-800">下一步：</b>${d.next_steps.map(escapeHtml).join('；')}</div>` : ''}`;
+      }
+      async function runEssayAi() {
+        const text = essayText();
+        if (!text.trim()) { showToast('先把作文粘进来'); return; }
+        if (!aiReviewStatus.configured) { showToast('先到「设置 → AI 增强」配置模型'); return; }
+        const btn = document.getElementById('btnEssayAi');
+        const box = document.getElementById('essayAi');
+        btn.disabled = true;
+        btn.textContent = '批改中…';
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="text-[11px] text-slate-500">模型在批改，通常 5–20 秒…</div>';
+        try {
+          const res = await fetch('/api/writing/review', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, task: document.getElementById('essayTask').value })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || '批改失败');
+          renderEssayAi(data);
+        } catch (err) {
+          box.innerHTML = `<div class="text-[11px] text-rose-700">AI 批改没成功：${escapeHtml(String(err.message || err))}。规则体检不受影响。</div>`;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'AI 批改';
+        }
+      }
+
       // ---------- 写作体检 ----------
       let essayResult = null;
       const SAMPLE_ESSAY = `Some people believe that university students should study whatever they like. Others think they should only be allowed to study subjects that will be useful in the future, such as science and technology.
@@ -8693,7 +8811,9 @@ In conclusion, I believe a balance is needed. Universities should let students c
         document.getElementById('writingModal').classList.remove('hidden');
         updateEssayCount();
         renderEssayHistory();
+        loadAiReviewStatus();
       });
+      document.getElementById('btnEssayAi').addEventListener('click', runEssayAi);
       document.getElementById('btnEssayCompare').addEventListener('click', compareEssays);
       document.getElementById('essayHistory').addEventListener('click', e => {
         const load = e.target.closest('[data-load-essay]');
@@ -8702,6 +8822,46 @@ In conclusion, I believe a balance is needed. Universities should let students c
         if (del) deleteEssayRecord(del.dataset.delEssay);
       });
       document.getElementById('btnCloseWriting').addEventListener('click', () => document.getElementById('writingModal').classList.add('hidden'));
+      document.getElementById('btnSaveAiReview').addEventListener('click', async () => {
+        const payload = {
+          base_url: document.getElementById('aiReviewBaseUrl').value,
+          model: document.getElementById('aiReviewModel').value,
+          mode: 'byok'
+        };
+        const key = document.getElementById('aiReviewKey').value.trim();
+        if (key) payload.api_key = key;
+        try {
+          const res = await fetch('/api/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const d = await res.json();
+          if (!res.ok) throw new Error(d.detail || '保存失败');
+          document.getElementById('aiReviewKey').value = '';
+          paintAiReview(d);
+          document.getElementById('aiReviewMsg').textContent = d.configured ? '已保存，可以去写作里试 AI 批改' : '已保存，但还缺字段（base_url / model / key）';
+        } catch (err) {
+          document.getElementById('aiReviewMsg').textContent = '保存失败：' + (err.message || err);
+        }
+      });
+      document.getElementById('btnTestAiReview').addEventListener('click', async () => {
+        const msg = document.getElementById('aiReviewMsg');
+        msg.textContent = '测试中…';
+        try {
+          const res = await fetch('/api/ai/test', { method: 'POST' });
+          const d = await res.json();
+          msg.textContent = res.ok ? `连通正常：${d.reply || 'ok'} · ${d.ms}ms` : `不通：${d.detail || res.status}`;
+        } catch (err) {
+          msg.textContent = '不通：' + (err.message || err);
+        }
+      });
+      document.getElementById('btnClearAiReview').addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/ai/config/clear', { method: 'POST' });
+          const d = await res.json();
+          paintAiReview(d);
+          document.getElementById('aiReviewBaseUrl').value = '';
+          document.getElementById('aiReviewModel').value = '';
+          document.getElementById('aiReviewMsg').textContent = '已清除，回到纯本地规则';
+        } catch (err) {}
+      });
       document.getElementById('essayInput').addEventListener('input', updateEssayCount);
       document.getElementById('essayTask').addEventListener('change', () => { if (essayResult) runEssayAnalyze(); });
       document.getElementById('btnEssayAnalyze').addEventListener('click', runEssayAnalyze);

@@ -1627,3 +1627,49 @@ test('写作历史：重复文本不重复记账，删除后列表更新', async
     page.close();
   }
 });
+
+test('AI 批改：未配置时按钮禁用并提示走规则体检', async () => {
+  const page = await mountPage({
+    routes: { '/api/ai/status': () => ({ ok: true, status: 200, json: async () => ({ configured: false, model: '', key_set: false }) }) }
+  });
+  try {
+    page.click('#btnOpenWriting');
+    await page.settle(6);
+    assert.equal(page.eval("document.getElementById('btnEssayAi').disabled"), true);
+    assert.match(page.text('#essayAiStatus'), /未配置/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('AI 批改：配置后能把 band、原文引用与建议渲染出来', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/ai/status': () => ({ ok: true, status: 200, json: async () => ({ configured: true, model: 'deepseek-chat', key_set: true, key_tail: '****abcd' }) }),
+      '/api/writing/review': () => ({ ok: true, status: 200, json: async () => ({
+        ok: true, source: 'ai', model: 'deepseek-chat', band: 6.5,
+        band_note: 'AI 估计分，不是官方成绩', summary: '结构清楚，但论证略空。',
+        strengths: ['立场明确'],
+        fixes: [{ quote: 'a balance is needed', issue: '论点太笼统', suggestion: '补一个具体场景' }],
+        next_steps: ['每个主体段加一个例子']
+      }) })
+    }
+  });
+  try {
+    page.click('#btnOpenWriting');
+    await page.settle(6);
+    assert.equal(page.eval("document.getElementById('btnEssayAi').disabled"), false);
+    page.eval("const el = document.getElementById('essayInput'); el.value = 'Some people believe that university students should study whatever they like. Others disagree.'; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    page.click('#btnEssayAi');
+    await page.settle(8);
+    assert.equal(page.isHidden('#essayAi'), false);
+    assert.match(page.text('#essayAi'), /6\.5/);
+    assert.match(page.text('#essayAi'), /论点太笼统/);
+    assert.match(page.text('#essayAi'), /a balance is needed/);
+    assert.match(page.text('#essayAi'), /AI 估计分/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

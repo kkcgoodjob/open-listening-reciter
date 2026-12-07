@@ -36,6 +36,7 @@
 | 写作体检 | `static/writing.js`、`static/index.html` | `WritingCoach.analyze` / `toMarkdown`；`runEssayAnalyze` / `renderEssayResult` | 在用 |
 | 批量归档 | `static/index.html` | `archiveMetaFor`、`batchArchivePassages` | 在用 |
 | 写作历史 / 对比 | `static/writing.js`、`static/index.html` | `compare`；`recordEssay` / `renderEssayHistory` / `compareEssays` / `loadEssayIntoEditor` / `deleteEssayRecord` | 在用 |
+| AI 增强 / 写作批改 | `backend/ai.py`、`backend/main.py`、`static/index.html` | `status` / `save_config` / `chat` / `review_essay` / `entitlement`；`loadAiReviewStatus` / `runEssayAi` / `renderEssayAi` | 在用 |
 | 生词本三色 | `static/index.html` | `loadVocab` / `renderVocab` / `vocabStateOf` / `refreshVocabBadge`（徽标 `#vocabBadge`，评分走 `POST /api/vocab/review`） | 在用 |
 | 脱稿率 | `static/report.js` | `buildReport` 的 `stats.hintFree` / `hintFreeRate`、`toMarkdown` 的「提示」列 | 在用 |
 

@@ -44,6 +44,9 @@
 | 35 | 写作体检（量化指标 + 机械错误 + Markdown 导出） | ✅ 已完成 | `static/writing.js`、`static/index.html`、`tests/writing.test.js`、`tests/ui.test.js` |
 | 36 | 写作历史（自动记账 / 载入 / 删除，同文不重复） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 37 | 两版对比（逐项 delta + 方向判定 + 结论） | ✅ 已完成 | `static/writing.js`、`static/index.html`、`tests/writing.test.js`、`tests/ui.test.js` |
+| 38 | AI 增强层（BYOK 配置 / 状态 / 连通测试 / 隐私掩码） | ✅ 已完成 | `backend/ai.py`、`backend/main.py`、`static/index.html`、`tests/test_ai.py` |
+| 39 | 写作 AI 批改（band 估计 + 引用级建议 + 失败降级） | ✅ 已完成 | `backend/ai.py`、`static/index.html`、`tests/test_ai.py`、`tests/ui.test.js` |
+| 40 | 能力清单与云端预留（`/api/entitlement`、`cloud_review`） | ✅ 已完成 | `backend/ai.py`、`docs/dev/AI.md` |
 
 ## 一·补：被否掉的方向
 
@@ -58,6 +61,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #38–#40 AI 增强层
+
+- **改了什么**：新增可选 AI 层，默认纯本地；配置 OpenAI 兼容接口后写作可 AI 批改；云端能力用 `/api/entitlement` 预留。
+- **动了哪些文件**：`backend/ai.py`（新建）、`backend/main.py`（5 个端点）、`static/index.html`（设置区 + 写作 AI 按钮）、`tests/test_ai.py`（新建 8 条）、`tests/ui.test.js`（+2）、`docs/dev/AI.md`（新建）。
+- **怎么验收**：pytest 38 条、node 190 条全绿；无配置时 `/api/writing/review` 返回 503、AI 按钮禁用；配置后渲染出 band 6.5 与引用级建议（UI 测试用 mock 接口验的，未消耗真实 key）。
+- **踩过的坑**：`openSettings` 在外层作用域，读不到写作块里的 `let aiReviewStatus`，会抛 ReferenceError；改成 `loadAiReviewStatus()` 返回状态、调用方接返回值。
+- **还剩什么**：AI 批改结果还没写进写作历史；没有配额/重试退避；云端 `cloud_review` 只有 501 占位。
+
 
 ### 2026-12-07 · #36–#37 写作历史与对比
 
