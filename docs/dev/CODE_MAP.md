@@ -528,3 +528,4 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 批改区划词查词 / 翻译 | `static/index.html` | `showSelPop` `diffSelection` `ensureSelPop` `placeSelPop` `initDictationWordTools` `#selTransPop` | 已完成 v0.25.0 |
 | 错词点选收放 | `static/index.html` | `toggleMistakeWord` `syncDiffMarks` `data-mw` `data-in` | 已完成 v0.25.0 |
 | 批改区悬停查词 | `static/index.html` | `initDictationWordTools`（mouseover/mouseout）`data-hw` `showSelPop({pinned:false})` | 已完成 v0.26.0 |
+| 点词听原声 | `static/index.html` | `wordTimeWindow` `playWordWindow` `data-sp="play"/"sentence"` `#abStatusText` | 已完成 v0.27.0 |

@@ -2641,3 +2641,68 @@ test('红笔批改：鼠标停在单词上自动出释义（和原文区一样�
     page.close();
   }
 });
+
+test('词条卡：「▶ 听这里」按词在原声里定位，只播这一小段', async () => {
+  const page = await mountPage({
+    state: makeState({
+      timestamps: { 'p-test::0': { start: 10, end: 20 } },
+      customPassages: [makePassage({ audioUrl: 'https://example.com/a.mp3' })]
+    }),
+    routes: {
+      '/api/dict/reluctant': () => jsonResponse({ word: 'reluctant', phonetic_us: 'rɪˈlʌktənt', senses: ['adj. 不情愿的'], audio_us: 'x.mp3' })
+    }
+  });
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+    page.eval(`Range.prototype.getBoundingClientRect = function () {
+      return { left: 12, top: 12, right: 90, bottom: 26, width: 78, height: 14, x: 12, y: 12 };
+    }`);
+
+    const span = page.$$('#dictationDiffOutput [data-hw]').find((el) => /reluct/i.test(el.dataset.hw));
+    span.dispatchEvent(new page.window.MouseEvent('mouseover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+
+    const pop = page.$('#selTransPop');
+    const playBtn = pop.querySelector('[data-sp="play"]');
+    assert.ok(playBtn, '词条卡上要有「听这里」');
+    page.click(playBtn);
+    await page.settle();
+
+    const status = page.text('#abStatusText');
+    assert.match(status, /原声单句定位/, '应按词定位到一小段');
+    const m = status.match(/([\d.]+)s — ([\d.]+)s/);
+    assert.ok(m, '要有起止秒');
+    const [start, end] = [parseFloat(m[1]), parseFloat(m[2])];
+    assert.ok(start >= 10 && start <= 20, '起点要落在这一句里');
+    assert.ok(end > start && end <= 20, '终点要在起点之后、不外扩到句外');
+    assert.ok(end - start <= 6, '只播一小段，不是整句十分钟');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('词条卡：「▶ 听这里」在没挂音频时说清怎么办，而不是静默失败', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/dict/difficulty': () => jsonResponse({ word: 'difficulty', phonetic_us: 'ˈdɪfɪkəlti', senses: ['n. 困难'], audio_us: '' })
+    }
+  });
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+
+    const span = page.$$('#dictationDiffOutput [data-hw]').find((el) => el.dataset.hw === 'difficulty');
+    span.dispatchEvent(new page.window.MouseEvent('mouseover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+    page.click(page.$('#selTransPop [data-sp="play"]'));
+    await page.settle();
+    assert.match(page.text('#toast'), /原生音频|挂上/, '要告诉用户缺什么');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

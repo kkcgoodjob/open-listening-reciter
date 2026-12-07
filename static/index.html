@@ -7646,7 +7646,8 @@
               ? senses.map(x => `<div style="margin-top:2px;">${escapeHtml(x)}</div>`).join('')
               : '<div style="margin-top:2px;color:#94A3B8;">词库里没有释义，可点「完整词条」</div>'}
             <div style="display:flex;gap:6px;margin-top:8px;">
-              ${(d.audio_uk || d.audio_us || true) ? `<button data-sp="say" style="${selPopBtnStyle}">▶ 发音</button>` : ''}
+              <button data-sp="play" style="${selPopBtnStyle}">▶ 听这里</button>
+              <button data-sp="say" style="${selPopBtnStyle}">▶ 发音</button>
               <button data-sp="add" style="${selPopBtnStyle}">+ 生词本</button>
               <button data-sp="open" style="${selPopBtnStyle}">完整词条</button>
             </div>`;
@@ -7662,12 +7663,68 @@
           el.innerHTML = `
             <div style="color:#64748B;font-size:11px;">${escapeHtml(t)}</div>
             <div style="margin-top:3px;font-weight:600;">${escapeHtml(zh || '没译出来，去设置里看看翻译源')}</div>
-            ${item.provider ? `<div style="margin-top:4px;color:#94A3B8;font-size:10px;">via ${escapeHtml(item.provider)}</div>` : ''}`;
+            ${item.provider ? `<div style="margin-top:4px;color:#94A3B8;font-size:10px;">via ${escapeHtml(item.provider)}</div>` : ''}
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <button data-sp="sentence" style="${selPopBtnStyle}">▶ 听整句</button>
+            </div>`;
         }
       } catch (err) {
         el.innerHTML = `<div style="color:#DC2626;">${isWord ? '查词' : '翻译'}失败：${escapeHtml(err.message)}</div>`;
       }
       placeSelPop(rect);
+    }
+
+    /**
+     * 这个词在原声里大概第几秒：句内有时间轴时，按词在句中的字符位置等比换算，
+     * 前后各留一点余量，宁可多听半个词也不要截断。
+     */
+    function wordTimeWindow(p, idx, word) {
+      const s = p.sentences[idx];
+      if (!s) return null;
+      const ts = getSentenceTimestamp(p, idx);
+      if (ts.start === null) return null;
+      const en = String(s.en || '');
+      const tokens = en.split(/\s+/).filter(Boolean);
+      const wordCount = Math.max(1, tokens.length);
+      const end = ts.end !== null ? ts.end : ts.start + wordCount / 2.6;
+      const span = Math.max(0.4, end - ts.start);
+      const esc = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hit = new RegExp('(^|[^A-Za-z])' + esc + '([^A-Za-z]|$)', 'i').exec(en);
+      const ratio = hit ? hit.index / Math.max(1, en.length) : 0;
+      const perWord = span / wordCount;
+      const at = ts.start + ratio * span;
+      return {
+        start: Math.max(ts.start, at - Math.max(0.25, perWord * 0.5)),
+        end: Math.min(end, at + Math.max(1.0, perWord * 2.2))
+      };
+    }
+
+    /** 点「听这里」：只播这个词附近的一小段原声。 */
+    function playWordWindow(word, idxArg) {
+      const p = getActivePassage();
+      if (!p) return false;
+      const idx = (typeof idxArg === 'number') ? idxArg : state.sentenceIdx;
+      const audioSrc = sessionAudioUrls[p.id] || p.audioUrl;
+      const player = document.getElementById('nativeAudioPlayer');
+      if (!audioSrc) {
+        showToast('这篇还没挂原生音频，挂上就能点词听原声', { critical: true });
+        return false;
+      }
+      const win = wordTimeWindow(p, idx, word);
+      if (!win) {
+        showToast('这句还没有时间轴，先跑一次「原生音频转文本」就能逐词定位', { critical: true });
+        return false;
+      }
+      cancelAutoGap();
+      playingSentenceIdx = null;
+      abPointA = win.start;
+      abPointB = win.end;
+      player.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1.0;
+      player.currentTime = win.start;
+      player.play().catch(() => {});
+      armSegmentStop();
+      updateABText();
+      return true;
     }
 
     function diffSelection() {
@@ -7743,6 +7800,14 @@
         const act = btn.dataset.sp;
         const head = selPopEl.querySelector('b');
         const word = head ? head.textContent.trim() : '';
+        if (act === 'play' && word) {
+          playWordWindow(word);
+          return;
+        }
+        if (act === 'sentence') {
+          playSentenceAt(state.sentenceIdx);
+          return;
+        }
         if (act === 'say' && word) {
           const a = new Audio('https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(word) + '&type=2');
           a.play().catch(() => {});

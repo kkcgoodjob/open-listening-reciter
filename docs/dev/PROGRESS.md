@@ -978,3 +978,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` +1；实机 hover 出替代卡、mouseout 后 `display:none`。
 
+### 2026-12-07 · #74 点词听原声
+
+**需求**：错词能不能直接听到原声里那一下，别让我拖进度条找。
+
+**做法**：`wordTimeWindow(p, idx, word)` 用词在句内的字符占比 × 句时长算出窗口（前后留 0.25s / 2.2 个词长的余量），`playWordWindow()` 复用 `abPointA/B` + `armSegmentStop()` 那套单句定位播放；词条卡加 `data-sp="play"`，短语卡加 `data-sp="sentence"`。
+
+**验收**：`ui.test.js` +2；实机 6 秒探测音频、句 0.5–5.5s，「听这里」得到 2.8–4.1s 且 audio 真的在播（currentTime 3.7、paused false）。
+
