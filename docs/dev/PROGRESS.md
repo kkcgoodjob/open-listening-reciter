@@ -925,3 +925,12 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **修法**：新增 `recordingSource(key)`：本次会话里的 take 比 `rec.recAt` 新 → 用 take（`saved:false`）；否则用已保存的（`saved:true`）。播放器、`currentRecordingUrl`、双轨、点词跳播统一走它；`compareRecordingAsr` 在 `saved:false` 时直接提示先保存，不再转写旧文件；重新录一段会清空 `asrWordTimes` 与对照框。
 
 **验收**：`ui.test.js` 2 条（新 take 上屏、保存后回落到已保存文件；未保存时 `calls` 里没有 `/api/audio/asr`）。
+
+### 2026-12-07 · #68 错词本 / 错句本拆分
+
+**做了什么**：新增 `state.mistakeSentencesLog`（上限 200 条），`recordMistakeSentence(p, idx, ops, meta)` 在 `recordMistakes` 里同源调用，记 `{key, pid, idx, title, en, userText, misses[], subs[], accuracy, at, count}`；同 key 再错只 `count++` 并刷新 `userText/at`。渲染 `renderMistakeSentences()` + `paintMistakeTabs()`；删除 `deleteMistakeSentence(key)` / 逐词删除；清空分 `#btnClearMistakes`（只清词）与 `#btnClearMistakeSentences`（只清句）。错题本弹窗改双页签，`state.mistakeTab` 记忆。
+
+**为什么**：错词是「词级复习信号」（进闪卡、进词汇工作台），错句是「这句该回去重听」的位置信号，两者生命周期不同，塞一个列表里两边都难用。
+
+**验收**：`ui.test.js` 5 条（记录内容含原句/我的原文/漏听/听错/正确率；同句只累计；删词摘差异并整条移除；两栏切换与各自清空；去重听跳句并回第 1 步）。
+

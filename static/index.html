@@ -104,9 +104,9 @@
           <span class="hidden sm:inline">难句本/Anki</span>
           <span id="hardCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-violet-600 text-white font-bold">0</span>
         </button>
-        <button id="btnOpenMistakes" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs sm:text-sm font-semibold transition">
+        <button id="btnOpenMistakes" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs sm:text-sm font-semibold transition" title="错题本：错词（拼写/漏写）与错句（整句里听错的位置）分开记">
           <i data-lucide="book-open-check" class="w-4 h-4"></i>
-          <span class="hidden sm:inline">错词本</span>
+          <span class="hidden sm:inline">错题本</span>
           <span id="mistakeCountBadge" class="px-1.5 py-0.5 rounded-full text-[11px] bg-rose-600 text-white font-bold">0</span>
         </button>
         <button id="btnOpenVocab" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 text-xs sm:text-sm font-semibold transition" title="生词本：认识 / 模糊 / 不认识三色">
@@ -746,18 +746,32 @@
         <div>
           <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
             <i data-lucide="book-open-check" class="w-4 h-4 text-rose-600"></i>
-            错词本（听写自动沉淀）
+            错题本（错词 / 错句分开记）
           </h3>
-          <p class="text-xs text-slate-500 mt-0.5">每次红笔批改都会记下写错、写漏的实词；同一句错两次自动进难句本</p>
+          <p class="text-xs text-slate-500 mt-0.5">错词记单词拼写与漏写；错句记整句里听错的那几处，两边各自删除、各自清空</p>
         </div>
         <button id="btnCloseMistakes" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
+      <div class="px-5 pt-3 flex items-center gap-2">
+        <button id="tabMistakeWords" class="mtab px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 text-white">错词 <span id="tabWordCount">0</span></button>
+        <button id="tabMistakeSents" class="mtab px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600">错句 <span id="tabSentCount">0</span></button>
+      </div>
       <div class="p-5 space-y-4 overflow-y-auto">
-        <div id="mistakeStats" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">还没有错词数据</div>
-        <div id="mistakesList" class="space-y-2.5"></div>
-        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
-          <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+        <div id="mistakeWordsPane" class="space-y-4">
+          <div id="mistakeStats" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">还没有错词数据</div>
+          <div id="mistakesList" class="space-y-2.5"></div>
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
+            <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+          </div>
+        </div>
+        <div id="mistakeSentencesPane" class="space-y-3 hidden">
+          <div id="mistakeSentenceStats" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">还没有错句</div>
+          <div id="mistakeSentencesList" class="space-y-2.5"></div>
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-400">错句只记「这一句里听错/漏听的部分」，原句和你的听写都会留档</span>
+            <button id="btnClearMistakeSentences" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错句本</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1768,7 +1782,9 @@
       feedLinks: [],
       sentenceReviews: {},
       recRetention: 'keep',
-      mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 听写错词沉淀
+      mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 错词本：写错/漏写的词
+      mistakeTab: 'word',      // 错题本当前页签：word / sent
+      mistakeSentencesLog: [], // 错句本：[{ key, pid, idx, title, en, userText, misses, subs, accuracy, at, count }]
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
       autoSaveRecording: false,  // 默认只临时保留录音，打开后写入本地 data/audio
@@ -1838,6 +1854,8 @@
         recRetention: state.recRetention || 'keep',
         mistakes: state.mistakes,
         mistakeSentences: state.mistakeSentences,
+        mistakeSentencesLog: (state.mistakeSentencesLog || []).slice(0, 200),
+        mistakeTab: state.mistakeTab || 'word',
         speech: state.speech,
         autoSaveRecording: Boolean(state.autoSaveRecording),
         hintLevel: Number(state.hintLevel) || 0,
@@ -2735,7 +2753,7 @@
       'have has had not no so if then than from by about into over after before up down out off will would can ' +
       'could should may might must there here what which who when where how why').split(' '));
 
-    function recordMistakes(p, idx, ops) {
+    function recordMistakes(p, idx, ops, meta) {
       const key = tsKey(p.id, idx);
       const added = [];
       let errs = 0;
@@ -2763,6 +2781,7 @@
         added.push(word);
       });
       if (errs > 0) {
+        recordMistakeSentence(p, idx, ops, meta);
         const n = (state.mistakeSentences[key] || 0) + 1;
         state.mistakeSentences[key] = n;
         if (n >= 2 && !state.hardSentences.some(h => h.key === key)) {
@@ -2779,13 +2798,134 @@
       return { added: Array.from(new Set(added)), sentenceErrors: errs };
     }
 
+    /**
+     * 错句本：记「这一句里到底哪几处听错/漏听」。
+     *
+     * 和错词本的分工：错词本关心"这个词我总拼错"，会累计次数、能进复习；
+     * 错句本关心"这一句我听漏了哪一截"，保留原句 + 我的听写 + 差异位置，用完就删。
+     * 同一句再错一次不新增，只把 lastAt / count 顶上去，列表按最近出错排。
+     */
+    function recordMistakeSentence(p, idx, ops, meta) {
+      const key = tsKey(p.id, idx);
+      const log = state.mistakeSentencesLog || [];
+      const misses = [];
+      const subs = [];
+      (ops || []).forEach(op => {
+        if (op.type === 'miss' && op.ref) misses.push(op.ref);
+        else if (op.type === 'sub' && op.ref) subs.push({ ref: op.ref, hyp: op.hyp || '' });
+      });
+      if (!misses.length && !subs.length) return;
+      const now = Date.now();
+      const found = log.find(item => item.key === key);
+      const payload = {
+        key,
+        pid: p.id,
+        idx,
+        title: p.title || '未命名',
+        en: (p.sentences[idx] || {}).en || '',
+        userText: (meta && meta.userText) || '',
+        misses: Array.from(new Set(misses)).slice(0, 12),
+        subs: subs.slice(0, 12),
+        accuracy: meta && typeof meta.accuracy === 'number' ? meta.accuracy : null,
+        at: now
+      };
+      if (found) {
+        Object.assign(found, payload, { count: (found.count || 1) + 1 });
+      } else {
+        log.unshift(Object.assign({ count: 1 }, payload));
+      }
+      state.mistakeSentencesLog = log.slice(0, 200);
+    }
+
+    function mistakeSentenceStats() {
+      const log = state.mistakeSentencesLog || [];
+      const uniqWords = new Set();
+      log.forEach(item => {
+        (item.misses || []).forEach(w => uniqWords.add(String(w).toLowerCase()));
+        (item.subs || []).forEach(s => uniqWords.add(String(s.ref || '').toLowerCase()));
+      });
+      uniqWords.delete('');
+      return { sentences: log.length, words: uniqWords.size, lastAt: log.length ? log[0].at : 0 };
+    }
+
+    /** 一句里的差异：漏听标红划掉，听错标琥珀（原文 → 我写的） */
+    function mistakeSentenceDiffHtml(item) {
+      const parts = [];
+      (item.subs || []).forEach(s => {
+        parts.push(`<span class="px-1 rounded bg-amber-100 text-amber-800" title="你写的是 ${escapeHtml(s.hyp || '空')}">${escapeHtml(s.ref)}<span class="text-[10px] text-amber-600">→${escapeHtml(s.hyp || '∅')}</span></span>`);
+      });
+      (item.misses || []).forEach(w => {
+        parts.push(`<span class="px-1 rounded bg-rose-100 text-rose-700 line-through decoration-rose-400" title="漏听">${escapeHtml(w)}</span>`);
+      });
+      return parts.join(' ') || '<span class="text-emerald-600">这一句现在没有差异了</span>';
+    }
+
+    function renderMistakeSentences() {
+      const list = document.getElementById('mistakeSentencesList');
+      const stats = document.getElementById('mistakeSentenceStats');
+      if (!list) return;
+      const log = state.mistakeSentencesLog || [];
+      const st = mistakeSentenceStats();
+      if (stats) {
+        stats.innerHTML = log.length
+          ? `共 <b>${st.sentences}</b> 句有听写错误，涉及 <b>${st.words}</b> 个词；最近一次 ${new Date(st.lastAt).toLocaleString('zh-CN', { hour12: false })}`
+          : '还没有错句。去第 1 步跑一次听写批改，整句里漏听/听错的位置会自动记到这里。';
+      }
+      list.innerHTML = log.map(item => `
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-semibold text-slate-500">${escapeHtml(item.title)} · 第 ${item.idx + 1} 句${item.accuracy !== null && item.accuracy !== undefined ? ' · 正确率 ' + item.accuracy + '%' : ''}${item.count > 1 ? ' · 错了 ' + item.count + ' 次' : ''}</div>
+              <div class="text-xs text-slate-800 mt-0.5 leading-relaxed">${escapeHtml(item.en)}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button data-redo-mistake="${item.key}" class="btn-redo-mistake px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold">去重听</button>
+              <button data-del-mistake-sent="${item.key}" class="btn-del-mistake-sent px-2 py-0.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-[11px] font-semibold">删除</button>
+            </div>
+          </div>
+          <div class="text-[11px] text-slate-500">听错 / 漏听：<span class="inline-flex flex-wrap gap-1 mt-0.5">${mistakeSentenceDiffHtml(item)}</span></div>
+          ${item.userText ? `<div class="text-[10px] text-slate-400">你当时写的是：${escapeHtml(item.userText)}</div>` : ''}
+        </div>`).join('');
+    }
+
+    function deleteMistakeSentence(key) {
+      state.mistakeSentencesLog = (state.mistakeSentencesLog || []).filter(item => item.key !== key);
+      // 连错计数一起清掉，否则删了错句还留着"这句很危险"的计数
+      if (state.mistakeSentences) delete state.mistakeSentences[key];
+      saveState();
+      renderMistakeSentences();
+      renderMistakeBadge();
+      showToast('这条错句已删除');
+    }
+
+    function paintMistakeTabs() {
+      const words = Object.keys(state.mistakes || {}).length;
+      const sents = (state.mistakeSentencesLog || []).length;
+      const wc = document.getElementById('tabWordCount');
+      const sc = document.getElementById('tabSentCount');
+      if (wc) wc.textContent = words;
+      if (sc) sc.textContent = sents;
+      const paneW = document.getElementById('mistakeWordsPane');
+      const paneS = document.getElementById('mistakeSentencesPane');
+      const tabW = document.getElementById('tabMistakeWords');
+      const tabS = document.getElementById('tabMistakeSents');
+      if (!paneW || !paneS) return;
+      const showSent = state.mistakeTab === 'sent';
+      paneW.classList.toggle('hidden', showSent);
+      paneS.classList.toggle('hidden', !showSent);
+      if (tabW) tabW.className = 'mtab px-3 py-1.5 rounded-xl text-xs font-semibold ' + (showSent ? 'bg-slate-100 text-slate-600' : 'bg-rose-600 text-white');
+      if (tabS) tabS.className = 'mtab px-3 py-1.5 rounded-xl text-xs font-semibold ' + (showSent ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600');
+    }
+
     function renderMistakeBadge() {
       const el = document.getElementById('mistakeCountBadge');
-      if (el) el.textContent = Object.keys(state.mistakes || {}).length;
+      if (el) el.textContent = Object.keys(state.mistakes || {}).length + (state.mistakeSentencesLog || []).length;
     }
 
     function renderMistakesModal() {
       renderMistakeStats();
+      renderMistakeSentences();
+      paintMistakeTabs();
       const box = document.getElementById('mistakesList');
       if (!box) return;
       const words = Object.entries(state.mistakes || {})
@@ -2804,7 +2944,10 @@
             <div class="text-sm font-semibold text-slate-900">${escapeHtml(w)}</div>
             <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1 mt-1">${tags.join('')}<span class="ml-1">累计 ${r.count} 次</span></div>
           </div>
-          <button data-add-vocab="${escapeHtml(w)}" class="btn-add-vocab shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">加入词汇工作台</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button data-add-vocab="${escapeHtml(w)}" class="btn-add-vocab px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold">加入词汇工作台</button>
+            <button data-del-mistake-word="${escapeHtml(w)}" class="btn-del-mistake-word px-2 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-semibold" title="只删这个词的记录">删除</button>
+          </div>
         </div>`;
       }).join('');
       if (window.lucide) lucide.createIcons();
@@ -9120,7 +9263,7 @@
 
         // 错词沉淀：写错/写漏的实词进错词本，同一句连错两次进难句本
         maybeEnqueueSentence(tsKey(p.id, state.sentenceIdx), accuracy, 'dictation', '听写');
-        const miss = recordMistakes(p, state.sentenceIdx, result);
+        const miss = recordMistakes(p, state.sentenceIdx, result, { userText, accuracy });
         if (miss.added.length) {
           const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
           document.getElementById('dictationErrorDetail').textContent += `；已记入错词本：${shown}`;
@@ -10018,14 +10161,65 @@ In conclusion, I believe a balance is needed. Universities should let students c
       });
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
       document.getElementById('btnClearMistakes').addEventListener('click', () => {
+        if (!confirm('清空错词本？只会删单词记录，错句本和难句本都不动。')) return;
         state.mistakes = {};
+        state.mistakeSentences = {};   // 连错计数跟着错词走，否则会残留"这句很危险"
+        saveState();
+        renderMistakeBadge();
+        renderMistakesModal();
+        showToast('错词本已清空（错句本未动）');
+      });
+      document.getElementById('btnClearMistakeSentences').addEventListener('click', () => {
+        if (!confirm('清空错句本？只删错句记录，错词本、难句本和成绩都保留。')) return;
+        state.mistakeSentencesLog = [];
         state.mistakeSentences = {};
         saveState();
         renderMistakeBadge();
         renderMistakesModal();
-        showToast('错词本已清空');
+        showToast('错句本已清空');
+      });
+      // 错词 / 错句 两个页签
+      document.getElementById('tabMistakeWords').addEventListener('click', () => {
+        state.mistakeTab = 'word'; saveState(); paintMistakeTabs();
+      });
+      document.getElementById('tabMistakeSents').addEventListener('click', () => {
+        state.mistakeTab = 'sent'; saveState(); paintMistakeTabs(); renderMistakeSentences();
+      });
+      document.getElementById('mistakeSentencesList').addEventListener('click', async (e) => {
+        const del = e.target.closest('.btn-del-mistake-sent');
+        if (del) { deleteMistakeSentence(del.dataset.delMistakeSent); return; }
+        const redo = e.target.closest('.btn-redo-mistake');
+        if (!redo) return;
+        const item = (state.mistakeSentencesLog || []).find(it => it.key === redo.dataset.redoMistake);
+        if (!item) return;
+        const target = getAllPassages().find(p => p.id === item.pid);
+        if (!target) { showToast('原篇目已删除，只能看这句的记录'); return; }
+        document.getElementById('mistakesModal').classList.add('hidden');
+        state.activeId = item.pid;
+        state.sentenceIdx = item.idx;
+        state.activeStep = 1;
+        saveState();
+        renderAll();
+        showToast(`已跳到「${item.title}」第 ${item.idx + 1} 句，重听一遍再写`);
       });
       document.getElementById('mistakesList').addEventListener('click', async (e) => {
+        const delWord = e.target.closest('.btn-del-mistake-word');
+        if (delWord) {
+          const w = delWord.dataset.delMistakeWord;
+          delete state.mistakes[w];
+          // 错句里也把这个词摘掉；摘空了就整条移除，避免留下一条"没有差异"的空账
+          const lw = w.toLowerCase();
+          state.mistakeSentencesLog = (state.mistakeSentencesLog || []).map(item => {
+            const misses = (item.misses || []).filter(x => String(x).toLowerCase() !== lw);
+            const subs = (item.subs || []).filter(x => String(x.ref || '').toLowerCase() !== lw);
+            return Object.assign({}, item, { misses, subs });
+          }).filter(item => (item.misses || []).length || (item.subs || []).length);
+          saveState();
+          renderMistakesModal();
+          renderMistakeBadge();
+          showToast(`已删除错词 ${w}`);
+          return;
+        }
         const btn = e.target.closest('.btn-add-vocab');
         if (!btn) return;
         const word = btn.dataset.addVocab;

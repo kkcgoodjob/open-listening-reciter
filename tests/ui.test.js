@@ -2170,3 +2170,141 @@ test('重录未保存时点转写：明确要求先保存，不去转写旧文�
     page.close();
   }
 });
+
+test('错句本：听写批改只把"错的那几处"记进句子，带上原句与我的原文', async () => {
+  const page = await mountPage();
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+
+    const log = page.state.mistakeSentencesLog;
+    assert.equal(log.length, 1, '一句有错就记一条错句');
+    const rec = log[0];
+    assert.equal(rec.key, 'p-test::0');
+    assert.match(rec.en, /participants/, '要留原句，方便事后回看');
+    assert.match(rec.userText, /reluctent/, '要留我当时写的样子');
+    assert.ok(rec.misses.length >= 1, '漏听的词单独列');
+    assert.ok(rec.subs.some(s => /reluct/i.test(s.ref)), '听错的词配对记录 原文→我写的');
+    assert.equal(typeof rec.accuracy, 'number', '顺手记正确率，便于判断这句要不要重听');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('错句本：同一句再错一次只累计次数，不刷出一堆重复条目', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      const p = getActivePassage();
+      const ops = [{ type: 'miss', ref: 'underestimated' }];
+      recordMistakes(p, 1, ops, { userText: 'they had how long', accuracy: 60 });
+      recordMistakes(p, 1, ops, { userText: 'they had how long again', accuracy: 58 });
+    })()`);
+    const log = page.state.mistakeSentencesLog;
+    assert.equal(log.length, 1);
+    assert.equal(log[0].count, 2);
+    assert.match(log[0].userText, /again/, '记最近一次听写');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('错词本与错句本各自删除：删词会顺手摘掉错句里的那处，删空就整条消失', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakes = {
+        reluctant: { count: 2, spell: 1, wrong: 0, miss: 1, lastAt: 1, pid: 'p-test', idx: 0 },
+        underestimated: { count: 1, spell: 0, wrong: 0, miss: 1, lastAt: 2, pid: 'p-test', idx: 1 }
+      };
+      state.mistakeSentencesLog = [
+        { key: 'p-test::0', pid: 'p-test', idx: 0, title: '测试篇目', en: 'x', userText: 'y', misses: ['reluctant'], subs: [], accuracy: 80, at: 1, count: 1 },
+        { key: 'p-test::1', pid: 'p-test', idx: 1, title: '测试篇目', en: 'z', userText: 'w', misses: ['underestimated', 'task'], subs: [], accuracy: 50, at: 2, count: 1 }
+      ];
+      renderMistakesModal();
+    })()`);
+
+    const delBtn = page.document.querySelector('[data-del-mistake-word="reluctant"]');
+    assert.ok(delBtn, '错词每条都要有单独删除按钮');
+    delBtn.click();
+    await page.settle();
+    assert.equal(page.eval('state.mistakes.reluctant'), undefined, '这个词要从错词本消失');
+    assert.ok(page.eval('state.mistakes.underestimated'), '别的词不能跟着被删');
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 1, '只靠这个词撑着的错句整条移除');
+    assert.equal(page.eval("state.mistakeSentencesLog[0].misses.length"), 2, '另一句少了一处差异但还在');
+
+    const delSent = page.document.querySelector('[data-del-mistake-sent="p-test::1"]');
+    assert.ok(delSent, '错句每条也要有删除按钮');
+    delSent.click();
+    await page.settle();
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 0, '删错句只动错句');
+    assert.ok(page.eval('state.mistakes.underestimated'), '错词本不受影响');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('错题本两栏：切到错句看原句与差异，清空错句不动错词', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakes = { subtle: { count: 1, spell: 1, wrong: 0, miss: 0, lastAt: 1 } };
+      state.mistakeSentencesLog = [{
+        key: 'p-test::2', pid: 'p-test', idx: 2, title: '测试篇目',
+        en: 'In the end, only two of them finished on time.',
+        userText: 'in the end only two finished on time',
+        misses: ['of', 'them'], subs: [{ ref: 'finished', hyp: 'finish' }],
+        accuracy: 70, at: Date.now(), count: 1
+      }];
+      state.mistakeTab = 'word';
+      renderMistakesModal();
+    })()`);
+    assert.equal(page.isHidden('#mistakeWordsPane'), false);
+    assert.equal(page.isHidden('#mistakeSentencesPane'), true);
+
+    page.click('#tabMistakeSents');
+    assert.equal(page.isHidden('#mistakeSentencesPane'), false, '切页签要露出错句栏');
+    const txt = page.text('#mistakeSentencesList');
+    assert.match(txt, /第 3 句/, '标出句子位置');
+    assert.match(txt, /finished/, '听错的词要显示');
+    assert.match(txt, /正确率 70%/, '带上当时的正确率');
+
+    page.click('#btnClearMistakeSentences');
+    assert.equal(page.eval('state.mistakeSentencesLog.length'), 0);
+    assert.ok(page.eval('state.mistakes.subtle'), '清空错句本不能连错词一起清');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('错句本「去重听」：跳回原句并回到第 1 步', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.mistakeSentencesLog = [{
+        key: 'p-test::2', pid: 'p-test', idx: 2, title: '测试篇目', en: 'x', userText: '',
+        misses: ['them'], subs: [], accuracy: 40, at: Date.now(), count: 1
+      }];
+      state.sentenceIdx = 0;
+      state.activeStep = 3;
+      renderMistakesModal();
+      document.getElementById('mistakesModal').classList.remove('hidden');
+    })()`);
+    page.click('#tabMistakeSents');
+    const redo = page.document.querySelector('[data-redo-mistake="p-test::2"]');
+    assert.ok(redo, '错句要有去重听入口');
+    redo.click();
+    await page.settle();
+    assert.equal(page.eval('state.sentenceIdx'), 2, '要跳到出错那句');
+    assert.equal(page.eval('state.activeStep'), 1, '要回到听写那一步');
+    assert.equal(page.isHidden('#mistakesModal'), true, '跳转后关掉弹窗');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

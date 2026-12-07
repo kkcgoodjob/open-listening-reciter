@@ -521,3 +521,4 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 数据集导出字段 | `static/dataset.js`（`COLUMNS` / `buildRows` / `dataCard`） |
 | 当前篇目怎么选（归档/空态） | `index.html`·`getActivePassage`：归档篇目不再当当前篇目 |
 | 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |
+| 错题本拆错词/错句，各自删除 | `static/index.html` | `recordMistakeSentence` `renderMistakeSentences` `deleteMistakeSentence` `paintMistakeTabs` `#tabMistakeSents` `#btnClearMistakeSentences` `data-del-mistake-word` `data-del-mistake-sent` `data-redo-mistake` `state.mistakeSentencesLog` | 已完成 v0.21.0 |
