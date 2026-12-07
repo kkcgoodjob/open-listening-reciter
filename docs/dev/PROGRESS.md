@@ -1073,3 +1073,17 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：`weekly.js` 从 `state.speech / studyByDay / mistakes / topicLog / essayHistory` 取窗口内数据，先算本周与上一周均值对比，再按"跟读 / 听写 / 口语 / 词汇写作 / 下周建议"五段成文，没数据的段落直接写"没动"。`mailer.py` 走 stdlib smtplib，配置存 `config.json`（授权码只在本机），失败翻译成人话（授权码错 / 收件被拒 / 连不上）。`pdf_notes.py` 用 reportlab platypus，字体按 Windows→Linux→macOS 顺序找 TTF，找不到退 `STSong-Light` CID。`phoneme_engine.py` 只做"通道 + 检测 + 可选的 wav2vec2 推理"，模型目录独立可配，未接通时 `/api/phoneme/score` 明确返回 `available:false`。
 
 **验收**：`weekly.test.js` 6 条（窗口统计 / 环比 / 最好最弱 / 专注分钟 / 空数据 / mailto 编码）、`test_mail.py` 7 条、`test_pdf_notes.py` 3 条、`test_phoneme_engine.py` 7 条（含假引擎注入跑通词级结果）、`ui.test.js` +2；vm 浏览器实测周报正文、PDF 下载、设置区块渲染。
+
+### 2026-12-07 · #82 修 Windows CI 的三处红叉
+
+**问题**：GitHub Actions 的 `CI / test` 从 v0.28.0 起每次都在 Windows 上失败，邮件里写 "All jobs have failed"。本地一直是绿的，因为本地装了 faster-whisper / ffmpeg / numpy，而 CI 只装 `requirements.txt`。
+
+**根因（三处，互不相干）**：
+1. `test_anki_export` 要切一段 wav，`_cut_wav` 只有三条路（faster_whisper → av → 系统 ffmpeg），CI 一条都没有，函数返回 False，zip 里没有 media。
+2. `phoneme_engine.score` 里有一句用不到的 `import numpy`；CI 没有 numpy，异常被宽 except 捕获后返回 "模型加载/推理失败"，测试断言 available=True 就挂了。
+3. `test_phoneme_engine` 用 `endswith("models/phoneme")` 比目录，Windows 返回反斜杠，永远不相等。
+
+**做法**：`_cut_wav` 前面加一条"源是 16k/16bit wav 就用标准库按采样切"的快路径（多声道取第一声道），顺带让没有 ffmpeg 的机器也能导出带音频的 Anki 包；删掉 score 里多余的 numpy import；测试改 `Path(...) == tmp_path/"models"/"phoneme"`。
+
+**验收**：干净克隆 `D:\111\olr-ci`（Windows，Python 3.13，只装 requirements）`pytest -q` → 63 passed / 1 skipped；改前同环境 3 failed / 60 passed。
+

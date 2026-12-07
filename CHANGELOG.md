@@ -1,3 +1,11 @@
+# 未发布（四十八）：Windows CI 三处红叉（wav 切段免解码器 / 音素评分免 numpy / 路径断言）
+
+- **问题**：GitHub Actions 从 v0.28.0 起每次 push 都在 Windows 上红，邮件标题 `CI / test — All jobs have failed`。三处失败都不是功能坏了，而是"本机装了、CI 没装"：切 Anki 音频依赖 ffmpeg / faster-whisper / av，音素评分里一句没用到的 `import numpy`，以及测试拿 `/` 硬比 Windows 路径。
+- **改法**：`_cut_wav` 增加第一条路——源是 16k / 16bit wav 时用标准库直接按采样切，不需要任何解码器；`phoneme_engine.score` 去掉多余的 numpy import；`test_phoneme_engine` 的目录断言改成比 Path 对象。
+- **效果**：难句本导出在没有解码器的机器上也能出音频；音素通道少一个隐式依赖。
+- **测试**：干净 Windows 克隆 `pytest -q` → 63 passed / 1 skipped；前端 292 条不变。
+- **版本**：3.27.1（GitHub `v0.31.1`）。
+
 # 未发布（四十七）：学习周报邮件 / PDF 学习笔记 / 音素评分选做通道
 
 - **学习周报**：页头「周报」把最近 7 天（可切 30 天）的录音分数、最好/最弱句、错题、口语 cue card、生词与写作、掌握句数排成一封可读的邮件，并按下周该练什么给出 2–3 条基于数据的建议；没有任何数据时直说"没录"，不编成绩。

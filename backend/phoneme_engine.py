@@ -262,8 +262,7 @@ def score(
     try:
         eng = _INJECTED or _load(path)
         data, sr = _read_audio(Path(audio_path))
-        import numpy as np
-        import torch
+        import torch  # numpy 由 torch / transformers 自己带，这里不需要单独 import
 
         inputs = eng["proc"](data, sampling_rate=sr, return_tensors="pt")
         with torch.no_grad():

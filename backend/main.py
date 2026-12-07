@@ -248,7 +248,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.27.0")
+app = FastAPI(title="Open Listening Reciter", version="3.27.1")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -3036,13 +3036,40 @@ def _write_wav(dest: Path, samples, sr: int = 16000) -> bool:
 
 
 def _cut_wav(src: Path, start: float, end: float, dest: Path) -> bool:
-    """切一小段 16k 单声道 wav。三条解码路随便通一条就行：
+    """切一小段 16k 单声道 wav。四条路随便通一条就行：
+    0) 源本来就是 16k/16bit wav —— 用标准库直接按采样切，最快，也不需要任何解码器
     1) faster_whisper.decode_audio（便携版自带，和转写同一条链）
     2) PyAV
     3) 系统 ffmpeg
     """
     start = max(0.0, float(start))
     end = max(start + 0.2, float(end))
+
+    if src.suffix.lower() == ".wav":
+        try:
+            import array
+            import wave
+
+            with wave.open(str(src), "rb") as w:
+                if w.getframerate() == 16000 and w.getsampwidth() == 2 and w.getnframes() > 0:
+                    ch = max(1, w.getnchannels())
+                    a = max(0, int(start * 16000))
+                    b = min(w.getnframes(), int(end * 16000))
+                    if b - a > 800:
+                        w.setpos(a)
+                        pcm = w.readframes(b - a)
+                        if ch > 1:  # 多声道只取第一声道，保持单声道输出
+                            pcm = array.array("h", pcm)[0::ch].tobytes()
+                        with wave.open(str(dest), "wb") as o:
+                            o.setnchannels(1)
+                            o.setsampwidth(2)
+                            o.setframerate(16000)
+                            o.writeframes(pcm)
+                        if dest.exists() and dest.stat().st_size > 44:
+                            return True
+        except Exception:
+            dest.unlink(missing_ok=True)
+
     try:
         import numpy as np  # type: ignore
         from faster_whisper import decode_audio  # type: ignore

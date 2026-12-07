@@ -571,7 +571,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 全文背诵完成度、三档判定阈值 | `static/recite.js`（`OK_RATE` / `PARTIAL_RATE` / `evaluate`）+ `index.html`·`finishRecite` |
 | 复述关键词（主谓宾） | `static/keywords.js`·`svo`/`digest` + `index.html`·`hintContent`（level 2/3） |
 | 复述范围与自动开录 | `index.html`·`reciteSpan` / `state.reciteSpan` / `beginRecording`·`startSilenceWatch` |
-| Anki 媒体包 | `POST /api/anki/export` → `_cut_wav`（fw decode_audio → av → ffmpeg） |
+| Anki 媒体包 | `POST /api/anki/export` → `_cut_wav`（源是 16k wav 用标准库直接切 → fw decode_audio → av → ffmpeg） |
 | 循环四档 | `index.html`·`state.loopMode` / `loopMode()` / `setLoopMode()` / `armSegmentStop` 分流 |
 | 难度自评 | `index.html`·`state.difficulty` / `setDifficulty` / `paintDifficulty`（`DIFFICULTY_GAP`/`DIFFICULTY_REPEATS`） |
 | 双语字幕 | `static/subtitle.js`·`isCjk` + `parseSrtLike` 按语种分行、`mergeShort` 带译文 |

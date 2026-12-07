@@ -18,7 +18,7 @@ def test_health_reports_local_app_version() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["mode"] == "local_fullstack"
-    assert payload["version"] == "3.27.0"
+    assert payload["version"] == "3.27.1"
 
 
 def test_home_serves_the_application_shell() -> None:

@@ -2,6 +2,7 @@
 
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +26,8 @@ def test_status_defaults_to_builtin_and_says_what_is_missing(tmp_path):
     assert st["engine"] == "builtin"
     assert st["usable"] is False
     assert "模型权重" in st["missing"]
-    assert st["model_dir"].endswith("models/phoneme")
+    # Windows 是反斜杠，别拿字符串比斜杠，直接比 Path
+    assert Path(st["model_dir"]) == tmp_path / "models" / "phoneme"
     assert st["how_to"] and st["suggested"]
 
 
