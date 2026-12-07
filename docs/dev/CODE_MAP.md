@@ -525,3 +525,5 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 听写草稿按句留存 + 清空两档 | `static/index.html` | `state.dictationDrafts` `saveDictationDraft` `draftOf` `paintDictationCheck` `clearDictationBox` `renderStep1` `#clearDictationMenu` `#btnClearDraftOnly` `#btnClearDraftAndSentence` | 已完成 v0.22.0 |
 | 专注模式 轻/中/深 | `static/focus.js` `focus_guard.py` `backend/main.py` `static/index.html` | `FocusCore.effects` `apply` `stop` `/api/focus` `setFocusLevel` `applyFocusUI` `#btnFocusMode` `#focusModal` `#focusPill` `#btnFocusExit` | 已完成 v0.23.0 |
 | 听写区快捷键 + 一键多绑 | `static/index.html` | `DEFAULT_HOTKEYS` `hotkeyList` `getHotkeys` `migrateHotkeys` `findHotkeyAction` `assignHotkey` `renderHotkeyRows` `renderHotkeyHints` | 已完成 v0.24.0 |
+| 批改区划词查词 / 翻译 | `static/index.html` | `showSelPop` `diffSelection` `ensureSelPop` `placeSelPop` `initDictationWordTools` `#selTransPop` | 已完成 v0.25.0 |
+| 错词点选收放 | `static/index.html` | `toggleMistakeWord` `syncDiffMarks` `data-mw` `data-in` | 已完成 v0.25.0 |

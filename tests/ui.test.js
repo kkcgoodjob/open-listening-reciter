@@ -12,7 +12,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { mountPage, makeState, makePassage } = require('./helpers/page.js');
+const { mountPage, makeState, makePassage, jsonResponse } = require('./helpers/page.js');
 
 function assertClean(page) {
   const real = page.errors.filter((e) => {
@@ -2525,6 +2525,86 @@ test('快捷键：其他输入框只放行红笔批改，裸键不抢', async ()
       return getHotkeys().play;
     })()`);
     assert.deepEqual(migrated, ['Ctrl+Space', 'Ctrl+Shift+Space']);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('红笔批改：错词点一下收进错词本，再点一下移出（自动记过的那条也在管）；绿线标出已在库', async () => {
+  const page = await mountPage();
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+
+    const spans = page.$$('#dictationDiffOutput [data-mw]');
+    assert.ok(spans.length > 0, '红底/橙底的错词都要能点');
+    const target = spans.find((el) => /reluct/i.test(el.dataset.mw));
+    assert.ok(target, '拼错的实词要在可点列表里');
+    assert.equal(target.dataset.in, '1', '批改时已经自动记过，所以显示成"已在库"');
+    assert.match(target.className, /diff-/);
+
+    // 第一次点：从错词本移除
+    page.click(target);
+    await page.settle();
+    assert.equal(page.state.mistakes[target.dataset.mw], undefined, '再点一次就该从错词本删掉');
+    assert.equal(target.dataset.in, '0');
+    assert.match(page.text('#toast'), /移除/);
+
+    // 第二次点：收回错词本，并且标成手动收录
+    page.click(target);
+    await page.settle();
+    const rec = page.state.mistakes[target.dataset.mw];
+    assert.ok(rec, '再点一下应该重新进错词本');
+    assert.equal(rec.manual, true);
+    assert.equal(target.dataset.in, '1');
+    assert.match(page.text('#toast'), /收进错词本/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('红笔批改：拖选一个词弹释义卡片，拖选一串词走翻译', async () => {
+  const dictPayload = { word: 'reluctant', phonetic_us: 'rɪˈlʌktənt', phonetic_uk: '', senses: ['adj. 不情愿的；勉强的'], audio_us: 'x.mp3' };
+  const page = await mountPage({
+    routes: {
+      '/api/dict/reluctant': () => jsonResponse(dictPayload),
+      '/api/dict/majority': () => jsonResponse({ word: 'majority', phonetic_us: 'məˈdʒɒrəti', senses: ['n. 大多数；多数'], audio_us: 'm.mp3' }),
+      '/api/dict/the': () => jsonResponse({ word: 'the', senses: ['art. 这；那'], phonetic_uk: '' }),
+      '/api/translate': () => jsonResponse({ items: [{ src: 'the majority', zh: '大多数人', provider: 'mock' }] })
+    }
+  });
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+
+    // jsdom 没有布局，给 Range 造一个假矩形，模拟真实选区的位置
+    page.eval(`Range.prototype.getBoundingClientRect = function () {
+      return { left: 12, top: 12, right: 90, bottom: 26, width: 78, height: 14, x: 12, y: 12 };
+    }`);
+
+    const picked = page.eval(`(() => {
+      const box = document.getElementById('dictationDiffOutput');
+      const word = Array.from(box.querySelectorAll('span')).find(el => /majority/i.test(el.textContent));
+      const r = document.createRange();
+      r.selectNodeContents(word);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      box.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      return sel.toString();
+    })()`);
+    await page.settle();
+    assert.equal(picked, 'majority');
+    const pop = page.$('#selTransPop');
+    assert.ok(pop, '划词后要出现释义/翻译浮层');
+    assert.equal(pop.style.display, 'block');
+    assert.match(pop.textContent, /majority/, '浮层里要有词');
+    assert.match(pop.textContent, /大多数|多数/, '浮层里要有释义');
+    assert.match(pop.textContent, /生词本|发音|完整词条/, '浮层上要能给动作');
     assertClean(page);
   } finally {
     page.close();

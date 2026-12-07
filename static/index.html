@@ -67,6 +67,10 @@
     .diff-miss { color: #DC2626; background-color: #FEE2E2; padding: 0 4px; border-radius: 4px; font-weight: 600; }
     .diff-extra { color: #94A3B8; text-decoration: line-through; }
     .diff-sub { color: #B45309; background-color: #FEF3C7; padding: 0 4px; border-radius: 4px; font-weight: 600; }
+    /* 红笔批改：错词可点（收进 / 移出错词本），划词可查词翻译 */
+    .diff-sub[data-mw], .diff-miss[data-mw] { cursor: pointer; }
+    .diff-sub[data-mw]:hover, .diff-miss[data-mw]:hover { outline: 1.5px solid currentColor; outline-offset: 1px; }
+    .diff-sub[data-mw="1"], .diff-miss[data-mw="1"] { box-shadow: inset 0 -2px 0 #10B981; }
     .tab-active {
       background-color: #4F46E5;
       color: #FFFFFF;
@@ -571,6 +575,7 @@
 
         <div id="dictationResultBox" class="hidden rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
           <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写，橙底=拼错/写错，灰线=多写）</div>
+          <div class="text-[11px] text-slate-400 -mt-1">红底和橙底都能点：点一下收进错词本（绿线=已在库里，再点一下移除）。拖选任意词句可以查词、翻译。</div>
           <div id="dictationDiffOutput" class="text-sm sm:text-base leading-relaxed"></div>
           <div id="dictationErrorDetail" class="text-xs text-slate-500"></div>
           <div id="weakHintBox" class="hidden mt-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-900 leading-relaxed"></div>
@@ -7487,8 +7492,15 @@
       if (!s) return null;
       const { result, accuracy, counts, orderConsistency, refLength } = computeWordDiff(s.en, text);
       document.getElementById('dictationDiffOutput').innerHTML = result.map(item => {
-        const title = item.type === 'sub' ? ` title="你写的是：${escapeHtml(item.userText || '')}"` : '';
-        return `<span class="diff-${item.type}"${title}>${escapeHtml(item.text)}</span>`;
+        if (item.type === 'sub' || item.type === 'miss') {
+          const w = String(item.ref || item.text || '').trim();
+          const inBook = !!(state.mistakes && state.mistakes[w]);
+          const tipSub = item.type === 'sub' ? `你写的是：${item.userText || ''}` : '';
+          const tail = inBook ? '已在错词本，点一下移除' : '点一下收进错词本';
+          const tip = tipSub ? `${tipSub}；${tail}` : tail;
+          return `<span class="diff-${item.type}" data-mw="${escapeHtml(w)}" data-tip-sub="${escapeHtml(tipSub)}" data-in="${inBook ? 1 : 0}" title="${escapeHtml(tip)}">${escapeHtml(item.text)}</span>`;
+        }
+        return `<span class="diff-${item.type}">${escapeHtml(item.text)}</span>`;
       }).join(' ');
       document.getElementById('dictationErrorDetail').textContent =
         describeAlignErrors(counts, orderConsistency, refLength);
@@ -7510,8 +7522,208 @@
           const shown = miss.added.slice(0, 4).join('、') + (miss.added.length > 4 ? '…' : '');
           document.getElementById('dictationErrorDetail').textContent += `；已记入错词本：${shown}`;
         }
+        syncDiffMarks();
       }
       return accuracy;
+    }
+
+    // ---------- 红笔批改：错词点选收放 + 划词查词 / 翻译 ----------
+    /** 点一下错词：不在错词本里就收进去，已在就删掉。 */
+    function toggleMistakeWord(word, span) {
+      const w = String(word || '').trim();
+      if (!w) return;
+      state.mistakes = state.mistakes || {};
+      if (state.mistakes[w]) {
+        delete state.mistakes[w];
+        if (span) span.dataset.in = '0';
+        showToast(`已从错词本移除：${w}`, { critical: true });
+      } else {
+        const p = getActivePassage();
+        state.mistakes[w] = {
+          count: 1, spell: 0, wrong: 0, miss: 0, manual: true,
+          lastAt: Date.now(), pid: p ? p.id : '', idx: state.sentenceIdx
+        };
+        if (span) span.dataset.in = '1';
+        showToast(`已收进错词本：${w}`, { critical: true });
+      }
+      syncDiffMarks();
+      renderMistakeBadge();
+      renderMistakeStats();
+      saveState();
+    }
+
+    /** 把"在不在错词本"这个状态刷到红笔对照上（自动记账发生在渲染之后，所以要补刷一次）。 */
+    function syncDiffMarks() {
+      const box = document.getElementById('dictationDiffOutput');
+      if (!box) return;
+      box.querySelectorAll('[data-mw]').forEach(el => {
+        const w = el.dataset.mw;
+        const inBook = !!(state.mistakes && state.mistakes[w]);
+        el.dataset.in = inBook ? '1' : '0';
+        const tail = inBook ? '已在错词本，点一下移除' : '点一下收进错词本';
+        const base = el.dataset.tipSub || '';
+        el.title = base ? `${base}；${tail}` : tail;
+      });
+    }
+
+    let selPopEl = null;
+    let selPopPinned = false;
+    let suppressWordClickUntil = 0;
+
+    function ensureSelPop() {
+      if (selPopEl) return selPopEl;
+      const el = document.createElement('div');
+      el.id = 'selTransPop';
+      el.style.cssText = [
+        'position:fixed', 'z-index:90', 'display:none', 'max-width:min(360px,86vw)', 'min-width:180px',
+        'background:#fff', 'border:1px solid #E2E8F0', 'border-radius:12px',
+        'box-shadow:0 14px 36px rgba(15,23,42,.18)', 'padding:10px 12px',
+        'font-size:12px', 'line-height:1.65', 'color:#0F172A'
+      ].join(';');
+      // 按住弹层不要清掉选区，方便反复看
+      el.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+      document.body.appendChild(el);
+      selPopEl = el;
+      return el;
+    }
+
+    function hideSelPop() {
+      selPopPinned = false;
+      if (selPopEl) selPopEl.style.display = 'none';
+    }
+
+    function placeSelPop(rect) {
+      const el = ensureSelPop();
+      el.style.display = 'block';
+      const box = el.getBoundingClientRect();
+      let left = Math.min(Math.max(8, rect.left), window.innerWidth - box.width - 8);
+      let top = rect.bottom + 10;
+      if (top + box.height > window.innerHeight - 8) top = Math.max(8, rect.top - box.height - 10);
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+    }
+
+    const selPopBtnStyle = 'border:1px solid #E2E8F0;border-radius:8px;padding:2px 8px;background:#F8FAFC;color:#334155;font-size:11px;cursor:pointer;';
+
+    async function showSelPop(rawText, rect) {
+      const el = ensureSelPop();
+      const t = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (!t) { hideSelPop(); return; }
+      const isWord = /^[A-Za-z][A-Za-z'’-]*$/.test(t);
+      selPopPinned = true;
+      el.innerHTML = `<div style="color:#94A3B8;font-size:11px;">${isWord ? '查词中…' : '翻译中…'}</div>`;
+      placeSelPop(rect);
+      try {
+        if (isWord) {
+          const res = await fetch('/api/dict/' + encodeURIComponent(t.toLowerCase()));
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const d = await res.json();
+          const senses = (d.senses || []).slice(0, 3);
+          const phon = d.phonetic_uk || d.phonetic_us || '';
+          el.innerHTML = `
+            <div style="display:flex;align-items:baseline;gap:6px;">
+              <b style="font-size:14px;color:#0F172A;">${escapeHtml(t)}</b>
+              ${phon ? `<span style="color:#64748B;font-size:11px;">/${escapeHtml(phon)}/</span>` : ''}
+            </div>
+            ${senses.length
+              ? senses.map(x => `<div style="margin-top:2px;">${escapeHtml(x)}</div>`).join('')
+              : '<div style="margin-top:2px;color:#94A3B8;">词库里没有释义，可点「完整词条」</div>'}
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              ${(d.audio_uk || d.audio_us || true) ? `<button data-sp="say" style="${selPopBtnStyle}">▶ 发音</button>` : ''}
+              <button data-sp="add" style="${selPopBtnStyle}">+ 生词本</button>
+              <button data-sp="open" style="${selPopBtnStyle}">完整词条</button>
+            </div>`;
+        } else {
+          const res = await fetch('/api/translate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ texts: [t] })
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const d = await res.json();
+          const item = (d.items || [])[0] || {};
+          const zh = String(item.zh || '').trim();
+          el.innerHTML = `
+            <div style="color:#64748B;font-size:11px;">${escapeHtml(t)}</div>
+            <div style="margin-top:3px;font-weight:600;">${escapeHtml(zh || '没译出来，去设置里看看翻译源')}</div>
+            ${item.provider ? `<div style="margin-top:4px;color:#94A3B8;font-size:10px;">via ${escapeHtml(item.provider)}</div>` : ''}`;
+        }
+      } catch (err) {
+        el.innerHTML = `<div style="color:#DC2626;">${isWord ? '查词' : '翻译'}失败：${escapeHtml(err.message)}</div>`;
+      }
+      placeSelPop(rect);
+    }
+
+    function diffSelection() {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      const box = document.getElementById('dictationDiffOutput');
+      if (!box) return null;
+      const node = sel.anchorNode;
+      if (!node || !box.contains(node.nodeType === 3 ? node.parentNode : node)) return null;
+      const text = sel.toString().replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 80) return null;
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) return null;
+      return { text, rect };
+    }
+
+    function initDictationWordTools() {
+      const box = document.getElementById('dictationDiffOutput');
+      if (!box || box.dataset.toolsBound === '1') return;
+      box.dataset.toolsBound = '1';
+
+      box.addEventListener('mouseup', () => {
+        const picked = diffSelection();
+        if (!picked) return;
+        suppressWordClickUntil = Date.now() + 350;   // 划词那一下别再当成"点错词"
+        showSelPop(picked.text, picked.rect);
+      });
+
+      box.addEventListener('click', ev => {
+        const span = ev.target && ev.target.closest ? ev.target.closest('[data-mw]') : null;
+        if (!span) return;
+        if (Date.now() < suppressWordClickUntil) return;
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && String(sel).trim().length > 1) return;  // 正在划选，不改库
+        toggleMistakeWord(span.dataset.mw, span);
+      });
+
+      // 弹层上的动作按钮
+      document.addEventListener('click', ev => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('#selTransPop [data-sp]') : null;
+        if (!btn || !selPopEl) return;
+        const act = btn.dataset.sp;
+        const head = selPopEl.querySelector('b');
+        const word = head ? head.textContent.trim() : '';
+        if (act === 'say' && word) {
+          const a = new Audio('https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(word) + '&type=2');
+          a.play().catch(() => {});
+        }
+        if (act === 'open' && word) {
+          if (window.Vocab && typeof window.Vocab.openWord === 'function') window.Vocab.openWord(word);
+          else window.open('https://dict.youdao.com/result?word=' + encodeURIComponent(word) + '&lang=en', '_blank');
+        }
+        if (act === 'add' && word) {
+          fetch('/api/vocab', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word, phonetic: '', meaning: '', source_pid: (getActivePassage() || {}).id || '', source_text: '' })
+          }).then(r => r.json()).then(() => {
+            btn.textContent = '已加入'; btn.disabled = true;
+            showToast('已加入生词本：' + word, { critical: true });
+          }).catch(() => { btn.textContent = '加入失败'; });
+        }
+      });
+
+      document.addEventListener('click', ev => {
+        if (!selPopEl || selPopEl.style.display === 'none') return;
+        if (selPopEl.contains(ev.target)) return;
+        if (ev.target && ev.target.closest && ev.target.closest('#dictationDiffOutput')) return;
+        hideSelPop();
+      });
+
+      document.addEventListener('keydown', ev => {
+        if (ev.key === 'Escape') hideSelPop();
+      });
     }
 
     function renderStep1(forceClear) {
@@ -11040,6 +11252,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     refreshVocabBadge();
     bindLearning();
     bindCachePanel();
+    initDictationWordTools();
     renderSavedLinks();
     renderAll();
     initBackendIfAvailable();

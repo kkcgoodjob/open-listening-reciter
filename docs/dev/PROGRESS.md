@@ -962,3 +962,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` 3 条；浏览器实测按键到达播放逻辑。
 
+### 2026-12-07 · #72 批改里划词 + 错词点选
+
+**需求**：红笔批改里能划词查词/翻译；错词改成点一下进错词本、再点一下删掉。
+
+**做法**：`#dictationDiffOutput` 上挂 `mouseup` 读 `getSelection()`，单词走 `/api/dict/{word}`（复用有道词条），短语走 `/api/translate`，浮层 `#selTransPop` 动态建、fixed 定位、mousedown 阻止默认以保住选区。错词 span 带 `data-mw`/`data-in`，click 走 `toggleMistakeWord`；自动记账在渲染之后，所以补了 `syncDiffMarks()` 重刷标记。
+
+**验收**：`ui.test.js` +2（收放 / 划词弹卡），前端 249 全过；实机确认 reluctant 自动标记为在库、点两次收放正常、单词卡出音标释义、短语翻出「不愿意 / via mymemory」。
+
