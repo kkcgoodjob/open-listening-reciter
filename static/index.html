@@ -3055,35 +3055,65 @@
       return p ? tsKey(p.id, state.sentenceIdx) : null;
     }
 
+    /** 本次会话里这句最近录的一条 */
+    function latestTake(key) {
+      const takes = ((sessionRecordings[key] || {}).takes) || [];
+      return takes.length ? takes[takes.length - 1] : null;
+    }
+
+    /**
+     * 这句当前该用哪段录音。
+     *
+     * 这里以前只认 state.speech[key].recUrl，于是「已保存过一句、又重录一次」时，
+     * 播放器、转写、双轨全都还在用那份旧的已保存文件——听起来就是"新录的没生效"。
+     * 规则：本次会话里的录音比已保存那份更新 → 用新的；否则用已保存的。
+     *
+     * @returns {{url:string, saved:boolean, at:number}|null}
+     */
+    function recordingSource(key) {
+      const rec = (state.speech || {})[key] || {};
+      const take = latestTake(key);
+      const takeAt = (take && take.at) || 0;
+      const savedAt = rec.recAt || 0;
+      if (take && take.url && (!rec.recUrl || takeAt > savedAt)) {
+        return { url: take.url, saved: false, at: takeAt };
+      }
+      if (rec.recUrl) return { url: rec.recUrl, saved: true, at: savedAt };
+      if (take && take.url) return { url: take.url, saved: false, at: takeAt };
+      const sess = sessionRecordings[key];
+      return sess && sess.url ? { url: sess.url, saved: false, at: 0 } : null;
+    }
+
     function paintRecordingRow() {
       const p = getActivePassage();
       const row = document.getElementById('recordingActions');
       if (!p || !row) return;
       const key = tsKey(p.id, state.sentenceIdx);
       const rec = state.speech[key] || {};
-      const sess = sessionRecordings[key];
+      const src = recordingSource(key);
       const hint = document.getElementById('recordingHint');
       const btnSave = document.getElementById('btnSaveRecording');
       const btnDel = document.getElementById('btnDeleteRecording');
       const player = document.getElementById('recordedAudioPlayer');
       row.classList.remove('hidden');
 
-      if (rec.recUrl) {
+      if (src && !src.saved) {
+        hint.textContent = state.autoSaveRecording
+          ? '本次录音已按设置自动保存'
+          : '这是本次新录的一段（还没存到本地）：换句或刷新会释放，要留档请点右边保存';
+        btnSave.classList.toggle('hidden', Boolean(state.autoSaveRecording));
+        btnDel.classList.add('hidden');
+        if (player.getAttribute('src') !== src.url) player.src = src.url;
+        player.classList.remove('hidden');
+        renderTakes(key);
+        return;
+      }
+      if (src && src.saved) {
         const at = rec.recAt ? new Date(rec.recAt).toLocaleString('zh-CN', { hour12: false }) : '';
         hint.textContent = `已保存到本地${at ? ' · ' + at : ''}，可以随时回听对比`;
         btnSave.classList.add('hidden');
         btnDel.classList.remove('hidden');
-        if (!player.src.includes(rec.recUrl)) player.src = rec.recUrl;
-        player.classList.remove('hidden');
-        return;
-      }
-      if (sess) {
-        hint.textContent = state.autoSaveRecording
-          ? '本次录音已按设置自动保存'
-          : '本次录音仅临时保留：刷新或换句会释放，要留档请点右边保存';
-        btnSave.classList.toggle('hidden', Boolean(state.autoSaveRecording));
-        btnDel.classList.add('hidden');
-        if (player.src !== sess.url) player.src = sess.url;
+        if (player.getAttribute('src') !== src.url) player.src = src.url;
         player.classList.remove('hidden');
         renderTakes(key);
         return;
@@ -6148,7 +6178,12 @@
 
     /** 点错词：播录音里那个词前后各 0.25 秒；录音里没有这个词就说清楚 */
     function playUserWord(text) {
-      const url = currentRecordingUrl();
+      const p = getActivePassage();
+      const key = p ? tsKey(p.id, state.sentenceIdx) : null;
+      const src = key ? recordingSource(key) : null;
+      const url = src ? src.url : null;
+      if (!src) { showToast('这句还没有录音'); return; }
+      if (!src.saved) { showToast('这次录音还没保存，词表对不上，先保存再点词'); return; }
       const hit = findAsrWord(text);
       if (!hit) {
         showToast(`录音里没听到「${text}」，改听原声或重录一遍`);
@@ -6171,11 +6206,8 @@
     function currentRecordingUrl() {
       const p = getActivePassage();
       if (!p) return null;
-      const key = tsKey(p.id, state.sentenceIdx);
-      const rec = state.speech[key] || {};
-      if (rec.recUrl) return rec.recUrl;
-      const sess = sessionRecordings[key];
-      return sess && sess.url ? sess.url : null;
+      const src = recordingSource(tsKey(p.id, state.sentenceIdx));
+      return src ? src.url : null;
     }
 
     function renderAsrCompare(diff, asrText) {
@@ -6232,12 +6264,12 @@
       const p = getActivePassage();
       if (!p) return;
       const key = tsKey(p.id, state.sentenceIdx);
-      const url = currentRecordingUrl();
-      if (!url) { showToast('这句还没有录音，先录一段'); return; }
       if (!ENABLE_BACKEND_API || !backendOnline) { showToast('需要在本地后端里才能转写录音'); return; }
       if (!window.AlignCore) { showToast('对齐内核没加载，刷新页面重试'); return; }
-      if (!state.speech[key] || !state.speech[key].recUrl) {
-        showToast('先把这段录音「保存这段录音」，转写要读本地文件');
+      const src = recordingSource(key);
+      if (!src) { showToast('这句还没有录音，先录一段'); return; }
+      if (!src.saved) {
+        showToast('这次录音还没保存，先点「保存这段录音」再转写');
         return;
       }
       const box = document.getElementById('asrCompareBox');
@@ -6250,7 +6282,7 @@
         const res = await fetch('/api/audio/asr', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audio_url: state.speech[key].recUrl })
+          body: JSON.stringify({ audio_url: src.url })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -9329,6 +9361,9 @@
               paintRecordingRow();
             }
 
+            asrWordTimes = [];
+            const asrBox = document.getElementById('asrCompareBox');
+            if (asrBox) { asrBox.classList.add('hidden'); asrBox.innerHTML = ''; }
             status.textContent = '正在算语速与停顿…';
             analyzeRecording(blob).then(() => {
               status.textContent = '已出分：看下方「同速复述自检」，可回听对比';

@@ -56,6 +56,7 @@
 | 八段复习曲线 | `static/review.js`、`static/index.html` | `EBBINGHAUS_DAYS`（`[0.25,1,2,4,7,14,28]`）/ `STAGE_LABELS` / `intervalText` / `stageLabel` / `statusText`；界面侧 `passageReviewText` / `migrateReviewSchedules`（`EBBINGHAUS_DAYS` 与 `EBB_DAYS` 同源） | 在用 |
 | 距下一档差什么 | `static/report.js`、`static/index.html` | `bandGaps(stats)`（`buildReport` 返回 `gaps`，`toMarkdown` 第四节）；渲染 `gapBlock`（`#reportGaps`） | 在用 |
 | 点词跳播（词级时间） | `backend/main.py`、`static/index.html` | `transcribe_file_with_words`（`POST /api/audio/asr` 多返回 `words[]`）；`playClip` / `findAsrWord` / `playUserWord` / `bindAsrCompare`（chip `[data-asr-word]`） | 在用 |
+| 录音取源（防旧录音） | `static/index.html` | `recordingSource` / `latestTake`（`sessionRecordings`）；`paintRecordingRow` / `currentRecordingUrl` / `compareRecordingAsr` / `playUserWord` 全部走它 | 在用 |
 | 双轨波形 / 延迟量化 | `static/waveform.js`、`static/index.html` | `envelope` / `onsetMs` / `offsetMs` / `compare`；`decodePcm` / `paintWave` / `renderDualWave` / `bindDualWave`（按钮 `.btn-dual-wave`，画布 `#waveRef` `#waveMine`，文案 `#dualWaveText`） | 在用 |
 | 精读三色 / 已知词计数 | `static/index.html` | `vocabIndex` / `indexVocab` / `paintWordStatus`（`.gs-w.ws-new / ws-learning / ws-known`）/ `paintWordCounts`（`#wordStatusLegend`、`#wsNew/#wsLearning/#wsKnown`）/ `loadVocabIndex` | 在用 |
 | 后端连接重试 | `static/index.html`、`desktop_launcher.py` | `probeBackend` / `scheduleBackendRetry` / `#btnRetryBackend`、`#backendOfflineBanner`；`pick_port` / `is_our_app` / `alert` / `open_browser_when_ready` | 在用 |

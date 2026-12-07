@@ -2114,3 +2114,59 @@ test('双轨波形：复述卡上有入口，点的时候没录音会提示而�
     page.close();
   }
 });
+
+// ---------------- 重录后不能还放旧录音 ----------------
+
+test('重录：新录音比已保存的新时，播放器和取音源都换成新的', async () => {
+  const page = await mountPage();
+  try {
+    const res = page.eval(`(() => {
+      const now = Date.now();
+      state.speech['p-test::0'] = { recUrl: '/audio/old.webm', recAt: now - 60000 };
+      sessionRecordings['p-test::0'] = {
+        url: 'blob:new-take',
+        blob: new Blob(['x'], { type: 'audio/webm' }),
+        takes: [{ url: 'blob:new-take', blob: new Blob(['x'], { type: 'audio/webm' }), at: now }]
+      };
+      paintRecordingRow();
+      const player = document.getElementById('recordedAudioPlayer');
+      const fresh = { src: player.getAttribute('src'), source: currentRecordingUrl(), hint: document.getElementById('recordingHint').textContent };
+      // 存到本地之后（recAt 更新到新录音之后）应该回到已保存那份
+      state.speech['p-test::0'].recAt = now + 1000;
+      paintRecordingRow();
+      return { fresh, savedSrc: player.getAttribute('src'), savedSource: currentRecordingUrl() };
+    })()`);
+    assert.equal(res.fresh.src, 'blob:new-take', '播放器应指向这次新录的');
+    assert.equal(res.fresh.source, 'blob:new-take');
+    assert.match(res.fresh.hint, /本次新录/);
+    assert.equal(res.savedSrc, '/audio/old.webm', '保存后应回到已保存文件');
+    assert.equal(res.savedSource, '/audio/old.webm');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('重录未保存时点转写：明确要求先保存，不去转写旧文件', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      const now = Date.now();
+      state.speech['p-test::0'] = { recUrl: '/audio/old.webm', recAt: now - 60000 };
+      sessionRecordings['p-test::0'] = {
+        url: 'blob:new-take',
+        blob: new Blob(['x'], { type: 'audio/webm' }),
+        takes: [{ url: 'blob:new-take', blob: new Blob(['x'], { type: 'audio/webm' }), at: now }]
+      };
+      paintRecordingRow();
+      compareRecordingAsr();
+    })()`);
+    await page.settle();
+    const asrCalls = page.calls.filter(c => c.pathname === '/api/audio/asr');
+    assert.equal(asrCalls.length, 0, '不该拿旧录音去转写');
+    assert.match(page.text('#toast'), /还没保存/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

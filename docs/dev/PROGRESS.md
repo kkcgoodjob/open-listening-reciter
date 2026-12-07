@@ -915,3 +915,13 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **为什么**：LingQ 的满页蓝变白是极强的进度可视化；我们只给自己评过的词上色，不使用机器猜测的「已知」。
 
 **验收**：`ui.test.js` 1 条（三个词分别蓝/黄/绿、未评词不上色、计数 1/1/1）。
+
+### 2026-12-07 · #67 修「重录后还在用旧录音」
+
+**问题**：同一句保存过一段录音后再录一次，播放器、转写、双轨拿到的还是旧文件。
+
+**根因**：`paintRecordingRow` 里 `if (rec.recUrl) { ... return; }` 提前返回，新 take 永远上不了屏；`currentRecordingUrl` 也优先 `rec.recUrl`。两者叠加，主观感受就是「新录的没生效」。
+
+**修法**：新增 `recordingSource(key)`：本次会话里的 take 比 `rec.recAt` 新 → 用 take（`saved:false`）；否则用已保存的（`saved:true`）。播放器、`currentRecordingUrl`、双轨、点词跳播统一走它；`compareRecordingAsr` 在 `saved:false` 时直接提示先保存，不再转写旧文件；重新录一段会清空 `asrWordTimes` 与对照框。
+
+**验收**：`ui.test.js` 2 条（新 take 上屏、保存后回落到已保存文件；未保存时 `calls` 里没有 `/api/audio/asr`）。
