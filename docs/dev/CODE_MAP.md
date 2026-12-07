@@ -371,6 +371,11 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `tokenize` 归一化分词 · `evaluate({sentences, transcript})` 把整篇参考词流与转写作一次单调对齐，返回 `completion / words{total,matched} / sentences[{hitRate,status}] / missedWords`。`status` 三档：`ok`(≥0.8) / `partial`(≥0.4) / `miss`。语序错乱会被算成漏词，不需要额外打顺序分。
 
+### `SubtitleCore` — `static/subtitle.js`（字幕解析）
+
+`parse(text, ext)` → `[{ en, cn, start, end }]`（srt / vtt / lrc 自动识别）· `mergeShort(cues, maxGap)` 合并过短相邻条。
+双语字幕按语种分行：含中日韩字的行进 `cn`，其余进 `en`；只有中文时整条当 `en` 用。合并时 `cn` 一起拼，且 `prevCjk === cueCjk` 才合并，避免中英混拼。
+
 ### `ChunkingCore` — `static/chunking.js`（意群切分）
 
 `split(text)` → `{chunks, words, marks}` · `render(text)` → `a / b / c`。只按"文本里看得见的边界"切：标点、并列/从属连词、关系词、过长片段（>12 词硬切），过短片段（<2 词）并回前一块。`BREAK_WORDS` 是唯一词表，改规则只改这里。
@@ -518,6 +523,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 复述关键词（主谓宾） | `static/keywords.js`·`svo`/`digest` + `index.html`·`hintContent`（level 2/3） |
 | 复述范围与自动开录 | `index.html`·`reciteSpan` / `state.reciteSpan` / `beginRecording`·`startSilenceWatch` |
 | Anki 媒体包 | `POST /api/anki/export` → `_cut_wav`（fw decode_audio → av → ffmpeg） |
+| 循环四档 | `index.html`·`state.loopMode` / `loopMode()` / `setLoopMode()` / `armSegmentStop` 分流 |
+| 难度自评 | `index.html`·`state.difficulty` / `setDifficulty` / `paintDifficulty`（`DIFFICULTY_GAP`/`DIFFICULTY_REPEATS`） |
+| 双语字幕 | `static/subtitle.js`·`isCjk` + `parseSrtLike` 按语种分行、`mergeShort` 带译文 |
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |

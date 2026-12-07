@@ -53,6 +53,9 @@
 | 44 | 自动开录 + 静音收工（留白开始自动录，静 1.2s 停） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 45 | 导入前预检（句数/词数/生词占比 + 生词预览） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 46 | Anki 媒体包（cards.tsv + 每句 wav 切片 zip） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_anki_export.py`、`tests/ui.test.js` |
+| 47 | 循环四档（关 / 单句 / 本段 / 整篇） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 48 | 难度自评定强度（建议遍数 + 自动留白 + 抽句加权） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 49 | 双语字幕（同条中英拆 en/cn，合并带译文） | ✅ 已完成 | `static/subtitle.js`、`static/index.html`、`tests/subtitle.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -1030,3 +1033,27 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：`POST /api/anki/export` 收 `{audio, name, cards[]}`，按 `start/end` 切片（`_cut_wav` 三条解码路：faster_whisper `decode_audio` → PyAV → 系统 ffmpeg，任一成功即可），打成 zip：`cards.tsv`（Tab 分隔 + `[sound:xxx.wav]`）、`media/*.wav`、`README.txt`；导出目录只留最近 4 个 zip。前端「导出带原声的卡片包 (.zip)」从 `state.hardSentences` 组装卡片与时间轴，拿不到音频就只出文字并说明。
 
 **验收**：`test_anki_export.py` 3 条（无音频出 tsv、空请求 400、真 wav 切片 1.3–1.8s 且挂上 `[sound:]`）；vm 上用 6 秒 440Hz 音频实测切出 1.5s/16k/单声道。
+
+### 2026-12-07 · #77 循环四档
+
+**需求**：只有一个"单句循环"开关，练段落和整篇要一直手点下一句。
+
+**做法**：`state.loopMode`（off/sentence/span/passage）+ `loopMode()` / `setLoopMode()`（后者同步老字段 `loopSentence`，旧存档与旧代码都不炸）。`armSegmentStop()` 到段尾时按模式分流：单句 seek 回 A 点继续；本段在最后一句结束后 `playRangeAt(span.from, span.to)`；整篇在最后一句后 `playFullPassage()`；其余情况照旧 `scheduleAutoGap`。`scheduleAutoGap` 在非 off 模式直接返回，别和循环抢播放。按钮文案跟模式走，`updateABText()` 也跟着说"本段循环中 / 整篇循环中"。
+
+**验收**：`ui.test.js` 1 条（四档循环 + 老字段同步）；vm 浏览器实测点三次依次得到「循环：单句 / 本段 / 整篇」。
+
+### 2026-12-07 · #78 难度自评决定强度
+
+**需求**：复述强度一直是系统定的，不知道"这句我吃力"的人只能自己再去改留白档。
+
+**做法**：`state.difficulty[tsKey]`（1 轻松 / 2 一般 / 3 吃力），`DIFFICULTY_REPEATS=[0,1,2,3]`、`DIFFICULTY_GAP=[0,0,2,5]`；`setDifficulty()` 同时写 `state.autoGap` 并 `cancelAutoGap()`；`paintDifficulty()` 渲染选中态和「建议复述 N 遍 · 已录 M 次」（M 取 `sessionRecordings[key].takes.length`）；再点同档归零（取消）。`pickSpotSentence` 里 `difficultyOf === 3` 的权重 ×2。
+
+**验收**：`ui.test.js` 1 条（吃力 → gap 5 / 3 遍 / 录一条后计数 1 / 换轻松 → gap 0 / 再点取消）；vm 浏览器实测提示行「已标记「吃力」· 建议复述 3 遍 · 已录 0 次」且留白按钮变 5s。
+
+### 2026-12-07 · #79 双语字幕
+
+**需求（遗留）**：双语字幕导进来被拼成一行，译文列永远是空的。
+
+**做法**：`subtitle.js` 加 `isCjk()`；`parseSrtLike` 把块内正文按语种分成 `enParts` / `cnParts`，只有中文时当原文用；`mergeShort` 合并时 `cn` 一起拼，并加 `prevCjk === cueCjk` 条件避免中英混拼；导入侧 `cn: (c.cn && c.cn.trim()) || cnLines[i] || ''`，字幕自带的译文优先于手填的按行对应。
+
+**验收**：`subtitle.test.js` +3（双语拆分 / 只有中文 / 合并带译文），`ui.test.js` +1（页面内解析出 cn）。

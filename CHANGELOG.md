@@ -1,3 +1,10 @@
+# 未发布（四十五）：循环四档 / 难度自评 / 双语字幕
+
+- **循环四档**：`state.loopMode ∈ off/sentence/span/passage`，`loopMode()`/`setLoopMode()` 统一判定并同步老字段 `loopSentence`；`armSegmentStop()` 播到段尾时按模式分流（单句 seek 回 A 点、本段 `playRangeAt(span)`、整篇 `playFullPassage`），`scheduleAutoGap` 在循环模式下不抢跑。按钮文案 `循环：关/单句/本段/整篇`。
+- **难度自评决定强度**：`state.difficulty[tsKey] = 1|2|3`，`DIFFICULTY_REPEATS=[0,1,2,3]`、`DIFFICULTY_GAP=[0,0,2,5]`；点档位同时改 `state.autoGap`，提示行显示「已标记 X · 建议复述 N 遍 · 已录 M 次」（M 来自 `sessionRecordings` 的 take 数），再点同档取消；`pickSpotSentence` 里自评吃力的句子权重 ×2。
+- **双语字幕**：`subtitle.js` 新增 `isCjk()`，SRT/VTT 块内按语种分行收成 `en`/`cn`（以前是把所有行拼成一句）；`mergeShort` 合并时带上译文，且不跨语种合并；导入走 `c.cn` 优先、`cnLines` 兜底。
+- **测试**：前端 268 条（subtitle +3、ui +3）、后端 47 条，全过。
+- **版本**：3.25.0。
 # 未发布（四十四）：复述关键词 / 段落范围 / 自动开录 / 导入预检 / Anki 媒体包
 
 - **复述提示第 2 档换成主谓宾**：新模块 `static/keywords.js`（UMD）用词表 + 形态规则抽主谓宾，系表结构（were reluctant / is interesting）、情态动词、进行时都能整块并进谓语；第 3 档从"译文"改成"全显示"（原文 + 译文），第 1 档仍是首词 + 词数 + 原速秒数。

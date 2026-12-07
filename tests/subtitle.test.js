@@ -67,3 +67,40 @@ test('mergeShort：同一句被拆成两行时合并，带句号的保持独立'
   assert.equal(merged[0].en, 'The majority of us put things off');
   assert.equal(merged[0].end, 2.6);
 });
+
+test('双语字幕：同一条里中英各一行时拆成 en + cn，不再拼成一串', () => {
+  const srt = [
+    '1',
+    '00:00:01,000 --> 00:00:03,000',
+    'The majority were reluctant to admit it.',
+    '大多数人不愿承认。',
+    '',
+    '2',
+    '00:00:03,200 --> 00:00:05,000',
+    'It is difficult.',
+    '这很难。',
+    ''
+  ].join('\n');
+  const cues = S.parse(srt, 'srt');
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].en, 'The majority were reluctant to admit it.');
+  assert.equal(cues[0].cn, '大多数人不愿承认。');
+  assert.equal(cues[1].cn, '这很难。');
+});
+
+test('单语字幕：中文行当译文，英文行当原文；只有中文时当原文用', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\n只有中文的一句\n';
+  const cues = S.parse(srt, 'srt');
+  assert.equal(cues[0].en, '只有中文的一句');
+  assert.equal(cues[0].cn, '');
+});
+
+test('mergeShort：合并时译文跟着走，中英不混拼', () => {
+  const merged = S.mergeShort([
+    { en: 'The majority were', cn: '大多数人', start: 0, end: 1 },
+    { en: 'reluctant to admit it.', cn: '不愿承认。', start: 1.1, end: 3 }
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].en, 'The majority were reluctant to admit it.');
+  assert.equal(merged[0].cn, '大多数人 不愿承认。');
+});

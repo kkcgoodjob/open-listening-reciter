@@ -33,6 +33,10 @@
       .trim();
   }
 
+  function isCjk(s) {
+    return /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(String(s || ''));
+  }
+
   function parseSrtLike(text) {
     var blocks = String(text || '').replace(/\r/g, '').split(/\n{2,}/);
     var out = [];
@@ -48,9 +52,20 @@
       if (timeIdx < 0) return;
       var start = toSeconds(m[1]);
       var end = toSeconds(m[2]);
-      var body = cleanText(lines.slice(timeIdx + 1).join(' '));
-      if (!body || start === null) return;
-      out.push({ en: body, cn: '', start: start, end: end === null ? start : end });
+      // 双语字幕常见形态：同一条里中文一行、英文一行（或反过来）。按语种分行收，
+      // 别把两种语言拼成一句——拼一起既不能跟读，也没法当译文用。
+      var bodyLines = lines.slice(timeIdx + 1).map(cleanText).filter(Boolean);
+      var enParts = [];
+      var cnParts = [];
+      bodyLines.forEach(function (line) {
+        if (isCjk(line)) cnParts.push(line);
+        else enParts.push(line);
+      });
+      if (!enParts.length && cnParts.length) enParts = cnParts.splice(0, cnParts.length);
+      var en = enParts.join(' ').trim();
+      var cn = cnParts.join(' ').trim();
+      if (!en || start === null) return;
+      out.push({ en: en, cn: cn, start: start, end: end === null ? start : end });
     });
     return out;
   }
@@ -99,8 +114,11 @@
       var prevWords = prev ? prev.en.split(/\s+/).filter(Boolean).length : 0;
       // 合并条件：间隔很近、上一句没结束标点，且这一句不是"新起一句"（大写开头且上一句已经够长）
       var sameSentence = !startsUpper || prevWords < 3;
-      if (prev && cue.start - prev.end <= gap && !/[.!?…]$/.test(prev.en) && sameSentence) {
+      var prevCjk = prev ? isCjk(prev.en) : false;
+      var cueCjk = isCjk(cue.en);
+      if (prev && cue.start - prev.end <= gap && !/[.!?…]$/.test(prev.en) && sameSentence && prevCjk === cueCjk) {
         prev.en = (prev.en + ' ' + cue.en).replace(/\s+/g, ' ').trim();
+        prev.cn = [prev.cn, cue.cn].filter(Boolean).join(' ').trim();
         prev.end = cue.end;
         return;
       }

@@ -2797,3 +2797,67 @@ test('Anki 媒体包：按钮和文字导出并存，空难句本先劝住', asy
     page.close();
   }
 });
+
+test('难度自评：吃力就留白 5 秒、建议复述 3 遍，再点一次取消', async () => {
+  const page = await mountPage();
+  try {
+    page.click('.step-tab[data-step="4"]');
+    const key = page.eval('tsKey(getActivePassage().id, state.sentenceIdx)');
+    assert.equal(page.eval('difficultyOf(' + JSON.stringify(key) + ')'), 0, '默认没评过');
+    page.click('.diff-btn[data-diff="3"]');
+    assert.equal(page.eval('difficultyOf(' + JSON.stringify(key) + ')'), 3);
+    assert.equal(page.eval('state.autoGap'), 5, '吃力要留够说三遍的时间');
+    assert.match(page.text('#difficultyHint'), /建议复述 3 遍/);
+    assert.match(page.text('#difficultyHint'), /已录 0 次/);
+    assert.match(page.text('#btnAutoGap'), /留白 5s/);
+    // 录一条之后计数跟上
+    page.eval(`pushTake(${JSON.stringify(key)}, 'blob:take-1', {}); paintDifficulty();`);
+    assert.match(page.text('#difficultyHint'), /已录 1 次/);
+    // 换成轻松：不留白，建议 1 遍
+    page.click('.diff-btn[data-diff="1"]');
+    assert.equal(page.eval('state.autoGap'), 0);
+    assert.match(page.text('#difficultyHint'), /建议复述 1 遍/);
+    // 再点同一档 = 取消
+    page.click('.diff-btn[data-diff="1"]');
+    assert.equal(page.eval('difficultyOf(' + JSON.stringify(key) + ')'), 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('循环四档：关 → 单句 → 本段 → 整篇 → 关', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.eval('loopMode()'), 'off');
+    assert.match(page.text('#btnToggleLoop'), /循环：关/);
+    page.click('#btnToggleLoop');
+    assert.equal(page.eval('loopMode()'), 'sentence');
+    assert.equal(page.eval('state.loopSentence'), true, '老字段要跟着同步');
+    assert.match(page.text('#btnToggleLoop'), /循环：单句/);
+    page.click('#btnToggleLoop');
+    assert.equal(page.eval('loopMode()'), 'span');
+    assert.equal(page.eval('state.loopSentence'), false);
+    assert.match(page.text('#btnToggleLoop'), /循环：本段/);
+    page.click('#btnToggleLoop');
+    assert.equal(page.eval('loopMode()'), 'passage');
+    assert.match(page.text('#btnToggleLoop'), /循环：整篇/);
+    page.click('#btnToggleLoop');
+    assert.equal(page.eval('loopMode()'), 'off');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('双语字幕：导入时用字幕自带译文，不覆盖成空', async () => {
+  const page = await mountPage();
+  try {
+    const cues = page.eval(`SubtitleCore.parse('1\\n00:00:01,000 --> 00:00:03,000\\nThe majority were reluctant.\\n大多数人不愿承认。\\n', 'srt')`);
+    assert.equal(cues[0].cn, '大多数人不愿承认。');
+    assert.equal(cues[0].en, 'The majority were reluctant.');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

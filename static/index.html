@@ -514,7 +514,7 @@
           </button>
           <button id="btnToggleLoop" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition">
             <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
-            <span>单句循环：关</span>
+            <span>循环：关</span>
           </button>
           <button id="btnToggleMastered" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 transition">
             <i data-lucide="check-circle-2" class="w-4 h-4"></i>
@@ -716,6 +716,16 @@
           <span id="hintUsedTag" class="text-[11px] text-slate-400"></span>
         </div>
         <div id="hintBox" class="hidden rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-sm text-amber-900"></div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-600">这句难度</span>
+          <div id="difficultyBtns" class="inline-flex rounded-xl border border-slate-200 overflow-hidden">
+            <button data-diff="1" class="diff-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50">轻松</button>
+            <button data-diff="2" class="diff-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">一般</button>
+            <button data-diff="3" class="diff-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">吃力</button>
+          </div>
+          <span id="difficultyHint" class="text-[11px] text-slate-500">点一下：我会按难度给你定复述遍数和留白</span>
+        </div>
 
         <div id="karaokeBox" class="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 text-base sm:text-lg leading-relaxed text-slate-700 min-h-[120px]"></div>
 
@@ -1883,7 +1893,8 @@
       dailyGoal: { minutes: 25, sentences: 20 },
       studyDay: new Date().toISOString().slice(0, 10),
       savedAt: 0,
-      loopSentence: false,
+      loopSentence: false,   // 老字段，等价 loopMode === 'sentence'（兼容旧存档与旧代码）
+      loopMode: 'off',       // 循环：off / sentence 单句 / span 本段 / passage 整篇
       showTranslation: true,
       showChunking: false,
       bookmarks: {},
@@ -1895,6 +1906,7 @@
       wpm: 140,
       hintLevel: 0,          // 复述提示档：0 关 / 1 首词 / 2 关键词（主谓宾） / 3 全显示
       reciteSpan: 1,         // 复述范围：一次复述几句（1=按句，最多 4）
+      difficulty: {},        // 句子难度自评：tsKey -> 1 轻松 / 2 一般 / 3 吃力（决定建议复述遍数与留白）
       hintUse: {},           // { "pid::idx": 最近一次录音用的提示档 }
       autoGap: 0,            // 每句播完留白秒数，0 = 关
       autoRec: false,        // 留白一开始自动开录，静音自动收工
@@ -1959,7 +1971,9 @@
         hintLevel: Number(state.hintLevel) || 0,
         hintUse: state.hintUse || {},
         autoGap: Number(state.autoGap) || 0,
+        loopMode: state.loopMode || (state.loopSentence ? 'sentence' : 'off'),
         autoRec: Boolean(state.autoRec),
+        difficulty: state.difficulty || {},
         studySeconds: state.studySeconds,
         studyByDay: state.studyByDay || {},
         sentencesByDay: state.sentencesByDay || {},
@@ -2765,6 +2779,18 @@
       segmentStopRaf = null;
     }
 
+    const LOOP_MODES = ['off', 'sentence', 'span', 'passage'];
+    function loopMode() {
+      const m = state.loopMode;
+      if (m && LOOP_MODES.indexOf(m) >= 0) return m;
+      return state.loopSentence ? 'sentence' : 'off';
+    }
+    function setLoopMode(m) {
+      state.loopMode = m;
+      state.loopSentence = m === 'sentence';   // 老逻辑只认这个布尔
+      if (m === 'off') currentLoopActive = false;
+    }
+
     function armSegmentStop() {
       cancelSegmentStop();
       const player = document.getElementById('nativeAudioPlayer');
@@ -2775,7 +2801,8 @@
           return;
         }
         if (player.currentTime >= abPointB - STOP_LEAD) {
-          if (state.loopSentence) {
+          const mode = loopMode();
+          if (mode === 'sentence') {
             player.currentTime = abPointA;
             segmentStopRaf = RAF(tick);
             return;
@@ -2783,7 +2810,16 @@
           player.pause();
           try { player.currentTime = abPointB; } catch (err) {}
           segmentStopRaf = null;
-          if (playingSentenceIdx !== null) scheduleAutoGap(playingSentenceIdx);
+          const p = getActivePassage();
+          if (playingSentenceIdx !== null && p) {
+            if (mode === 'span') {
+              const sp = reciteSpan(p, state.sentenceIdx);
+              if (playingSentenceIdx >= sp.to) { playRangeAt(sp.from, sp.to); return; }
+            } else if (mode === 'passage') {
+              if (playingSentenceIdx >= p.sentences.length - 1) { playFullPassage(); return; }
+            }
+            scheduleAutoGap(playingSentenceIdx);
+          }
           return;
         }
         segmentStopRaf = RAF(tick);
@@ -2886,7 +2922,7 @@
     function updateABText() {
       const el = document.getElementById('abStatusText');
       if (abPointA !== null && abPointB !== null) {
-        el.textContent = `原声单句定位：${abPointA.toFixed(1)}s — ${abPointB.toFixed(1)}s ${state.loopSentence ? '（单句循环中）' : '（播完本句自动暂停）'}`;
+        el.textContent = `原声单句定位：${abPointA.toFixed(1)}s — ${abPointB.toFixed(1)}s ${loopMode() === 'sentence' ? '（单句循环中）' : (loopMode() === 'off' ? '（播完本句自动暂停）' : `（${loopMode() === 'span' ? '本段' : '整篇'}循环中）`)}`;
       } else if (abPointA !== null) {
         el.textContent = `已标记 A 点 (${abPointA.toFixed(1)}s)，播放到句尾后点击“设 B 点”`;
       } else {
@@ -7509,7 +7545,8 @@
       for (let i = 0; i < n; i++) {
         const rec = state.speech[tsKey(p.id, i)] || {};
         // 没录过的最该抽；录过的按分数低加权（0 分 3 倍权重，85 分 1 倍）
-        const w = (rec.score === null || rec.score === undefined) ? 4 : Math.max(1, Math.round((100 - rec.score) / 25));
+        let w = (rec.score === null || rec.score === undefined) ? 4 : Math.max(1, Math.round((100 - rec.score) / 25));
+        if (difficultyOf(tsKey(p.id, i)) === 3) w *= 2;   // 自评吃力的句子更该被抽到
         for (let k = 0; k < w; k++) pool.push(i);
       }
       const avoid = new Set((state.spotHistory || []).slice(-Math.min(3, n - 1)));
@@ -7550,8 +7587,10 @@
         : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-violet-50 hover:text-violet-700 transition';
 
       const loopBtn = document.getElementById('btnToggleLoop');
-      loopBtn.innerHTML = `<i data-lucide="repeat" class="w-3.5 h-3.5"></i><span>单句循环：${state.loopSentence ? '开' : '关'}</span>`;
-      loopBtn.className = state.loopSentence
+      const loopMode = state.loopMode || 'off';
+      const loopLabel = { off: '关', sentence: '单句', span: '本段', passage: '整篇' }[loopMode] || '关';
+      loopBtn.innerHTML = `<i data-lucide="repeat" class="w-3.5 h-3.5"></i><span>循环：${loopLabel}</span>`;
+      loopBtn.className = loopMode !== 'off'
         ? 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-xs font-semibold text-indigo-700 transition'
         : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition';
 
@@ -8361,6 +8400,73 @@
       }
     }
 
+    // ---------- 难度自评：吃力就多留白多复述，轻松就直接过 ----------
+    const DIFFICULTY_LABELS = ['', '轻松', '一般', '吃力'];
+    const DIFFICULTY_REPEATS = [0, 1, 2, 3];   // 建议复述遍数
+    const DIFFICULTY_GAP = [0, 0, 2, 5];       // 对应自动留白秒数（0 = 不自动留白）
+
+    function difficultyOf(key) {
+      return Math.max(0, Math.min(3, Number((state.difficulty || {})[key]) || 0));
+    }
+
+    function takesCount(key) {
+      const sess = key ? sessionRecordings[key] : null;
+      return sess && sess.takes ? sess.takes.length : 0;
+    }
+
+    function paintDifficulty() {
+      const p = getActivePassage();
+      if (!p) return;
+      const key = tsKey(p.id, state.sentenceIdx);
+      const lv = difficultyOf(key);
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        const n = parseInt(btn.dataset.diff, 10) || 0;
+        btn.className = n === lv
+          ? 'diff-btn px-2.5 py-1.5 text-[11px] font-semibold bg-amber-500 text-white' + (n > 1 ? ' border-l border-amber-400' : '')
+          : 'diff-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50' + (n > 1 ? ' border-l border-slate-200' : '');
+      });
+      const hint = document.getElementById('difficultyHint');
+      if (!hint) return;
+      if (!lv) {
+        hint.textContent = '点一下：我会按难度给你定复述遍数和留白';
+        return;
+      }
+      const need = DIFFICULTY_REPEATS[lv];
+      const done = takesCount(key);
+      hint.textContent = `已标记「${DIFFICULTY_LABELS[lv]}」· 建议复述 ${need} 遍 · 已录 ${done} 次`;
+      hint.className = done >= need ? 'text-[11px] text-emerald-600 font-semibold' : 'text-[11px] text-amber-600 font-semibold';
+    }
+
+    function setDifficulty(lv) {
+      const p = getActivePassage();
+      if (!p) return;
+      const key = tsKey(p.id, state.sentenceIdx);
+      state.difficulty = state.difficulty || {};
+      state.difficulty[key] = lv;
+      // 自评直接改练习强度：吃力 → 留白 5s（够说三遍），一般 → 2s，轻松 → 不留白
+      const gap = DIFFICULTY_GAP[lv] || 0;
+      state.autoGap = gap;
+      cancelAutoGap();
+      saveState();
+      paintDifficulty();
+      paintAutoGapButton();
+      showToast(lv === 1
+        ? '标成「轻松」：不留白，直接往下走'
+        : `标成「${DIFFICULTY_LABELS[lv]}」：每句播完留 ${gap} 秒，建议复述 ${DIFFICULTY_REPEATS[lv]} 遍`);
+    }
+
+    function bindDifficulty() {
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const lv = parseInt(btn.dataset.diff, 10) || 0;
+          const p = getActivePassage();
+          if (!p) return;
+          const key = tsKey(p.id, state.sentenceIdx);
+          setDifficulty(difficultyOf(key) === lv ? 0 : lv);
+        });
+      });
+    }
+
     // ---------- 自动留白：一句播完停 N 秒，再自动播下一句 ----------
     let autoGapTimer = null;
     let autoGapLeft = 0;
@@ -8404,7 +8510,7 @@
     function scheduleAutoGap(idx) {
       const p = getActivePassage();
       const gap = Number(state.autoGap) || 0;
-      if (!p || !gap || state.loopSentence) return;
+      if (!p || !gap || loopMode() !== 'off') return;
       if (idx + 1 >= p.sentences.length) return;
       const badge = document.getElementById('autoGapBadge');
       cancelAutoGap(true);
@@ -8440,6 +8546,7 @@
       document.getElementById('syncTimerDisplay').textContent = '00:00';
       document.getElementById('wpmLabel').textContent = `${state.wpm} WPM`;
       document.getElementById('wpmSlider').value = state.wpm;
+      paintDifficulty();
 
       const box = document.getElementById('karaokeBox');
       if (document.getElementById('chkBlindSync').checked) {
@@ -10262,12 +10369,20 @@
         renderAll();
         showToast(`抽到第 ${idx + 1} 句，先别翻回去看原文`);
       });
+      bindDifficulty();
       document.getElementById('btnToggleLoop').addEventListener('click', () => {
-        state.loopSentence = !state.loopSentence;
-        if (!state.loopSentence) currentLoopActive = false;
+        const cur = loopMode();
+        const next = LOOP_MODES[(LOOP_MODES.indexOf(cur) + 1) % LOOP_MODES.length];
+        setLoopMode(next);
+        saveState();
         renderSentenceNav();
         updateABText();
         if (window.lucide) lucide.createIcons();
+        const p = getActivePassage();
+        if (next === 'off') showToast('已关闭循环');
+        else if (next === 'sentence') showToast('单句循环：这一句反复播');
+        else if (next === 'span') showToast(`本段循环：${p ? reciteSpan(p, state.sentenceIdx).list.length : 1} 句连着播完再从头`);
+        else showToast('整篇循环：播到最后一句再从头来');
       });
       document.getElementById('btnToggleMastered').addEventListener('click', () => {
         const p = getActivePassage();
@@ -11441,7 +11556,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
         if (cues.length) cues = mergeShortSentences(cues, MIN_SENTENCE_WORDS);
         const cnLines = rawCn ? rawCn.split(/\n+/).map(s => s.trim()).filter(Boolean) : [];
         const sentences = cues.length
-          ? cues.map((c, i) => ({ en: c.en, cn: cnLines[i] || '' }))
+          ? cues.map((c, i) => ({ en: c.en, cn: (c.cn && c.cn.trim()) || cnLines[i] || '' }))
           : splitSentences(rawEn).map((s, i) => ({ en: s.trim(), cn: cnLines[i] || '' })).filter(s => s.en.length > 0);
         const newId = 'custom_' + Date.now();
         let savedAudioUrl = '';
