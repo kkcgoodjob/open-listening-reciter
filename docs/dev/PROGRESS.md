@@ -859,3 +859,17 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做了什么**：`librarySort` + `#librarySort`，默认保持原顺序；难度按 `passageDifficulty().score` 降序；进度按已掌握/总句数升序（最落后的先出现）；最近学习按 `passageLastAt()` 降序（篇目复习 `state.reviews` 与句子复习 `state.sentenceReviews` 取最大 `lastAt`）。只影响渲染顺序，不改任何数据。
 
 **验收**：`ui.test.js` 1 条（进度排序把 0/1 句的篇目排第一）。
+
+### 2026-12-07 · #60 搜索入口挪到素材库上方
+
+**做了什么**：删掉顶栏那个被挤扁的「搜索」按钮，在 `#sidebarCol` 顶部放整条入口（图标 +「搜句子 / 译文 / 标题」+ `Ctrl K`），点击仍走 `openGlobalSearch`；手机端（`lg` 以下）保留 `#btnGlobalSearchMobile` 放大镜。弹窗打开后自动聚焦并全选输入框。同时把连接状态胶囊从 `xl` 收到 `2xl` 才显示，窄屏标题不再被压成「O…」。
+
+**验收**：`ui.test.js` 1 条（入口在 `#sidebarCol` 内、手机按钮点击能开弹窗）。
+
+### 2026-12-07 · #61 便携版连接自愈与端口顺延
+
+**做了什么**：前端 `probeBackend()` 冷启动重试 6 次 ×0.7s，失败才判离线；离线时显示 `#backendOfflineBanner`，带「重试连接」，并 `scheduleBackendRetry()` 每 3 秒再试 3 轮；胶囊可点、`visibilitychange` 时也会重连。启动器 `pick_port()` 先判断 8000 上是不是本程序（`/api/health` 的 `mode`），不是就顺延 8001–8010；`open_browser_when_ready` 等 60 秒，超时弹 `MessageBox` 并指向 `app.log`；所有本机探测用空 `ProxyHandler`，绕开系统代理。
+
+**为什么**：用户反馈便携版显示「未能联网」。最可能是 8000 被别的程序占着时启动器直接把浏览器指向该端口，或服务冷启动还没起来就被判离线。这两条都堵上了，并且失败时现在有可见提示与日志路径。
+
+**验收**：离线用例改为等待重试落定（胶囊出现「离线」、红色条可见、页面仍可用），`ui.test.js` 79 条全过。

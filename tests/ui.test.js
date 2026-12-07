@@ -211,7 +211,12 @@ test('离线兜底：后端没起时读浏览器里的进度，界面照常能�
   try {
     assert.equal(page.state.activeId, 'p-local', 'localStorage 里的进度要能恢复');
     assert.equal(page.$$('#passageList .passage-item').length, 1);
-    assert.match(page.text('#backendStatusPill'), /离线模式/);
+    // 冷启动会重试几次，等它落定成离线
+    for (let i = 0; i < 40 && !/离线/.test(page.text('#backendStatusPill')); i++) {
+      await new Promise(r => setTimeout(r, 200));
+    }
+    assert.match(page.text('#backendStatusPill'), /离线/);
+    assert.equal(page.isHidden('#backendOfflineBanner'), false);
     assert.equal(page.isHidden('#workArea'), false);
     assertClean(page);
   } finally {
@@ -1966,6 +1971,20 @@ test('写作历史：导出整包 Markdown', async () => {
     assert.match(out.text, /## Task 1/);
     assert.match(out.text, /AI band：6.5/);
     assert.match(out.text, /> Chart essay body/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('搜索入口：桌面端在素材库上方，手机端有图标按钮', async () => {
+  const page = await mountPage();
+  try {
+    const inSidebar = page.eval("Boolean(document.getElementById('btnGlobalSearch').closest('#sidebarCol'))");
+    assert.equal(inSidebar, true);
+    assert.equal(page.eval("document.getElementById('btnGlobalSearchMobile').className.includes('lg:hidden')"), true);
+    page.click('#btnGlobalSearchMobile');
+    assert.equal(page.isHidden('#globalSearchModal'), false);
     assertClean(page);
   } finally {
     page.close();

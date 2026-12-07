@@ -52,6 +52,8 @@
 | 生词本批量改状态 | `static/index.html` | `vocabPicked` / `gradeVocabPicked` / `updateVocabPickedUI`（`POST /api/vocab/review`） | 在用 |
 | 写作历史导出整包 | `static/index.html` | `#btnEssayExportAll` 监听（Markdown 由 `downloadText` 落盘） | 在用 |
 | 素材库排序 | `static/index.html` | `librarySort` / `passageLastAt` / `renderPassageList`（`#librarySort`） | 在用 |
+| 搜索入口布局 | `static/index.html` | `#btnGlobalSearch`（侧栏顶部，`#sidebarCol`）/ `#btnGlobalSearchMobile`（`lg:hidden` 顶栏图标）/ `openGlobalSearch` 自动聚焦 | 在用 |
+| 后端连接重试 | `static/index.html`、`desktop_launcher.py` | `probeBackend` / `scheduleBackendRetry` / `#btnRetryBackend`、`#backendOfflineBanner`；`pick_port` / `is_our_app` / `alert` / `open_browser_when_ready` | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。
 

@@ -87,15 +87,13 @@
         <div class="truncate">
           <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Open Listening Reciter</h1>
         </div>
-        <span id="backendStatusPill" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">本地预览</span>
+        <span id="backendStatusPill" class="hidden 2xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 whitespace-nowrap">本地预览</span>
         <span id="examCountdown" class="hidden items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="设置里填考试日期"></span>
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button id="btnGlobalSearch" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition" title="全文搜索所有篇目的句子（Ctrl+K）">
+        <button id="btnGlobalSearchMobile" class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50" title="全文搜索（Ctrl+K）">
           <i data-lucide="search" class="w-4 h-4"></i>
-          <span class="hidden sm:inline">搜索</span>
-          <kbd class="hidden lg:inline text-[10px] px-1 py-0.5 rounded border border-slate-200 bg-white text-slate-400">Ctrl K</kbd>
         </button>
         <button id="btnOpenHardSentences" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 hover:bg-violet-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="star" class="w-4 h-4"></i>
@@ -147,11 +145,25 @@
   </header>
 
   <!-- Main Workspace -->
+  <div id="backendOfflineBanner" class="hidden sticky top-14 z-20 bg-rose-50 border-b border-rose-200">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center gap-2 text-[11px] text-rose-800">
+      <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+      <span class="font-semibold">没连上本地后端</span>
+      <span class="text-rose-700/80">页面能用，但生词本、翻译、音频与真题解析需要后端。首次启动可能要等几秒；也可能是 8000 端口被别的程序占用。</span>
+      <button id="btnRetryBackend" class="ml-auto px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold">重试连接</button>
+    </div>
+  </div>
+
   <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
 
     <!-- Left Sidebar: Curated & Imported Passages -->
     <button id="btnExpandSide" class="hidden fixed left-3 top-20 z-30 px-2 py-1.5 rounded-lg bg-white border border-slate-200 shadow text-[11px] font-semibold text-slate-600">展开侧栏</button>
     <aside id="sidebarCol" class="hidden lg:block lg:col-span-4 space-y-3">
+      <button id="btnGlobalSearch" class="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30 text-left shadow-sm transition" title="全文搜索所有篇目的句子与译文（Ctrl/Cmd+K）">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 shrink-0"></i>
+        <span class="flex-1 text-xs text-slate-400">搜句子 / 译文 / 标题</span>
+        <kbd class="text-[10px] px-1 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400">Ctrl K</kbd>
+      </button>
       <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
@@ -1885,21 +1897,53 @@
       }
     }
 
+    async function probeBackend(attempts, gap) {
+      // 冷启动时服务可能还在加载组件，别一次失败就判定离线
+      for (let i = 0; i < attempts; i++) {
+        try {
+          const res = await fetch('/api/health', { cache: 'no-store' });
+          if (res.ok) return await res.json();
+        } catch (e) {}
+        if (i < attempts - 1) await new Promise(r => setTimeout(r, gap || 700));
+      }
+      return null;
+    }
+
+    let backendRetryTimer = null;
+    function scheduleBackendRetry() {
+      if (backendRetryTimer) return;
+      let left = 3;
+      backendRetryTimer = setInterval(() => {
+        left -= 1;
+        initBackendIfAvailable();
+        if (left <= 0) { clearInterval(backendRetryTimer); backendRetryTimer = null; }
+      }, 3000);
+    }
+
     async function initBackendIfAvailable() {
       const pill = document.getElementById('backendStatusPill');
+      const banner = document.getElementById('backendOfflineBanner');
       if (!ENABLE_BACKEND_API) {
         pill.textContent = '在线预览版';
         document.getElementById('rssPreviewNotice').classList.remove('hidden');
         return;
       }
+      if (!backendOnline && !/离线/.test(pill.textContent || '')) {
+        pill.textContent = '连接本地后端…';
+        pill.className = 'hidden 2xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700';
+        pill.style.cursor = 'pointer';
+        pill.title = '点击重试';
+      }
       try {
-        const res = await fetch('/api/health');
-        if (!res.ok) throw new Error('offline');
-        const info = await res.json();
+        const info = await probeBackend(6, 700);
+        if (!info) throw new Error('offline');
         backendOnline = true;
+        if (banner) banner.classList.add('hidden');
         whisperAvailable = Boolean(info.whisper_available);
-        pill.textContent = info.version ? `本地后端已连接 · v${info.version}` : '本地后端已连接';
-        pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700';
+        pill.textContent = info.version ? `已连接 · v${info.version}` : '已连接';
+        pill.className = 'hidden 2xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700';
+        pill.style.cursor = 'pointer';
+        pill.title = '点击重新检查连接';
         if (whisperAvailable) document.getElementById('whisperOptionRow').classList.remove('hidden');
         try {
           const srcRes = await fetch('/api/sources');
@@ -1934,8 +1978,10 @@
         // 只有真的连不上才算离线：健康检查通过后出的错多半是渲染/解析，别把状态标歪
         if (!backendOnline) {
           backendOnline = false;
-          pill.textContent = '离线模式';
+          pill.textContent = '离线 · 点此重试';
           document.getElementById('rssPreviewNotice').classList.remove('hidden');
+          if (banner) banner.classList.remove('hidden');
+          scheduleBackendRetry();
         }
         console.warn('载入后端进度失败', e);
       }
@@ -7724,6 +7770,10 @@
 
     function openGlobalSearch() {
       document.getElementById('globalSearchModal').classList.remove('hidden');
+      setTimeout(() => {
+        const el = document.getElementById('globalSearchInput');
+        if (el) { el.focus(); el.select(); }
+      }, 40);
       const input = document.getElementById('globalSearchInput');
       input.value = '';
       renderGlobalSearch();
@@ -9356,7 +9406,16 @@ In conclusion, I believe a balance is needed. Universities should let students c
         loadAiReviewStatus();
       });
       // 全局搜索
+      document.getElementById('backendStatusPill').addEventListener('click', () => {
+        backendOnline = false;
+        initBackendIfAvailable();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !backendOnline) initBackendIfAvailable();
+      });
       document.getElementById('btnGlobalSearch').addEventListener('click', openGlobalSearch);
+      document.getElementById('btnGlobalSearchMobile').addEventListener('click', openGlobalSearch);
+      document.getElementById('btnRetryBackend').addEventListener('click', () => initBackendIfAvailable());
       document.getElementById('btnCloseGlobalSearch').addEventListener('click', () => document.getElementById('globalSearchModal').classList.add('hidden'));
       document.getElementById('globalSearchInput').addEventListener('input', renderGlobalSearch);
       document.getElementById('globalSearchInput').addEventListener('keydown', e => {

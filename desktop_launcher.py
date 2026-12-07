@@ -44,7 +44,7 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("IELTS_PORT") or 8000)
-URL = f"http://{HOST}:{PORT}"
+URL = f"http://{HOST}:{PORT}"  # main() 选定端口后会改写
 LOG_PATH = APP_DIR / "app.log"
 
 # --windowed 打包后 sys.stdout / stderr 是 None，任何 print 都会抛异常
@@ -158,22 +158,79 @@ def port_in_use(port: int) -> bool:
         return s.connect_ex((HOST, port)) == 0
 
 
-def open_browser_when_ready(timeout: float = 40.0) -> None:
+def is_our_app(port: int) -> bool:
+    """端口上跑的是不是本程序：只看 /api/health 的 mode。"""
+    import json as _json
+    import urllib.request
+
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 本机检查不走系统代理
+        with opener.open(f"http://{HOST}:{port}/api/health", timeout=1.2) as r:
+            if r.status != 200:
+                return False
+            data = _json.loads(r.read().decode("utf-8", "replace"))
+            return data.get("mode") == "local_fullstack" and "version" in data
+    except Exception:
+        return False
+
+
+def pick_port(preferred: int):
+    """返回 (port, already_running, error)。
+
+    8000 被本程序占着 → 直接开；被别的程序占着 → 顺延到 8001..8010，
+    避免浏览器打到一个不属于我们的端口上显示“无法访问/没联网”。
+    """
+    if not port_in_use(preferred):
+        return preferred, False, None
+    if is_our_app(preferred):
+        return preferred, True, None
+    for p in range(preferred + 1, preferred + 11):
+        if not port_in_use(p):
+            return p, False, None
+    return None, False, f"端口 {preferred}–{preferred + 10} 都被占用"
+
+
+def alert(text: str) -> None:
+    """窗口版没有控制台，出错时至少弹一个框，并指向 app.log。"""
+    log(text)
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, text, "IELTS Recite", 0x10)
+    except Exception:
+        pass
+
+
+def open_browser_when_ready(url: str, timeout: float = 60.0) -> bool:
     import urllib.request
 
     deadline = time.time() + timeout
+    ready = False
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(f"{URL}/api/health", timeout=1) as r:
+            with opener.open(f"{url}/api/health", timeout=1) as r:
                 if r.status == 200:
+                    ready = True
                     break
         except Exception:
             time.sleep(0.4)
-    webbrowser.open(URL)
+    if ready:
+        webbrowser.open(url)
+    else:
+        alert(f"本地服务启动超时。\n日志：{LOG_PATH}\n\n可以关掉窗口重开一次；若反复失败，把 app.log 发给我。")
+        webbrowser.open(url)
+    return ready
 
 
 def main() -> None:
-    if port_in_use(PORT):
+    global URL
+    port, already, err = pick_port(PORT)
+    if err:
+        alert(f"{err}。\n请关掉占用端口的程序再打开，或在同目录 config.json 里设置 IELTS_PORT。")
+        return
+    URL = f"http://{HOST}:{port}"
+    if already:
+        log(f"已在运行 -> {URL}")
         webbrowser.open(URL)
         return
 
@@ -184,13 +241,13 @@ def main() -> None:
     log(f"data dir -> {DATA_DIR}")
     log(f"extra libs -> {LIBS_DIR} (exists={LIBS_DIR.exists()})")
 
-    threading.Thread(target=open_browser_when_ready, daemon=True).start()
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", log_config=None)
+    threading.Thread(target=open_browser_when_ready, args=(URL,), daemon=True).start()
+    uvicorn.run(app, host=HOST, port=port, log_level="warning", log_config=None)
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception:
-        log("启动失败：\n" + __import__("traceback").format_exc())
+        alert("启动失败：\n" + __import__("traceback").format_exc() + f"\n\n日志：{LOG_PATH}")
         raise
