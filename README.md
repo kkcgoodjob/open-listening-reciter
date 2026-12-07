@@ -217,6 +217,8 @@ build_app.bat
 
 想先搞清楚「分数怎么来的、为什么不评发音」，看 [`docs/METHOD.md`](docs/METHOD.md)；想知道和常见精听产品差在哪，看 [`docs/COMPARISON.md`](docs/COMPARISON.md)。
 
+想知道每个版本改了什么、为什么改、怎么改的，看 [`docs/版本记录.md`](docs/版本记录.md)——一版一节，四段固定（改了什么 / 为什么 / 怎么改 / 怎么验）。
+
 `docs/dev/CODE_MAP.md` 把每个功能和它对应的文件、函数、行号、状态字段、测试逐条对上，`docs/dev/PROGRESS.md` 记着每一项的来龙去脉。改功能前后都要同步这两份，否则下一次没人找得到入口。
 
 ## 测试
@@ -235,7 +237,7 @@ npm test                     # 70 条：内核 59 + 页面 11
 backend/                 FastAPI API、本地数据、RSS、转写和翻译
 static/                  浏览器界面与本地化前端资源
 tests/                   API 与首次启动冒烟测试
-docs/                    发布、商标、内容说明；METHOD.md 口径手册 / COMPARISON.md 定位对比
+docs/                    发布、商标、内容说明；METHOD.md 口径手册 / COMPARISON.md 定位对比 / 版本记录.md 一版一记
 docs/dev/                功能—代码地图（CODE_MAP）与开发进度（PROGRESS）
 .github/workflows/       Windows CI
 desktop_launcher.py      PyInstaller 桌面启动入口
