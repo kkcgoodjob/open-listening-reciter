@@ -1707,3 +1707,108 @@ test('AI 批改结果写进历史，载入旧版能带回 AI 反馈', async () =
     page.close();
   }
 });
+
+test('全局搜索：跨篇目搜句子，点结果跳到对应句', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("const S1=[{en:'Inside the mind of a master procrastinator.',cn:'拖延症大师的内心世界。'},{en:'We all delay things sometimes.',cn:'我们有时都会拖延。'}]; const S2=[{en:'Public transport reduces congestion.',cn:'公共交通缓解拥堵。'}]; state.customPassages=[{id:'p_t',title:'TED 拖延症',category:'自定义',sentences:S1},{id:'p_g',title:'城市规划',category:'自定义',sentences:S2}]; state.activeId='p_t'; saveState(); renderAll(); 1");
+    page.click('#btnGlobalSearch');
+    assert.equal(page.isHidden('#globalSearchModal'), false);
+    page.eval("const el=document.getElementById('globalSearchInput'); el.value='congestion'; el.dispatchEvent(new window.Event('input',{bubbles:true})); 1");
+    const rows = page.eval("document.querySelectorAll('#globalSearchResults [data-gs-pid]').length");
+    assert.equal(rows, 1);
+    page.eval("document.querySelector('#globalSearchResults [data-gs-pid]').click(); 1");
+    assert.equal(page.isHidden('#globalSearchModal'), true);
+    assert.equal(page.eval('state.activeId'), 'p_g');
+    assert.equal(page.eval('state.sentenceIdx'), 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('考试倒计时：设置日期后顶栏显示 D-n', async () => {
+  const page = await mountPage();
+  try {
+    const d = new Date();
+    d.setDate(d.getDate() + 10);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    page.eval(`state.examDate = '${iso}'; renderAll(); 1`);
+    assert.equal(page.isHidden('#examCountdown'), false);
+    assert.match(page.text('#examCountdown'), /D-10/);
+    assert.match(page.text('#goalExamLine'), /还有 10 天/);
+    page.eval("state.examDate=''; renderAll(); 1");
+    assert.equal(page.isHidden('#examCountdown'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('本篇高频词：按次数排序，能一键加入生词本', async () => {
+  let posted = [];
+  const page = await mountPage({
+    routes: {
+      '/api/vocab': ({ init }) => {
+        if (init && init.method === 'POST') {
+          posted.push(JSON.parse(init.body).word);
+          return { ok: true, status: 200, json: async () => ({ added: true, word: posted[posted.length - 1] }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ total: 0, due: 0, items: [] }) };
+      }
+    }
+  });
+  try {
+    page.eval("const S=[{en:'Procrastination makes procrastination worse and worse over time.',cn:'拖延会越来越糟。'}]; state.customPassages=[{id:'p_k',title:'高频词测试',category:'自定义',sentences:S}]; state.activeId='p_k'; saveState(); renderAll(); 1");
+    page.click('#btnPassageVocab');
+    await page.settle(6);
+    assert.equal(page.isHidden('#keywordsModal'), false);
+    assert.match(page.text('#keywordsList'), /procrastination/);
+    assert.match(page.text('#keywordsList'), /×2/);
+    page.eval("document.querySelector('#keywordsList [data-add-keyword=\"procrastination\"]').click(); 1");
+    await page.settle(8);
+    assert.deepEqual(posted, ['procrastination']);
+    assert.match(page.text('#keywordsList'), /已加入|已在生词本/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('生词本导出：CSV 带 BOM 与转义，Markdown 表格可用', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("vocabItems = [{word:'alpha',meaning:'第一个',phonetic:'/ˈælfə/',due_now:true},{word:'beta, \"b\"',meaning:'第二|个'}]");
+    const csv = page.eval('vocabCSV()');
+    assert.ok(csv.charCodeAt(0) === 0xfeff);
+    assert.match(csv, /"word","meaning","phonetic","status","due"/);
+    assert.match(csv, /"alpha","第一个"/);
+    assert.match(csv, /"beta, ""b"""/);
+    assert.match(csv, /"第二\|个"/);
+    const rows = page.eval("document.querySelectorAll('#vocabModal button').length");
+    assert.ok(rows > 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('学习周报：汇总近 7 天分钟/句子并给出下一步', async () => {
+  const page = await mountPage();
+  try {
+    const d = new Date();
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    page.eval(`state.studyByDay = { '${key}': 1800 }; state.sentencesByDay = { '${key}': 12 }; state.hardSentences = [{key:'a::0'}]; renderAll(); 1`);
+    const md = page.eval('weeklyReport()');
+    assert.match(md, /# 学习周报 · \d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/);
+    assert.match(md, /本周学习：30 分钟/);
+    assert.match(md, /精听句子：12 句/);
+    assert.match(md, /难句本：1 条/);
+    assert.match(md, /## 每日/);
+    assert.match(md, /## 下一步/);
+    assert.match(md, /1\. 先清掉|1\. 难句本|1\. 本周/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

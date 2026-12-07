@@ -39,6 +39,11 @@
 | AI 增强 / 写作批改 | `backend/ai.py`、`backend/main.py`、`static/index.html` | `status` / `save_config` / `chat` / `review_essay` / `entitlement`；`loadAiReviewStatus` / `runEssayAi` / `renderEssayAi` / `recordEssayAI` | 在用 |
 | 生词本三色 | `static/index.html` | `loadVocab` / `renderVocab` / `vocabStateOf` / `refreshVocabBadge`（徽标 `#vocabBadge`，评分走 `POST /api/vocab/review`） | 在用 |
 | 脱稿率 | `static/report.js` | `buildReport` 的 `stats.hintFree` / `hintFreeRate`、`toMarkdown` 的「提示」列 | 在用 |
+| 全局搜索 | `static/index.html` | `renderGlobalSearch` / `openGlobalSearch` / `jumpFromGlobalSearch`（入口 `#btnGlobalSearch`，Ctrl/Cmd+K） | 在用 |
+| 考试倒计时 | `static/index.html` | `examDaysLeft` / `paintExamCountdown`（`state.examDate`，顶栏 `#examCountdown`） | 在用 |
+| 本篇高频词 | `static/index.html` | `passageKeywords` / `renderKeywords` / `addKeywordToVocab`（`POST /api/vocab`） | 在用 |
+| 生词本导出 | `static/index.html` | `vocabCSV` / `exportVocabCSV`；Markdown 分支在 `#btnExportVocabMd` 监听里 | 在用 |
+| 学习周报 | `static/index.html` | `weeklyReport` / `exportWeeklyReport` / `downloadText`（入口 `#btnWeeklyReport`） | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。
 

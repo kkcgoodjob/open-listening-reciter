@@ -88,9 +88,15 @@
           <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Open Listening Reciter</h1>
         </div>
         <span id="backendStatusPill" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">本地预览</span>
+        <span id="examCountdown" class="hidden items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="设置里填考试日期"></span>
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btnGlobalSearch" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition" title="全文搜索所有篇目的句子（Ctrl+K）">
+          <i data-lucide="search" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">搜索</span>
+          <kbd class="hidden lg:inline text-[10px] px-1 py-0.5 rounded border border-slate-200 bg-white text-slate-400">Ctrl K</kbd>
+        </button>
         <button id="btnOpenHardSentences" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 hover:bg-violet-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="star" class="w-4 h-4"></i>
           <span class="hidden sm:inline">难句本/Anki</span>
@@ -215,6 +221,7 @@
             <i data-lucide="target" class="w-4 h-4 text-emerald-500"></i>今日目标
           </h2>
           <div class="flex items-center gap-2">
+            <button id="btnWeeklyReport" class="text-[11px] text-slate-500 hover:text-emerald-700" title="导出近 7 天学习周报（Markdown）">周报</button>
             <button id="btnEditGoal" class="text-[11px] text-slate-500 hover:text-emerald-700">改目标</button>
             <button id="btnCompact" class="text-[11px] text-slate-400 hover:text-slate-700" title="收起侧栏（Alt+B）">收起</button>
           </div>
@@ -226,6 +233,7 @@
                     stroke-linecap="round" stroke-dasharray="0 175.93"></circle>
           </svg>
           <div class="min-w-0 text-xs text-slate-600 space-y-0.5">
+            <div id="goalExamLine" class="hidden text-[11px] font-semibold text-amber-700"></div>
             <div><strong id="goalMinutesText" class="text-slate-900">0 / 25</strong> 分钟</div>
             <div><strong id="goalSentencesText" class="text-slate-900">0 / 20</strong> 句</div>
             <div id="goalStreakText" class="text-[11px] text-slate-400">连续 0 天</div>
@@ -299,6 +307,10 @@
             <button id="btnArchivePassage" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="练完收尾：从素材库收起，数据全部保留">
               <i data-lucide="archive" class="w-3.5 h-3.5"></i>
               <span id="btnArchiveLabel">归档</span>
+            </button>
+            <button id="btnPassageVocab" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-teal-700 text-xs font-semibold transition" title="看本篇高频词，一键加入生词本">
+              <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">高频词</span>
             </button>
             <button id="btnEditPassage" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition" title="改标题 / 换分类 / 补音频">
               <i data-lucide="pen-line" class="w-3.5 h-3.5"></i>编辑
@@ -817,6 +829,37 @@
     </div>
   </div>
 
+  <!-- 全局搜索 Modal -->
+  <div id="globalSearchModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-start justify-center p-4 pt-[8vh]">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[78vh] flex flex-col">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center gap-2">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
+        <input id="globalSearchInput" type="search" placeholder="搜所有篇目的句子、译文、标题…" class="flex-1 text-sm focus:outline-none" />
+        <button id="btnCloseGlobalSearch" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="globalSearchResults" class="p-3 overflow-y-auto space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- 高频词 Modal -->
+  <div id="keywordsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">本篇高频词</h3>
+          <p class="text-xs text-slate-500 mt-0.5">去掉虚词后按出现次数排；点「＋」加进生词本，或用「全部加入」。</p>
+        </div>
+        <button id="btnCloseKeywords" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-5 pt-3 flex items-center gap-2">
+        <span id="keywordsStats" class="text-[11px] text-slate-500"></span>
+        <span class="flex-1"></span>
+        <button id="btnAddAllKeywords" class="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-[11px] font-semibold">全部加入生词本</button>
+      </div>
+      <div id="keywordsList" class="p-5 overflow-y-auto space-y-1.5"></div>
+    </div>
+  </div>
+
   <!-- 写作体检 Modal -->
   <div id="writingModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
@@ -897,6 +940,9 @@
         </div>
         <span id="vocabStats" class="text-[11px] text-slate-500"></span>
         <span id="vocabMsg" class="text-[11px] text-slate-400"></span>
+        <span class="flex-1"></span>
+        <button id="btnExportVocabCsv" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50" title="导出带 BOM 的 CSV，Excel 和 Anki 都能直接导入">导出 CSV</button>
+        <button id="btnExportVocabMd" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50">导出 Markdown</button>
       </div>
       <div class="p-5 overflow-y-auto space-y-2">
         <div id="vocabList"></div>
@@ -1484,6 +1530,17 @@
           <pre id="whisperLog" class="hidden text-[10px] leading-relaxed bg-slate-900 text-slate-100 rounded-lg p-2 max-h-32 overflow-auto whitespace-pre-wrap"></pre>
         </section>
 
+        <section class="space-y-2" id="examPlanSection">
+          <h4 class="text-sm font-bold text-slate-900">备考节奏</h4>
+          <p class="text-[11px] text-slate-500">填考试日期后，顶栏会显示倒计时；今日目标旁边也会提醒还剩几天。</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="examDateInput" type="date" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+            <button id="btnSaveExamDate" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">保存</button>
+            <button id="btnClearExamDate" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-500">清除</button>
+            <span id="examDateMsg" class="text-[11px] text-slate-500"></span>
+          </div>
+        </section>
+
         <section class="space-y-3" id="aiReviewSection">
           <div class="flex items-center justify-between gap-2">
             <h4 class="text-sm font-bold text-slate-900">AI 增强（可选，写作批改）</h4>
@@ -1644,6 +1701,7 @@
       customCategories: [],   // 用户自建分类
       audioKeepDays: 0,       // 缓存保留天数策略（0=不限），只清无引用的过期文件
       essayHistory: [],       // 写作体检历史：[{id, at, task, text, words, ...}]，最多 20 条
+      examDate: '',           // 考试日期 YYYY-MM-DD，空表示未设置
       examSets: [],                  // 真题库：只有题目框架，题目由用户导入
       examAttempts: {},              // { examId: [{at,total,right,wrong:[no...]}] }
       compact: false,                // 紧凑侧栏
@@ -1711,6 +1769,7 @@
         customCategories: state.customCategories || [],
         audioKeepDays: Number(state.audioKeepDays) || 0,
         essayHistory: (state.essayHistory || []).slice(0, 20),
+        examDate: state.examDate || '',
         feedLinks: state.feedLinks || [],
         activeId: state.activeId,
         mastered: state.mastered,
@@ -7315,11 +7374,269 @@
       return moved > 0;
     }
 
+    // ---------- 导出（生词本 / 周报） ----------
+    function downloadText(filename, text, mime) {
+      const type = mime || 'text/plain;charset=utf-8';
+      try {
+        const blob = new Blob([text], { type });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        return true;
+      } catch (e) {
+        try {
+          const a = document.createElement('a');
+          a.href = 'data:' + type + ',' + encodeURIComponent(text);
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          return true;
+        } catch (e2) { return false; }
+      }
+    }
+
+    function vocabCSV() {
+      const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const rows = [['word', 'meaning', 'phonetic', 'status', 'due']];
+      (vocabItems || []).forEach(i => rows.push([
+        i.word, i.meaning || '', i.phonetic || '', vocabStateOf(i), i.due_now ? '1' : ''
+      ]));
+      return '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+    }
+
+    function exportVocabCSV() {
+      if (!(vocabItems || []).length) { showToast('生词本是空的'); return false; }
+      const ok = downloadText(`生词本_${todayKey()}.csv`, vocabCSV(), 'text/csv;charset=utf-8');
+      showToast(ok ? `已导出 ${vocabItems.length} 个词` : '导出失败，试试浏览器"另存为"');
+      return ok;
+    }
+
+    function weeklyReport() {
+      const byDay = state.studyByDay || {};
+      const bySent = state.sentencesByDay || {};
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        days.push({ key, minutes: Math.floor((byDay[key] || 0) / 60), sentences: bySent[key] || 0 });
+      }
+      const totalMin = days.reduce((a, b) => a + b.minutes, 0);
+      const totalSent = days.reduce((a, b) => a + b.sentences, 0);
+      const active = days.filter(d => d.minutes > 0 || d.sentences > 0).length;
+      const all = getAllPassages();
+      const totalSentences = all.reduce((a, p) => a + (p.sentences || []).length, 0);
+      const mastered = Object.keys(state.mastered || {}).filter(k => state.mastered[k]).length;
+      const hard = (state.hardSentences || []).length;
+      const vocab = vocabItems || [];
+      const due = vocab.filter(i => i.due_now).length;
+      const papers = (state.examSets || []).length;
+      const attempts = Object.values(state.examAttempts || {}).reduce((a, list) => a + (list || []).length, 0);
+      const lines = [
+        `# 学习周报 · ${days[0].key} ~ ${days[6].key}`,
+        '',
+        `- 本周学习：${totalMin} 分钟（活跃 ${active} 天，日均 ${Math.round(totalMin / 7)} 分钟）`,
+        `- 精听句子：${totalSent} 句`,
+        `- 连续学习：${studyStreak(byDay)} 天`,
+        `- 已掌握句子：${mastered} / ${totalSentences}`,
+        `- 难句本：${hard} 条`,
+        `- 生词本：${vocab.length} 词（到期 ${due}）`,
+        `- 真题库：${papers} 套，已做 ${attempts} 次`,
+        '',
+        '## 每日',
+        '',
+        '| 日期 | 分钟 | 句子 |',
+        '|---|---:|---:|',
+        ...days.map(d => `| ${d.key} | ${d.minutes} | ${d.sentences} |`),
+        '',
+        '## 下一步',
+        ''
+      ];
+      const todo = [];
+      if (due > 0) todo.push(`先清掉 ${due} 个到期生词，再开新篇。`);
+      if (hard > 0) todo.push(`难句本还有 ${hard} 条，挑 3 条跟读到不看文本。`);
+      if (totalMin < 90) todo.push('本周不到 90 分钟，先把每天 15 分钟稳住。');
+      if (!todo.length) todo.push('节奏不错，保持每天一篇精听 + 一段写作体检。');
+      lines.push(...todo.map((t, i) => `${i + 1}. ${t}`));
+      return lines.join('\n');
+    }
+
+    function exportWeeklyReport() {
+      const ok = downloadText(`学习周报_${todayKey()}.md`, weeklyReport(), 'text/markdown;charset=utf-8');
+      showToast(ok ? '周报已导出（Markdown）' : '导出失败');
+      return ok;
+    }
+
+    // ---------- 考试倒计时 ----------
+    function examDaysLeft() {
+      const raw = (state.examDate || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exam = new Date(raw + 'T00:00:00');
+      if (isNaN(exam.getTime())) return null;
+      return Math.round((exam - today) / 86400000);
+    }
+
+    function paintExamCountdown() {
+      const pill = document.getElementById('examCountdown');
+      const line = document.getElementById('goalExamLine');
+      const days = examDaysLeft();
+      if (pill) {
+        if (days === null) {
+          pill.classList.add('hidden');
+          pill.classList.remove('inline-flex');
+          pill.textContent = '';
+        } else {
+          pill.classList.remove('hidden');
+          pill.classList.add('inline-flex');
+          pill.textContent = days > 0 ? `D-${days}` : days === 0 ? '今天考试' : '已考完';
+          pill.title = `考试日期：${state.examDate}`;
+        }
+      }
+      if (line) {
+        if (days === null) {
+          line.classList.add('hidden');
+          line.textContent = '';
+        } else {
+          line.classList.remove('hidden');
+          line.textContent = days > 0
+            ? `距 ${state.examDate} 还有 ${days} 天，今天至少完成配额`
+            : days === 0 ? '今天考试，保持语感就好' : '考试已结束，继续保持手感';
+        }
+      }
+    }
+
+    // ---------- 全局搜索 ----------
+    function escapeReg(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+    function renderGlobalSearch() {
+      const input = document.getElementById('globalSearchInput');
+      const box = document.getElementById('globalSearchResults');
+      if (!input || !box) return;
+      const q = (input.value || '').trim().toLowerCase();
+      if (!q) {
+        box.innerHTML = '<div class="text-[11px] text-slate-400 px-1 py-6 text-center">输入关键词，搜所有篇目的句子与译文。Enter 打开第一条。</div>';
+        return;
+      }
+      const rows = [];
+      getAllPassages().forEach(p => {
+        if (isArchived(p.id)) return;
+        if ((p.title || '').toLowerCase().includes(q)) {
+          rows.push({ kind: 'title', pid: p.id, title: p.title, category: p.category });
+        }
+        (p.sentences || []).forEach((sn, i) => {
+          const en = sn.en || '';
+          const cn = sn.cn || '';
+          if (en.toLowerCase().includes(q) || cn.includes(q)) {
+            rows.push({ kind: 'sentence', pid: p.id, idx: i, title: p.title, category: p.category, en, cn });
+          }
+        });
+      });
+      const total = rows.length;
+      const shown = rows.slice(0, 60);
+      box.innerHTML = total
+        ? `<div class="text-[11px] text-slate-400 px-1 pb-1">${total} 条结果${total > shown.length ? `，只显示前 ${shown.length} 条` : ''}</div>` +
+          shown.map(r => r.kind === 'title'
+            ? `<button data-gs-pid="${r.pid}" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 flex items-center gap-2">
+                 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">篇目</span>
+                 <span class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(r.title)}</span>
+                 <span class="text-[10px] text-slate-400">${escapeHtml(r.category || '')}</span>
+               </button>`
+            : `<button data-gs-pid="${r.pid}" data-gs-idx="${r.idx}" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-amber-50 flex items-start gap-2">
+                 <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 shrink-0">${r.idx + 1}</span>
+                 <span class="min-w-0">
+                   <span class="block text-xs text-slate-800 truncate">${escapeHtml(r.en)}</span>
+                   ${r.cn ? `<span class="block text-[10px] text-slate-400 truncate">${escapeHtml(r.cn)}</span>` : ''}
+                   <span class="block text-[10px] text-slate-400">${escapeHtml(r.title)}</span>
+                 </span>
+               </button>`).join('')
+        : `<div class="text-[11px] text-slate-400 px-1 py-6 text-center">没有匹配「${escapeHtml(input.value.trim())}」的句子</div>`;
+    }
+
+    function openGlobalSearch() {
+      document.getElementById('globalSearchModal').classList.remove('hidden');
+      const input = document.getElementById('globalSearchInput');
+      input.value = '';
+      renderGlobalSearch();
+      input.focus();
+    }
+
+    function jumpFromGlobalSearch(pid, idx) {
+      document.getElementById('globalSearchModal').classList.add('hidden');
+      state.activeId = pid;
+      state.sentenceIdx = Number.isFinite(idx) ? idx : 0;
+      state.activeStep = 2;
+      saveState();
+      renderAll();
+      const target = document.querySelector(`[data-sentence-idx="${state.sentenceIdx}"]`);
+      if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+    }
+
+    // ---------- 本篇高频词 ----------
+    const KEYWORD_STOP = new Set(('the a an and or but if while of to in on at for with from by as is are was were be been being ' +
+      'it its this that these those i you he she we they me him her us them my your his their our ' +
+      'do does did done have has had not no so than then there here which who whom whose what when where why how ' +
+      'can could will would shall should may might must also just very really more most much many some any ' +
+      'about into over under between among during before after above below up down out off again further once ' +
+      'all both each few other such only own same too s t don now').split(/\s+/));
+
+    let keywordCache = [];
+
+    function passageKeywords(p) {
+      const map = new Map();
+      (p.sentences || []).forEach(sn => {
+        (String(sn.en || '').match(/[A-Za-z][A-Za-z'’-]*/g) || []).forEach(raw => {
+          const w = raw.toLowerCase().replace(/[’]/g, "'").replace(/'s$/, '');
+          if (w.length < 4 || KEYWORD_STOP.has(w)) return;
+          map.set(w, (map.get(w) || 0) + 1);
+        });
+      });
+      return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20)
+        .map(([word, count]) => ({ word, count }));
+    }
+
+    function renderKeywords() {
+      const p = getActivePassage();
+      const list = document.getElementById('keywordsList');
+      const stats = document.getElementById('keywordsStats');
+      if (!p || !list) return;
+      keywordCache = passageKeywords(p);
+      const known = new Set((vocabItems || []).map(i => i.word));
+      if (stats) stats.textContent = `${p.title} · ${keywordCache.length} 个词`;
+      list.innerHTML = keywordCache.length
+        ? keywordCache.map(k => `<div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-50">
+            <span class="text-xs text-slate-800"><span class="font-mono">${escapeHtml(k.word)}</span><span class="text-[10px] text-slate-400 ml-1.5">×${k.count}</span></span>
+            <button data-add-keyword="${escapeHtml(k.word)}" class="text-[11px] font-semibold ${known.has(k.word) ? 'text-slate-400' : 'text-teal-700 hover:underline'}" ${known.has(k.word) ? 'disabled' : ''}>${known.has(k.word) ? '已在生词本' : '＋ 加入'}</button>
+          </div>`).join('')
+        : '<div class="text-[11px] text-slate-400 text-center py-6">这篇没有可提取的实词</div>';
+    }
+
+    async function addKeywordToVocab(word, btn) {
+      if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('需要本地后端才能加生词本'); return; }
+      try {
+        const res = await fetch('/api/vocab', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ word, source_pid: getActivePassage() ? getActivePassage().id : null })
+        });
+        const data = await res.json();
+        if (btn) { btn.textContent = data.added ? '已加入' : '已在生词本'; btn.disabled = true; btn.className = 'text-[11px] font-semibold text-slate-400'; }
+        loadVocab();
+      } catch (err) { showToast('加入失败，确认后端在线'); }
+    }
+
     function renderAll() {
       adoptPassageState(getActivePassage());
       renderStats();
       renderCoach();
       renderCompact();
+      paintExamCountdown();
       renderPassageList();
       const active = getActivePassage();
       document.getElementById('emptyState').classList.toggle('hidden', !!active);
@@ -7636,6 +7953,8 @@
       refreshWhisper();
       document.getElementById('settingsModal').classList.remove('hidden');
       if (window.lucide) lucide.createIcons();
+      const examInput = document.getElementById('examDateInput');
+      if (examInput) examInput.value = state.examDate || '';
       if (typeof loadAiReviewStatus === 'function') {
         loadAiReviewStatus().then(stRaw => {
           const st = stRaw || {};
@@ -7910,6 +8229,15 @@
         return ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
       };
       document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === 'k') {
+          e.preventDefault();
+          openGlobalSearch();
+          return;
+        }
+        if (e.key === 'Escape' && !document.getElementById('globalSearchModal').classList.contains('hidden')) {
+          document.getElementById('globalSearchModal').classList.add('hidden');
+          return;
+        }
         // 正在录制新快捷键：这一下按键归设置用
         if (capturingHotkey) {
           e.preventDefault();
@@ -8842,6 +9170,66 @@ In conclusion, I believe a balance is needed. Universities should let students c
         updateEssayCount();
         renderEssayHistory();
         loadAiReviewStatus();
+      });
+      // 全局搜索
+      document.getElementById('btnGlobalSearch').addEventListener('click', openGlobalSearch);
+      document.getElementById('btnCloseGlobalSearch').addEventListener('click', () => document.getElementById('globalSearchModal').classList.add('hidden'));
+      document.getElementById('globalSearchInput').addEventListener('input', renderGlobalSearch);
+      document.getElementById('globalSearchInput').addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        const first = document.querySelector('#globalSearchResults [data-gs-pid]');
+        if (first) first.click();
+      });
+      document.getElementById('globalSearchResults').addEventListener('click', e => {
+        const btn = e.target.closest('[data-gs-pid]');
+        if (!btn) return;
+        const idx = btn.dataset.gsIdx;
+        jumpFromGlobalSearch(btn.dataset.gsPid, idx === undefined ? 0 : parseInt(idx, 10));
+      });
+
+      // 本篇高频词
+      document.getElementById('btnPassageVocab').addEventListener('click', () => {
+        document.getElementById('keywordsModal').classList.remove('hidden');
+        renderKeywords();
+        if (ENABLE_BACKEND_API && backendOnline) loadVocab().then(renderKeywords);
+      });
+      document.getElementById('btnCloseKeywords').addEventListener('click', () => document.getElementById('keywordsModal').classList.add('hidden'));
+      document.getElementById('keywordsList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-add-keyword]');
+        if (btn && !btn.disabled) addKeywordToVocab(btn.dataset.addKeyword, btn);
+      });
+      document.getElementById('btnAddAllKeywords').addEventListener('click', async () => {
+        const known = new Set((vocabItems || []).map(i => i.word));
+        const todo = keywordCache.filter(k => !known.has(k.word));
+        if (!todo.length) { showToast('这些词都已经在生词本里'); return; }
+        for (const k of todo) await addKeywordToVocab(k.word, document.querySelector(`[data-add-keyword="${k.word}"]`));
+        showToast(`已加入 ${todo.length} 个词`);
+      });
+
+      document.getElementById('btnExportVocabCsv').addEventListener('click', exportVocabCSV);
+      document.getElementById('btnExportVocabMd').addEventListener('click', () => {
+        if (!(vocabItems || []).length) { showToast('生词本是空的'); return; }
+        const md = ['# 生词本', '', '| 词 | 音标 | 释义 | 状态 |', '|---|---|---|---|',
+          ...vocabItems.map(i => `| ${i.word} | ${i.phonetic || ''} | ${(i.meaning || '').replace(/\|/g, '/')} | ${vocabStateOf(i)} |`)].join('\n');
+        showToast(downloadText(`生词本_${todayKey()}.md`, md, 'text/markdown;charset=utf-8') ? `已导出 ${vocabItems.length} 个词` : '导出失败');
+      });
+      document.getElementById('btnWeeklyReport').addEventListener('click', exportWeeklyReport);
+
+      // 考试倒计时
+      document.getElementById('btnSaveExamDate').addEventListener('click', () => {
+        const v = document.getElementById('examDateInput').value;
+        if (!v) { showToast('先选一个日期'); return; }
+        state.examDate = v;
+        saveState();
+        paintExamCountdown();
+        document.getElementById('examDateMsg').textContent = `已保存：${v}`;
+      });
+      document.getElementById('btnClearExamDate').addEventListener('click', () => {
+        state.examDate = '';
+        saveState();
+        document.getElementById('examDateInput').value = '';
+        paintExamCountdown();
+        document.getElementById('examDateMsg').textContent = '已清除倒计时';
       });
       document.getElementById('btnEssayAi').addEventListener('click', runEssayAi);
       document.getElementById('btnEssayCompare').addEventListener('click', compareEssays);

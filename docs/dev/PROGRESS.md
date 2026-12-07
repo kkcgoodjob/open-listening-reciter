@@ -779,3 +779,35 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **为什么不改 ReviewCore**：`review.js` 是被 pytest/JS 单测钉住的纯函数核，词级只需要同一套 `EBBINGHAUS_DAYS`，在页面里薄薄包一层就够，避免动内核引入回归。
 
 **验收**：`ui.test.js` 2 条（错两次才排队、提前打卡被拦、三对象汇总、推进到第 2 轮；曲线 5 条单调下降且轮次越后衰减越慢）。
+
+### 2026-12-07 · #47 全局搜索（E13）
+
+**做了什么**：`#globalSearchModal` + `renderGlobalSearch()`，扫 `getAllPassages()` 里未归档篇目的标题、`sn.en`、`sn.cn`，最多显示 60 条；句子结果带序号与译文，点击走 `jumpFromGlobalSearch(pid, idx)`（设 `activeId` / `sentenceIdx` / `activeStep=2` 后 `renderAll()` 并滚动）。`Ctrl/Cmd+K` 打开，Enter 打开第一条，Esc 关闭。
+
+**踩坑**：第一版过滤写成 `if (!isArchived(p.id)) return;`，把「未归档」全跳过，搜索结果恒为 0；测试直接抓到（0 == 1），改为 `if (isArchived(p.id)) return;`。
+
+**验收**：`ui.test.js` 1 条（跨两篇搜到 1 条、点击后弹窗关、activeId/sentenceIdx 正确）。
+
+### 2026-12-07 · #48 考试倒计时（D11）
+
+**做了什么**：`state.examDate`（入 persist）+ 设置「备考节奏」；`examDaysLeft()` 用本地零点算整天差，`paintExamCountdown()` 更新顶栏胶囊与 `#goalExamLine`，在 `renderAll()` 里调用。文案：`D-n` / `今天考试` / `已考完`。
+
+**验收**：`ui.test.js` 1 条（设 +10 天显示 D-10、目标卡提示、清空后隐藏）。
+
+### 2026-12-07 · #49 本篇高频词（F14）
+
+**做了什么**：`passageKeywords(p)` 取 ≥4 字母实词、去停用词、按次数排序前 20；`renderKeywords()` 列表标次数与「已在生词本」；`addKeywordToVocab()` 走 `POST /api/vocab`，支持单个与全部加入，成功后 `loadVocab()` 刷徽标。
+
+**验收**：`ui.test.js` 1 条（procrastination 出现 ×2、点击后 POST body 正确、状态变「已加入」）。
+
+### 2026-12-07 · #50 生词本导出（F15）
+
+**做了什么**：`vocabCSV()` 生成带 BOM 的 CSV（word/meaning/phonetic/status/due，引号转义），`exportVocabCSV()` 用 `downloadText()` 落盘；Markdown 分支输出表格。无 `URL.createObjectURL` 时降级成 data URL。
+
+**验收**：`ui.test.js` 1 条（BOM、表头、含逗号/引号/竖线的词正确转义）。
+
+### 2026-12-07 · #51 学习周报（D12）
+
+**做了什么**：`weeklyReport()` 汇总近 7 天 `studyByDay` / `sentencesByDay`，加连续天数、掌握率、难句、生词到期、真题套数与次数，输出逐日表格与 1–3 条下一步；`exportWeeklyReport()` 导出 Markdown。
+
+**验收**：`ui.test.js` 1 条（30 分钟 / 12 句 / 难句 1 条、含每日与下一步段）。
