@@ -1529,3 +1529,53 @@ test('缓存保留策略：选 30 天后清理只发 older_than_days=30', async 
     page.close();
   }
 });
+
+test('搜索能命中句子正文，并显示命中句', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("const S = [{ en: 'Inside the mind of a master procrastinator.', cn: '拖延症大师的内心世界。' }]; state.customPassages = [{ id: 'p_t', title: 'TED 演讲', category: '自定义', sentences: S }]; state.activeId = 'p_t'; saveState(); renderAll(); 1");
+    page.eval("const el = document.getElementById('librarySearch'); el.value = 'procrastin'; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    assert.equal(page.eval("document.querySelectorAll('#passageList .passage-item').length"), 1);
+    assert.match(page.text('#passageList'), /命中：Inside the mind/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('批量归档：勾两篇一次归档，当前篇切到未归档的', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("const S = [{ en: 'Hello world.', cn: '你好。' }]; state.customPassages = [{ id: 'p_a', title: 'A', category: '自定义', sentences: S }, { id: 'p_b', title: 'B', category: '自定义', sentences: S }, { id: 'p_c', title: 'C', category: '自定义', sentences: S }]; state.activeId = 'p_a'; saveState(); renderAll(); 1");
+    page.click('#btnBatchMode');
+    page.eval("document.querySelector('#passageList .passage-item[data-pid=\"p_a\"]').click(); document.querySelector('#passageList .passage-item[data-pid=\"p_b\"]').click(); 1");
+    page.click('#btnBatchArchive');
+    await page.settle(8);
+    assert.equal(page.eval("Boolean(state.archived.p_a && state.archived.p_b)"), true);
+    assert.equal(page.eval("Boolean(state.archived.p_c)"), false);
+    assert.equal(page.eval('state.activeId'), 'p_c', '归档掉当前篇要切到剩下那篇');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('写作体检：粘作文→体检出指标与可改点，导出按钮可用', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnOpenWriting');
+    assert.equal(page.isHidden('#writingModal'), false);
+    page.eval("const el = document.getElementById('essayInput'); el.value = 'I have a apple. don\\'t worry. This is very good and very useful.\\n\\nAnother paragraph here to make it longer.'; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    assert.match(page.text('#essayCount'), /词/);
+    page.click('#btnEssayAnalyze');
+    assert.equal(page.isHidden('#essayResult'), false);
+    assert.match(page.text('#essayStats'), /字数/);
+    assert.match(page.text('#essayIssues'), /冠词/);
+    assert.match(page.text('#essayTips'), /还差|连接词|分段/);
+    page.click('#btnEssayClear');
+    assert.equal(page.isHidden('#essayResult'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

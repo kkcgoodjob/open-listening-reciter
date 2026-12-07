@@ -110,6 +110,10 @@
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
           <span class="hidden sm:inline">自检报告</span>
         </button>
+        <button id="btnOpenWriting" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-50 text-sky-800 hover:bg-sky-100 text-xs sm:text-sm font-semibold transition" title="写作体检：字数、段落、句长、连接词、机械错误">
+          <i data-lucide="pen-line" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">写作</span>
+        </button>
         <button id="btnOpenReview" class="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="calendar-clock" class="w-4 h-4"></i>
           <span class="hidden sm:inline">艾宾浩斯复习</span>
@@ -187,6 +191,7 @@
           <div class="flex items-center gap-1.5">
             <select id="batchCategory" class="flex-1 px-2 py-1.5 rounded-lg border border-indigo-200 text-[11px] bg-white"></select>
             <button id="btnBatchMove" class="px-2 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold">移到分类</button>
+            <button id="btnBatchArchive" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold">归档</button>
             <button id="btnBatchDelete" class="px-2 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold">删除</button>
           </div>
           <div class="text-[10px] text-slate-500">批量移动 / 删除只作用于本地篇目；内置篇目请单篇「编辑」后另存。</div>
@@ -807,6 +812,53 @@
         <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
           <span class="text-[10px] text-slate-400">勾选后可批量删除；被篇目引用的文件也能删，但该篇会变成"音频缺失"。</span>
           <button id="btnPruneSelected" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">删除选中</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 写作体检 Modal -->
+  <div id="writingModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2"><i data-lucide="pen-line" class="w-4 h-4 text-sky-600"></i>写作体检</h3>
+          <p class="text-xs text-slate-500 mt-0.5">规则体检：字数、段落、句长分布、词汇多样性、连接词、冠词/格式/缩写等机械错误。不给假 band 分。</p>
+        </div>
+        <button id="btnCloseWriting" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="flex items-center gap-2">
+          <select id="essayTask" class="px-2 py-1.5 rounded-lg border border-slate-200 text-xs">
+            <option value="task2">Task 2（≥250 词）</option>
+            <option value="task1">Task 1（≥150 词）</option>
+            <option value="general">其他写作（≥180 词）</option>
+          </select>
+          <span id="essayCount" class="text-[11px] text-slate-500">0 词</span>
+          <span class="flex-1"></span>
+          <button id="btnEssaySample" class="text-[11px] text-slate-500 hover:text-sky-700">填个示例</button>
+        </div>
+        <textarea id="essayInput" rows="9" placeholder="把作文粘进来，或者先点「填个示例」看看它能查出什么…" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs leading-relaxed font-mono focus:border-sky-400 focus:outline-none"></textarea>
+        <div class="flex items-center gap-2">
+          <button id="btnEssayAnalyze" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">体检</button>
+          <button id="btnEssayClear" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">清空</button>
+          <button id="btnEssayExport" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">导出 Markdown</button>
+          <span id="essayMsg" class="text-[11px] text-slate-500"></span>
+        </div>
+        <div id="essayResult" class="hidden space-y-4">
+          <div id="essayStats" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+          <div class="rounded-xl border border-slate-200 p-3">
+            <div class="text-xs font-bold text-slate-700 mb-2">体检项</div>
+            <div id="essayChecklist" class="space-y-1.5"></div>
+          </div>
+          <div class="rounded-xl border border-rose-200 bg-rose-50/40 p-3">
+            <div class="text-xs font-bold text-rose-700 mb-2">可改点</div>
+            <div id="essayIssues" class="space-y-1.5"></div>
+          </div>
+          <div class="rounded-xl border border-sky-200 bg-sky-50/50 p-3">
+            <div class="text-xs font-bold text-sky-800 mb-2">下一步</div>
+            <div id="essayTips" class="space-y-1 text-[11px] text-slate-600"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -5785,20 +5837,45 @@
     // ---------- 收尾归档 ----------
     function isArchived(pid) { return Boolean((state.archived || {})[pid]); }
 
-    function archivePassage(pid) {
-      const p = getAllPassages().find(item => item.id === pid);
-      if (!p) return;
-      if (!state.archived) state.archived = {};
-      const recs = (p.sentences || []).map((_, i) => state.speech[tsKey(pid, i)] || {});
+    function archiveMetaFor(p) {
+      const recs = (p.sentences || []).map((_, i) => state.speech[tsKey(p.id, i)] || {});
       const scored = recs.map(r => r.score).filter(v => typeof v === 'number');
       const avg = scored.length ? Math.round(scored.reduce((a, b) => a + b, 0) / scored.length) : null;
-      state.archived[pid] = {
+      return {
         at: Date.now(),
         sentences: (p.sentences || []).length,
         recorded: scored.length,
         avgScore: avg,
-        mastered: (state.mastered[pid] || []).length
+        mastered: (state.mastered[p.id] || []).length
       };
+    }
+
+    async function batchArchivePassages() {
+      if (!batchSel.size) { showToast('先勾选篇目'); return; }
+      if (!state.archived) state.archived = {};
+      let n = 0;
+      [...batchSel].forEach(id => {
+        const p = getAllPassages().find(item => item.id === id);
+        if (!p || state.archived[id]) return;
+        state.archived[id] = archiveMetaFor(p);
+        n += 1;
+      });
+      if (state.activeId && batchSel.has(state.activeId)) {
+        const next = getAllPassages().find(item => !state.archived[item.id]);
+        state.activeId = next ? next.id : null;
+        state.sentenceIdx = 0;
+      }
+      batchSel = new Set();
+      await saveStateNow();
+      renderAll();
+      showToast(n ? `已归档 ${n} 篇，数据与录音都留在原处` : '选中的篇目已经归档过了');
+    }
+
+    function archivePassage(pid) {
+      const p = getAllPassages().find(item => item.id === pid);
+      if (!p) return;
+      if (!state.archived) state.archived = {};
+      state.archived[pid] = archiveMetaFor(p);
       saveState();
       showToast(`「${p.title}」已归档，数据与录音都保留在原处`);
       const next = getAllPassages().find(item => !isArchived(item.id) && item.id !== pid);
@@ -6203,8 +6280,13 @@
         ? all
         : all.filter(p => p.category === state.activeCategory || (state.activeCategory === '官方实时音频' && p.category === '自定义'));
       const q = (libraryQuery || '').trim().toLowerCase();
+      const hitSentence = p => {
+        if (!q) return null;
+        const hit = (p.sentences || []).find(sn => ((sn.en || '') + ' ' + (sn.cn || '')).toLowerCase().includes(q));
+        return hit ? (hit.en || hit.cn || '') : null;
+      };
       const byQuery = q
-        ? byCat.filter(p => [p.title, p.subtitle, p.source, p.category].filter(Boolean).some(t => String(t).toLowerCase().includes(q)))
+        ? byCat.filter(p => hitSentence(p) || [p.title, p.subtitle, p.source, p.category].filter(Boolean).some(t => String(t).toLowerCase().includes(q)))
         : byCat;
       const filtered = showArchived ? byQuery : byQuery.filter(p => !isArchived(p.id));
       document.getElementById('libraryCount').textContent = `${filtered.length} 篇`;
@@ -6244,6 +6326,7 @@
                 </div>
                 <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</div>
                 ${(p.subtitle || p.source) ? `<div class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(p.subtitle || p.source)}</div>` : ''}
+                ${hitSentence(p) ? `<div class="text-[11px] text-amber-700 bg-amber-50 rounded px-1.5 py-1 mt-1 line-clamp-2">命中：${escapeHtml(hitSentence(p))}</div>` : ''}
               </button>
             `;
           }).join('');
@@ -8450,6 +8533,83 @@
       document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
 
       // 生词本：三色状态（不认识 / 模糊 / 认识）+ 间隔重复评分
+      // ---------- 写作体检 ----------
+      let essayResult = null;
+      const SAMPLE_ESSAY = `Some people believe that university students should study whatever they like. Others think they should only be allowed to study subjects that will be useful in the future, such as science and technology.
+
+On the one hand, allowing students to choose their own subjects can increase motivation. When a student is genuinely interested in a topic, he or she is more likely to spend extra hours reading and researching. As a result, the quality of learning tends to be higher, and fewer students drop out. This effect is not limited to the classroom: graduates who have studied something they care about often continue to develop those skills throughout their careers, which makes them more adaptable when the job market changes.
+
+On the other hand, there is a strong argument for guiding students towards practical fields. A lot of graduates with degrees in less vocational areas find it hard to get a good job, and this can be very frustrating for them and their families. Governments that fund higher education also expect a return in the form of a skilled workforce, so it is reasonable for them to steer students towards subjects where demand is growing, such as computer science, engineering and healthcare.
+
+In conclusion, I believe a balance is needed. Universities should let students choose, but they should also provide clear information about employment prospects so that the decision is an informed one.`;
+      function essayText() { return document.getElementById('essayInput').value || ''; }
+      function updateEssayCount() {
+        const n = (essayText().match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
+        document.getElementById('essayCount').textContent = n + ' 词';
+      }
+      function renderEssayResult(r) {
+        const box = document.getElementById('essayResult');
+        box.classList.remove('hidden');
+        const cell = (label, value, tone) => `<div class="rounded-xl border ${tone === 'ok' ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/60'} p-2">
+          <div class="text-[10px] text-slate-500">${escapeHtml(label)}</div>
+          <div class="text-sm font-bold ${tone === 'ok' ? 'text-emerald-700' : 'text-amber-700'}">${escapeHtml(String(value))}</div>
+        </div>`;
+        document.getElementById('essayStats').innerHTML =
+          cell('字数', `${r.words} / ${r.target}`, r.meetsTarget ? 'ok' : 'warn') +
+          cell('句子 / 段落', `${r.sentences} / ${r.paragraphs}`, r.paragraphs >= 3 ? 'ok' : 'warn') +
+          cell('平均句长', `${r.avgSentenceWords} 词`, r.avgSentenceWords > 28 ? 'warn' : 'ok') +
+          cell('连接词', `${r.linkers.total} 次 / ${r.linkers.kinds} 种`, r.linkers.kinds >= 3 ? 'ok' : 'warn');
+        document.getElementById('essayChecklist').innerHTML = r.checklist.map(c =>
+          `<div class="flex items-center justify-between text-[11px]"><span class="text-slate-600">${c.tone === 'ok' ? '✅' : '⚠️'} ${escapeHtml(c.label)}</span><span class="font-semibold ${c.tone === 'ok' ? 'text-emerald-700' : 'text-amber-700'}">${escapeHtml(c.value)}</span></div>`
+        ).join('');
+        document.getElementById('essayIssues').innerHTML = r.issues.length
+          ? r.issues.map(i => `<div class="text-[11px] leading-relaxed"><span class="font-semibold text-rose-700">${escapeHtml(i.type)}</span> <span class="text-slate-700">${escapeHtml(i.msg)}</span><span class="text-slate-400"> —— ${escapeHtml(i.hint)}</span></div>`).join('')
+          : '<div class="text-[11px] text-slate-500">没扫到机械错误。</div>';
+        document.getElementById('essayTips').innerHTML = r.tips.map(t => `<div>• ${escapeHtml(t)}</div>`).join('');
+        if (r.repeated.length) {
+          document.getElementById('essayTips').innerHTML += `<div class="pt-1 text-[11px] text-slate-500">高频词：${r.repeated.map(x => escapeHtml(x.word) + ' ×' + x.count).join('、')}</div>`;
+        }
+        document.getElementById('essayMsg').textContent = r.meetsTarget ? '字数达标' : `还差 ${r.target - r.words} 词`;
+      }
+      function runEssayAnalyze() {
+        const text = essayText();
+        if (!text.trim()) { showToast('先把作文粘进来'); return; }
+        const task = document.getElementById('essayTask').value;
+        essayResult = WritingCoach.analyze(text, { task });
+        renderEssayResult(essayResult);
+      }
+      document.getElementById('btnOpenWriting').addEventListener('click', () => {
+        document.getElementById('writingModal').classList.remove('hidden');
+        updateEssayCount();
+      });
+      document.getElementById('btnCloseWriting').addEventListener('click', () => document.getElementById('writingModal').classList.add('hidden'));
+      document.getElementById('essayInput').addEventListener('input', updateEssayCount);
+      document.getElementById('essayTask').addEventListener('change', () => { if (essayResult) runEssayAnalyze(); });
+      document.getElementById('btnEssayAnalyze').addEventListener('click', runEssayAnalyze);
+      document.getElementById('btnEssayClear').addEventListener('click', () => {
+        document.getElementById('essayInput').value = '';
+        document.getElementById('essayResult').classList.add('hidden');
+        document.getElementById('essayMsg').textContent = '';
+        essayResult = null;
+        updateEssayCount();
+      });
+      document.getElementById('btnEssaySample').addEventListener('click', () => {
+        document.getElementById('essayInput').value = SAMPLE_ESSAY;
+        updateEssayCount();
+        runEssayAnalyze();
+      });
+      document.getElementById('btnEssayExport').addEventListener('click', () => {
+        if (!essayResult) { showToast('先点一次「体检」'); return; }
+        const md = WritingCoach.toMarkdown(essayResult, essayText());
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `写作体检_${new Date().toISOString().slice(0, 10)}.md`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        showToast('已导出 Markdown');
+      });
+
       document.getElementById('btnOpenVocab').addEventListener('click', async () => {
         document.getElementById('vocabModal').classList.remove('hidden');
         await loadVocab();
@@ -8872,6 +9032,7 @@
       document.getElementById('btnBatchExit').addEventListener('click', () => toggleBatchMode(false));
       document.getElementById('btnBatchMove').addEventListener('click', batchMoveToCategory);
       document.getElementById('btnBatchDelete').addEventListener('click', batchDeletePassages);
+      document.getElementById('btnBatchArchive').addEventListener('click', batchArchivePassages);
       document.getElementById('btnPruneSelected').addEventListener('click', () => {
         const names = Array.from(document.querySelectorAll('#audioCacheList [data-audio-name]:checked')).map(el => el.dataset.audioName);
         if (!names.length) { showToast('先勾选要删的缓存'); return; }
@@ -8945,6 +9106,7 @@
       if (restored) showToast('已恢复浏览器里上次的练习进度');
     });
   </script>
+  <script src="/static/writing.js"></script>
   <script src="/static/align.js"></script>
   <script src="/static/speech.js"></script>
   <script src="/static/vocab.js"></script>

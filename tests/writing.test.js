@@ -1,0 +1,67 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const WritingCoach = require('../static/writing.js');
+
+const ESSAY = `Some people believe that university students should study whatever they like. Others think they should only study subjects that will be useful in the future.
+
+On the one hand, allowing students to choose their own subjects can increase motivation. When a student is genuinely interested in a topic, he or she is more likely to spend extra hours reading. As a result, the quality of learning tends to be higher.
+
+On the other hand, there is a strong argument for guiding students towards practical fields. However, a lot of graduates find it hard to get a good job, and this can be very frustrating for them and their families.
+
+In conclusion, I believe a balance is needed. Universities should let students choose, but they should also provide clear information about employment prospects so that the decision is an informed one.`;
+
+test('analyze：字数、段落、句长与连接词都能算出来', () => {
+  const r = WritingCoach.analyze(ESSAY, { task: 'task2' });
+  assert.ok(r.words > 120, `words=${r.words}`);
+  assert.equal(r.paragraphs, 4);
+  assert.ok(r.sentences >= 8);
+  assert.ok(r.avgSentenceWords > 0);
+  assert.ok(r.linkers.kinds >= 2, '至少识别出 on the one hand / however / in conclusion 这些');
+  assert.equal(r.target, 250);
+  assert.equal(r.meetsTarget, false);
+});
+
+test('analyze：能扫出冠词、缩写、格式问题', () => {
+  const bad = "I have a apple. don't worry about it.  This sentence has  two spaces, and this one,is missing a space.";
+  const r = WritingCoach.analyze(bad, { task: 'task1' });
+  const types = r.issues.map(i => i.type);
+  assert.ok(types.includes('冠词'));
+  assert.ok(types.includes('语域'));
+  assert.ok(types.includes('格式'));
+});
+
+test('analyze：Task 1 字数门槛是 150', () => {
+  const short = 'The chart shows sales in three regions. Overall, sales rose steadily.';
+  const r = WritingCoach.analyze(short, { task: 'task1' });
+  assert.equal(r.target, 150);
+  assert.equal(r.meetsTarget, false);
+  assert.ok(r.tips.some(t => t.includes('还差')));
+});
+
+test('analyze：空文本不炸', () => {
+  const r = WritingCoach.analyze('', { task: 'task2' });
+  assert.equal(r.words, 0);
+  assert.equal(r.sentences, 0);
+  assert.deepEqual(r.issues, []);
+});
+
+test('analyze：异常任务名回退到 Task 2', () => {
+  const r = WritingCoach.analyze(ESSAY, { task: 'unknown' });
+  assert.equal(r.task, 'task2');
+});
+
+test('toMarkdown：包含体检项与原文，并注明不是 band 分', () => {
+  const r = WritingCoach.analyze(ESSAY, { task: 'task2' });
+  const md = WritingCoach.toMarkdown(r, ESSAY);
+  assert.ok(md.includes('# 写作体检单'));
+  assert.ok(md.includes('字数'));
+  assert.ok(md.includes('## 原文'));
+  assert.ok(md.includes('不是考官评分'));
+});
+
+test('analyze：同一段文字反复堆 very 会被点名', () => {
+  const r = WritingCoach.analyze('It is very good. It is very useful. It is very important.', { task: 'task1' });
+  assert.ok(r.issues.some(i => i.msg.includes('very')));
+});

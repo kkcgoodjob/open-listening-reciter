@@ -39,6 +39,9 @@
 | 30 | 音频缓存管理（孤儿识别、勾选删除、一键清理、缺文件去修复） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
 | 31 | 素材库搜索与批量管理（勾选 / 批量移动分类 / 批量删除） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 32 | 音频缓存保留策略（保留天数 + 只清过期无引用） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
+| 33 | 句子级搜索（命中句预览） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 34 | 批量归档（多篇一次归档、当前篇自动切换） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 35 | 写作体检（量化指标 + 机械错误 + Markdown 导出） | ✅ 已完成 | `static/writing.js`、`static/index.html`、`tests/writing.test.js`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -53,6 +56,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #33–#35 句子搜索 / 批量归档 / 写作体检
+
+- **改了什么**：搜索下沉到句子正文并显示命中句；批量条加归档；新增写作体检模块（纯规则，不联网）。
+- **动了哪些文件**：`static/writing.js`（新建）、`static/index.html`、`tests/writing.test.js`（新建，7 条）、`tests/ui.test.js`（+3）。
+- **怎么验收**：node 180 条全绿；真机：示例作文 249 词 / 4 段 / 9 句 / 平均 18 词 / 连接词 4 种，字数达标；搜索 `procrastin` 命中 TED 篇并显示原句。
+- **踩过的坑**：`backdrop-filter` 在无头浏览器里会让弹窗截图不可见，读 DOM 正常；写作示例一开始只有 160 词，自己都过不了 250，换成达标版本。
+- **还剩什么**：没有语法树，长难句只能按长度提示；写作没有历史记录与版本对比。
+
 
 ### 2026-12-07 · #31–#32 搜索 / 批量 / 缓存保留
 
