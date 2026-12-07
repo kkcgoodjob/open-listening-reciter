@@ -79,6 +79,99 @@
   }
 
   /**
+   * 「距下一档差什么」：不只给分，给下一档的门槛与差距。
+   *
+   * 只看能量出来的量（分数、命中率、时长比、停顿、起句延迟、覆盖率），
+   * 词汇/语法/发音一律不下结论；某项没数据就不出现，不编。
+   *
+   * @returns {Array<{key,label,text,level}>} level: 'gap' 还不够 / 'ok' 已到最高档
+   */
+  function bandGaps(stats) {
+    var s = stats || {};
+    var out = [];
+
+    function pct(v) { return Math.round(v * 100) + '%'; }
+
+    // 1) 综合分：60 及格 / 75 稳 / 85 熟
+    if (num(s.avgScore) !== null) {
+      var score = s.avgScore;
+      var tiers = [{ v: 60, name: '及格线' }, { v: 75, name: '稳' }, { v: 85, name: '熟' }];
+      var hit = null;
+      for (var i = 0; i < tiers.length; i++) { if (score < tiers[i].v) { hit = tiers[i]; break; } }
+      if (hit) {
+        out.push({ key: 'score', label: '综合分', level: 'gap',
+          text: '综合分 ' + score + ' → ' + hit.v + '（' + hit.name + '）还差 ' + Math.round(hit.v - score) + ' 分' });
+      } else {
+        out.push({ key: 'score', label: '综合分', level: 'ok', text: '综合分 ' + score + '，已经在「熟」这一档' });
+      }
+    }
+
+    // 2) 词级命中：70 听清大半 / 85 基本听全 / 93 几乎不漏
+    if (num(s.hitRate) !== null) {
+      var hr = s.hitRate;
+      var htiers = [{ v: 70, name: '听清大半' }, { v: 85, name: '基本听全' }, { v: 93, name: '几乎不漏' }];
+      var hhit = null;
+      for (var j = 0; j < htiers.length; j++) { if (hr < htiers[j].v) { hhit = htiers[j]; break; } }
+      if (hhit) {
+        out.push({ key: 'hitRate', label: '词级命中', level: 'gap',
+          text: '词级命中 ' + Math.round(hr) + '% → ' + hhit.v + '%（' + hhit.name + '）还差 ' + Math.round(hhit.v - hr) + ' 个百分点' });
+      } else {
+        out.push({ key: 'hitRate', label: '词级命中', level: 'ok', text: '词级命中 ' + Math.round(hr) + '%，几乎不漏词' });
+      }
+    }
+
+    // 3) 时长比：原声 ±10% 是可接受窗口（说话习惯不同，不要求 1.00）
+    if (num(s.avgRatio) !== null) {
+      var r = s.avgRatio;
+      if (r > 1.1) {
+        out.push({ key: 'ratio', label: '时长比', level: 'gap',
+          text: '平均比原声慢 ' + Math.round((r - 1) * 100) + '% → 先压到 +10% 以内，把语速追平再追清晰度' });
+      } else if (r < 0.9) {
+        out.push({ key: 'ratio', label: '时长比', level: 'gap',
+          text: '平均比原声快 ' + Math.round((1 - r) * 100) + '% → 放到 -10% 以内，快过原声容易吞音' });
+      } else {
+        out.push({ key: 'ratio', label: '时长比', level: 'ok', text: '时长比 ' + pct(r) + '，和原声基本同步' });
+      }
+    }
+
+    // 4) 停顿：每句 1.5 处以内算顺，0.8 以内算稳
+    if (num(s.avgPause) !== null) {
+      var pc = s.avgPause;
+      if (pc > 1.5) {
+        out.push({ key: 'pause', label: '句内停顿', level: 'gap',
+          text: '平均每句断 ' + (Math.round(pc * 10) / 10) + ' 次 → 降到 1.5 次以内（先按意群切分）' });
+      } else if (pc > 0.8) {
+        out.push({ key: 'pause', label: '句内停顿', level: 'gap',
+          text: '平均每句断 ' + (Math.round(pc * 10) / 10) + ' 次 → 降到 0.8 次以内就是「稳」档' });
+      } else {
+        out.push({ key: 'pause', label: '句内停顿', level: 'ok', text: '平均每句断 ' + (Math.round(pc * 10) / 10) + ' 次，气口很干净' });
+      }
+    }
+
+    // 5) 起句延迟：1.5 秒内算自然，0.8 秒内算顺
+    if (num(s.avgStartMs) !== null) {
+      var st = s.avgStartMs;
+      if (st > 1500) {
+        out.push({ key: 'start', label: '起句延迟', level: 'gap',
+          text: '按播放到开口平均 ' + (st / 1000).toFixed(1) + 's → 收到 1.5s 内（先默念第一个意群）' });
+      } else if (st > 800) {
+        out.push({ key: 'start', label: '起句延迟', level: 'gap',
+          text: '按播放到开口平均 ' + (st / 1000).toFixed(1) + 's → 收到 0.8s 内更像即时反应' });
+      } else {
+        out.push({ key: 'start', label: '起句延迟', level: 'ok', text: '起句延迟 ' + (st / 1000).toFixed(1) + 's，接得上原声' });
+      }
+    }
+
+    // 6) 覆盖率：没录的句子不进统计，先说清这条
+    if (num(s.coverage) !== null && s.coverage < 1) {
+      var miss = (num(s.total) || 0) - (num(s.recorded) || 0);
+      out.push({ key: 'coverage', label: '覆盖率', level: 'gap',
+        text: '还有 ' + miss + ' 句没录 → 补齐后这些均值才有代表性' });
+    }
+    return out;
+  }
+
+  /**
    * 组装报告。
    * @param {Object} input
    * @param {string} input.title 篇目名
@@ -106,6 +199,7 @@
         pauseTotalMs: num(s.pauseTotalMs),
         spanMs: num(s.spanMs),
         startMs: num(s.startMs),
+        hitRate: num(s.hitRate),
         hint: num(s.hint) || 0,
         level: levelOf(score)
       };
@@ -135,6 +229,16 @@
       best: best ? { no: best.no, score: best.score } : null,
       studyMinutes: num(input.studySeconds) ? Math.round(input.studySeconds / 60) : 0
     };
+    // 这几项要更细的小数位：0.1 的精度会把 1.13 的时长比压成 1.1，门槛判断就错了
+    function meanFine(list, digits) {
+      var vals = list.filter(function (v) { return num(v) !== null; });
+      if (!vals.length) return null;
+      return round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length, digits);
+    }
+    stats.hitRate = meanFine(recorded.map(function (r) { return r.hitRate; }), 1);
+    stats.avgRatio = meanFine(recorded.map(function (r) { return r.ratio; }), 3);
+    stats.avgPause = meanFine(recorded.map(function (r) { return r.pauseCount; }), 2);
+    stats.avgStartMs = meanFine(recorded.map(function (r) { return r.startMs; }), 0);
     stats.hintFree = recorded.filter(function (r) { return !r.hint; }).length;
     stats.hintFreeRate = recorded.length ? round(stats.hintFree / recorded.length, 2) : 0;
     var bands = recorded.map(function (r) { return r.band; }).filter(function (v) { return v !== null; });
@@ -192,7 +296,8 @@
       rows: rows,
       mistakes: mistakes,
       hard: hard,
-      advice: advice
+      advice: advice,
+      gaps: bandGaps(stats)
     };
   }
 
@@ -481,6 +586,14 @@
       });
     }
     L.push('');
+    L.push('## 四、距下一档差什么');
+    L.push('');
+    if (!r.gaps || !r.gaps.length) {
+      L.push('- 数据还不够，至少录一句再看');
+    } else {
+      r.gaps.forEach(function (g) { L.push('- ' + (g.level === 'ok' ? '✓ ' : '→ ') + g.text); });
+    }
+    L.push('');
     L.push('## 五、下一步建议');
     L.push('');
     if (!r.advice.length) L.push('- 暂无');
@@ -580,6 +693,7 @@
     buildMetrics: buildMetrics,
     toMarkdown: toMarkdown,
     sentenceAdvice: sentenceAdvice,
+    bandGaps: bandGaps,
     fmtStamp: fmtStamp,
     fmtTime: fmtTime
   };

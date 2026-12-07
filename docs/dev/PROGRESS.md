@@ -873,3 +873,27 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **为什么**：用户反馈便携版显示「未能联网」。最可能是 8000 被别的程序占着时启动器直接把浏览器指向该端口，或服务冷启动还没起来就被判离线。这两条都堵上了，并且失败时现在有可见提示与日志路径。
 
 **验收**：离线用例改为等待重试落定（胶囊出现「离线」、红色条可见、页面仍可用），`ui.test.js` 79 条全过。
+
+### 2026-12-07 · #62 八段复习曲线（当天 6h + D28 结业）
+
+**做了什么**：`EBBINGHAUS_DAYS` 从 `[1,2,4,7,15]` 换成 `[0.25,1,2,4,7,14,28]`，配 `STAGE_LABELS`、`intervalText`（0.25 →「6 小时后」）、`stageLabel`；`advance` / `statusText` 的文案改成「第 x/7 轮（第 1 天）」。界面侧篇目卡片改走 `passageReviewText`，`EBB_DAYS` 直接复用 `EBBINGHAUS_DAYS`，错词轮次显示 `/7`。
+
+**旧数据**：`ReviewCore.migrate` 把旧第 s 轮挪到 s+1（`nextAt` 保留，已排好的时间不变），旧第 5 轮=直接结业；打 `sched: 2` 标记，重复调用不二次挪。`migrateReviewSchedules()` 在两条 hydration 路径（localStorage 恢复、`/api/state` 拉取）后各跑一次。
+
+**验收**：`review.test.js` 14 条（新增 6 小时首轮、八段间隔、文案、迁移两条）；`ui.test.js` 留存曲线改成 7 条，新增「第 2/7 轮」与迁移不重复挪的用例。
+
+### 2026-12-07 · #63 距下一档差什么
+
+**做了什么**：`report.js` 新增 `bandGaps(stats)`，按综合分（60/75/85）、词级命中（70/85/93）、时长比（±10% 窗口）、句内停顿（1.5/0.8）、起句延迟（1.5/0.8s）、覆盖率六项给「现在 → 门槛 → 差多少」；到最高档给「已经在这一档」。`stats` 补 `hitRate / avgRatio / avgPause / avgStartMs`，且这四项用 `meanFine`（1–3 位小数）——旧的 `mean` 只保留 1 位，会把 1.13 的时长比压成 1.1，门槛判断直接错。界面 `gapBlock(report.gaps)` 渲染 `#reportGaps`，Markdown 加第四节。
+
+**为什么**：分数只让人焦虑，差距才让人行动（NextBand / Fluent9 的做法）。只用能量出来的量，词汇与发音不碰。
+
+**验收**：`report.test.js` 新增 5 条（门槛文案、全达标打勾、没数据不编、命中率百分点、Markdown 小节）；`ui.test.js` 1 条（`#reportGaps` 与三条文案）。
+
+### 2026-12-07 · #64 点词跳播（词级时间）
+
+**做了什么**：`transcribe_file_with_words` 用 `word_timestamps=True` 转写并收集 `{word,start,end}`；老版本没有这个参数就 `TypeError` 回落纯文本、`words: []`，不让整条链路挂。`POST /api/audio/asr` 多返回 `words`。前端把漏词 / 多词 chip 改成 `<button data-asr-word>`，点击 `playUserWord` 按词级时间播录音里这个词（前后各 0.25s，`playClip` 到时自动停），找不到就如实提示「录音里没听到」，不假装有。
+
+**为什么**：「知道错了」和「听见自己错在哪」是两件事（NextBand 的错误锚定）。
+
+**验收**：`test_asr_words.py` 2 条（带词时间、无词时间降级）；`ui.test.js` 1 条（chip 是按钮、点击从 0.15s 起播）。

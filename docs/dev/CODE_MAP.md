@@ -53,6 +53,9 @@
 | 写作历史导出整包 | `static/index.html` | `#btnEssayExportAll` 监听（Markdown 由 `downloadText` 落盘） | 在用 |
 | 素材库排序 | `static/index.html` | `librarySort` / `passageLastAt` / `renderPassageList`（`#librarySort`） | 在用 |
 | 搜索入口布局 | `static/index.html` | `#btnGlobalSearch`（侧栏顶部，`#sidebarCol`）/ `#btnGlobalSearchMobile`（`lg:hidden` 顶栏图标）/ `openGlobalSearch` 自动聚焦 | 在用 |
+| 八段复习曲线 | `static/review.js`、`static/index.html` | `EBBINGHAUS_DAYS`（`[0.25,1,2,4,7,14,28]`）/ `STAGE_LABELS` / `intervalText` / `stageLabel` / `statusText`；界面侧 `passageReviewText` / `migrateReviewSchedules`（`EBBINGHAUS_DAYS` 与 `EBB_DAYS` 同源） | 在用 |
+| 距下一档差什么 | `static/report.js`、`static/index.html` | `bandGaps(stats)`（`buildReport` 返回 `gaps`，`toMarkdown` 第四节）；渲染 `gapBlock`（`#reportGaps`） | 在用 |
+| 点词跳播（词级时间） | `backend/main.py`、`static/index.html` | `transcribe_file_with_words`（`POST /api/audio/asr` 多返回 `words[]`）；`playClip` / `findAsrWord` / `playUserWord` / `bindAsrCompare`（chip `[data-asr-word]`） | 在用 |
 | 后端连接重试 | `static/index.html`、`desktop_launcher.py` | `probeBackend` / `scheduleBackendRetry` / `#btnRetryBackend`、`#backendOfflineBanner`；`pick_port` / `is_our_app` / `alert` / `open_browser_when_ready` | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。

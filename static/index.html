@@ -1385,14 +1385,14 @@
             <span class="text-[10px] text-slate-400">按复习轮次推算，非实测</span>
           </div>
           <svg id="retentionCurve" viewBox="0 0 320 110" class="w-full h-[110px]"></svg>
-          <div class="text-[10px] text-slate-400 mt-1">竖线是今天；每复习一轮曲线就抬高一截（间隔 1 / 2 / 4 / 7 / 15 天）</div>
+          <div class="text-[10px] text-slate-400 mt-1">竖线是今天；每复习一轮曲线就抬高一截（八段：6 小时 / 1 / 2 / 4 / 7 / 14 / 28 天）</div>
         </div>
 
         <div id="wordReviewBox" class="hidden rounded-xl border border-amber-200 bg-amber-50/70 p-3">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <div class="text-xs font-bold text-amber-900">错词也进了艾宾浩斯队列：<span id="wordDueInline">0</span> 个到期</div>
-              <div class="text-[11px] text-amber-800/80 mt-0.5">写错满 2 次的词自动排 1/2/4/7/15 天；在下面点「已记住」推一轮</div>
+              <div class="text-[11px] text-amber-800/80 mt-0.5">写错满 2 次的词自动排八段（6 小时 → 28 天）；在下面点「已记住」推一轮</div>
             </div>
             <button id="btnWordReviewOne" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold">复习一个</button>
           </div>
@@ -1712,7 +1712,10 @@
 
   <script>
     const ENABLE_BACKEND_API = true;
-    const EBBINGHAUS_DAYS = [1, 2, 4, 7, 15];
+    // 八段：当天 6 小时 → D1 → D2 → D4 → D7 → D14 → D28 结业（值同 static/review.js，有测试比对）
+    const EBBINGHAUS_DAYS = (typeof ReviewCore !== 'undefined' && ReviewCore.EBBINGHAUS_DAYS)
+      ? ReviewCore.EBBINGHAUS_DAYS
+      : [0.25, 1, 2, 4, 7, 14, 28];
 
     // 素材源目录：启动时从后端 /api/sources 拉取（前后端只维护一份，避免漂移）
     let SOURCE_CATALOG = [];
@@ -1851,6 +1854,7 @@
         // 后端已载入更新的进度就别回退（DOMContentLoaded 与 /api/state 谁先到不保证）
         if (Number(state.savedAt || 0) > Number(local.savedAt || 0)) return false;
         state = { ...state, ...local };
+        if (migrateReviewSchedules()) saveState();
         return true;
       } catch (e) {
         return false;
@@ -1964,6 +1968,7 @@
             const remoteTs = Number(remote.savedAt || 0);
             if (remoteTs > localTs) {
               state = { ...state, ...remote };
+              if (migrateReviewSchedules()) saveState();
               renderAll();
               showToast('已载入本地数据库里的最新进度');
               pruneRecordings(false).then(n => { if (n) renderRetentionHint(); });
@@ -2181,6 +2186,50 @@
     }
 
     // ---------- Ebbinghaus Review Logic ----------
+    /** 0.25 天 → 「6 小时后」，其余按天；ReviewCore 没加载时自己也有一份 */
+    function intervalText(days) {
+      const d = Number(days);
+      if (!isFinite(d)) return '';
+      if (window.ReviewCore && ReviewCore.intervalText) return ReviewCore.intervalText(d);
+      return d < 1 ? `${Math.max(1, Math.round(d * 24))} 小时后` : `${d} 天后`;
+    }
+
+    function stageLabelOf(stage) {
+      if (window.ReviewCore && ReviewCore.stageLabel) return ReviewCore.stageLabel(stage);
+      return stage >= EBBINGHAUS_DAYS.length ? '已结业（D28）' : `第 ${stage + 1} 段`;
+    }
+
+    /** 篇目复习状态文案（篇目记录用的是 nextReviewTs / lastReviewedTs 这套老字段） */
+    function passageReviewText(rec, now) {
+      if (!rec) return '未排期';
+      const total = EBBINGHAUS_DAYS.length;
+      if (rec.stage >= total) return '已结业（八段走完）';
+      const head = `第 ${rec.stage + 1}/${total} 轮（${stageLabelOf(rec.stage)}）`;
+      if (!rec.nextReviewTs) return head + ' · 待安排';
+      const ms = rec.nextReviewTs - now;
+      if (ms <= 0) return head + ' · 到期需复习';
+      if (ms < 86400000) return head + ` · ${intervalText(ms / 86400000)}复习`;
+      return head + ` · ${Math.ceil(ms / 86400000)} 天后复习`;
+    }
+
+    /**
+     * 旧记录迁移到八段：只挪轮次、保留已排好的下次时间，重复调用安全。
+     * 覆盖篇目 / 句子 / 错词三张表（三处共用一条曲线）。
+     */
+    function migrateReviewSchedules() {
+      if (!window.ReviewCore || !ReviewCore.migrate) return false;
+      let changed = false;
+      [state.reviews, state.sentenceReviews, state.wordReviews].forEach(map => {
+        if (!map || typeof map !== 'object') return;
+        Object.keys(map).forEach(k => {
+          const before = map[k];
+          const after = ReviewCore.migrate(before);
+          if (after && after !== before) { map[k] = after; changed = true; }
+        });
+      });
+      return changed;
+    }
+
     function schedulePassageReview(passageId) {
       const now = Date.now();
       const rec = state.reviews[passageId];
@@ -2204,10 +2253,10 @@
       const nextStage = rec.stage + 1;
       if (nextStage >= EBBINGHAUS_DAYS.length) {
         state.reviews[passageId] = { stage: EBBINGHAUS_DAYS.length, lastReviewedTs: now, nextReviewTs: null };
-        showToast('恭喜！本篇已完成全部 5 轮艾宾浩斯复习');
+        showToast('恭喜！本篇已结业（八段走完，D28）');
       } else {
         state.reviews[passageId] = { stage: nextStage, lastReviewedTs: now, nextReviewTs: now + EBBINGHAUS_DAYS[nextStage] * 86400000 };
-        showToast(`打卡成功！下次复习安排在 ${EBBINGHAUS_DAYS[nextStage]} 天后`);
+        showToast(`打卡成功！下次复习：${intervalText(EBBINGHAUS_DAYS[nextStage])}`);
       }
       saveState();
       renderReviewBadge();
@@ -2240,14 +2289,13 @@
         if (!passageEntries.length) return '';
         passageEntries.sort((a, b) => (a[1].nextReviewTs || Infinity) - (b[1].nextReviewTs || Infinity));
         return `
-          <div class="text-[11px] font-bold text-slate-500 mt-1">按篇目（1 / 2 / 4 / 7 / 15 天）</div>
+          <div class="text-[11px] font-bold text-slate-500 mt-1">按篇目（6 小时 / 1 / 2 / 4 / 7 / 14 / 28 天）</div>
           ${passageEntries.map(([pid, r]) => {
             const p = all.find(item => item.id === pid);
             if (!p) return '';
             const isDone = r.stage >= EBBINGHAUS_DAYS.length;
             const isDue = !isDone && r.nextReviewTs <= now;
-            const daysLeft = isDone ? 0 : Math.max(0, Math.ceil((r.nextReviewTs - now) / 86400000));
-            const statusText = isDone ? '已完成全部 5 轮复习' : (isDue ? `第 ${r.stage + 1}/5 轮 · 今日到期需复习` : `第 ${r.stage + 1}/5 轮 · ${daysLeft} 天后复习`);
+            const statusText = passageReviewText(r, now);
             return `
               <div class="p-3.5 rounded-xl border ${isDue ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'} flex flex-wrap items-center justify-between gap-2">
                 <div class="min-w-0">
@@ -2295,7 +2343,7 @@
       };
 
       if (!passageEntries.length && !sentenceEntries.length) {
-        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无复习计划。复述或听写低于 70 分的句子会自动排进来；也可以点右上角“加入复习”整篇排期（1 / 2 / 4 / 7 / 15 天）。</div>`;
+        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">暂无复习计划。复述或听写低于 70 分的句子会自动排进来；也可以点右上角“加入复习”整篇排期（八段：6 小时 → 28 天）。</div>`;
         return;
       }
       container.innerHTML = `<div class="space-y-2">${renderPassageList()}${renderSentenceList()}</div>`;
@@ -3366,6 +3414,21 @@
         </div>`;
     }
 
+    /** 「距下一档差什么」：每条一个箭头，够了就打勾，别只丢一个分数给人焦虑 */
+    function gapBlock(gaps) {
+      if (!gaps || !gaps.length) return '';
+      return `
+        <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/60 space-y-1" id="reportGaps">
+          <div class="text-xs font-bold text-amber-900">距下一档差什么</div>
+          ${gaps.map(g => `
+            <div class="flex items-start gap-1.5 text-[11px] ${g.level === 'ok' ? 'text-emerald-700' : 'text-slate-700'}">
+              <span class="shrink-0 font-bold">${g.level === 'ok' ? '✓' : '→'}</span>
+              <span class="leading-relaxed">${escapeHtml(g.text)}</span>
+            </div>`).join('')}
+          <div class="text-[10px] text-amber-700/70 pt-0.5">门槛只看时长、停顿、命中这类量；词汇和发音不在评估范围。</div>
+        </div>`;
+    }
+
     function renderReportModal() {
       const body = document.getElementById('reportBody');
       if (!body) return;
@@ -3458,6 +3521,7 @@
           ${statCard('最弱一句', st.weakest ? st.weakest.score + ' 分' : '—', st.weakest ? '第 ' + st.weakest.no + ' 句' : '暂未录音')}
         </div>
         ${st.recorded ? `<div class="text-[11px] text-slate-500">脱稿情况：${st.hintFree} / ${st.recorded} 句在无提示下录完（${Math.round((st.hintFreeRate || 0) * 100)}%）；带提示的句子分数只能当"有脚手架"的成绩看。</div>` : ''}
+        ${gapBlock(report.gaps)}
         ${lexBlock}
         <div>
           <div class="text-xs font-bold text-slate-700 mb-1.5">逐句成绩</div>
@@ -4806,7 +4870,7 @@
     }
 
     // ---------- 艾宾浩斯联动：篇目 / 句子 / 错词 三个对象共用一条曲线 ----------
-    const EBB_DAYS = [1, 2, 4, 7, 15];
+    const EBB_DAYS = EBBINGHAUS_DAYS;   // 错词与篇目共用同一条曲线
     const EBDAY = 86400000;
 
     function wordReviewsDue(now) {
@@ -4973,7 +5037,7 @@
         if (due.passages.length) parts.push(`${due.passages.length} 篇`);
         if (due.sentences.length) parts.push(`${due.sentences.length} 句`);
         if (due.words.length) parts.push(`${due.words.length} 词`);
-        items.push({ kind: 'review', label: `先复习到期的 ${parts.join(' / ')}`, hint: '按 1/2/4/7/15 天排的，过期越久越先', action: '去复习' });
+        items.push({ kind: 'review', label: `先复习到期的 ${parts.join(' / ')}`, hint: '按八段曲线排的，过期越久越先', action: '去复习' });
       }
       const pr = goalProgress();
       if (!pr.done) {
@@ -5043,7 +5107,7 @@
           const rec = state.wordReviews[w];
           return `<div class="flex items-center justify-between gap-2 text-[11px]">
             <span class="font-semibold text-slate-800">${escapeHtml(w)}</span>
-            <span class="text-slate-500">第 ${rec.stage + 1} / 5 轮</span>
+            <span class="text-slate-500">第 ${rec.stage + 1} / ${EBB_DAYS.length} 轮</span>
             <button class="px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-700 font-semibold word-done" data-word="${escapeHtml(w)}">已记住</button>
           </div>`;
         }).join('');
@@ -5126,7 +5190,7 @@
         saveState();
         renderReviewSummary();
         renderReviewModal();
-        showToast(res.stage >= EBB_DAYS.length ? '这个词已完成 5 轮' : `推进一步：下次 ${EBB_DAYS[res.stage]} 天后`);
+        showToast(res.stage >= EBB_DAYS.length ? '这个词已结业（八段走完）' : `推进一步：下次 ${intervalText(EBB_DAYS[res.stage])}`);
       });
       const one = document.getElementById('btnWordReviewOne');
       if (one) one.addEventListener('click', () => {
@@ -5880,6 +5944,62 @@
     }
 
     // ---------- 录音转写 · 词级对照（C4） ----------
+    /** 上一次转写拿到的词级时间（内存里留一份，够"点词跳播"和再次渲染用） */
+    let asrWordTimes = [];
+    let clipAudio = null;
+
+    /** 播一段音频的 [start, end]，end 为空就播到底；同一时刻只留一个片段在响 */
+    function playClip(url, start, end) {
+      if (!url) { showToast('这段录音找不到文件，可能已被清理'); return; }
+      try {
+        if (clipAudio) { clipAudio.pause(); clipAudio = null; }
+        const a = new Audio(url);
+        clipAudio = a;
+        a.currentTime = Math.max(0, Number(start) || 0);
+        const stopAt = Number(end) > 0 ? Number(end) + 0.2 : null;
+        if (stopAt) {
+          a.ontimeupdate = () => {
+            if (a.currentTime >= stopAt) { a.pause(); a.ontimeupdate = null; }
+          };
+        }
+        a.play().catch(() => showToast('这段音频播不了，刷新页面再试'));
+      } catch (e) {
+        showToast('这段音频播不了，刷新页面再试');
+      }
+    }
+
+    /** 在词级时间里找这个词（先精确、再前缀），找不到返回 null */
+    function findAsrWord(text) {
+      const want = String(text || '').toLowerCase().replace(/[^a-z']/g, '');
+      if (!want || !asrWordTimes.length) return null;
+      const norm = w => String(w.word || '').toLowerCase().replace(/[^a-z']/g, '');
+      let hit = asrWordTimes.find(w => norm(w) === want);
+      if (!hit && want.length >= 3) hit = asrWordTimes.find(w => norm(w).indexOf(want) === 0 || want.indexOf(norm(w)) === 0);
+      return hit || null;
+    }
+
+    /** 点错词：播录音里那个词前后各 0.25 秒；录音里没有这个词就说清楚 */
+    function playUserWord(text) {
+      const url = currentRecordingUrl();
+      const hit = findAsrWord(text);
+      if (!hit) {
+        showToast(`录音里没听到「${text}」，改听原声或重录一遍`);
+        return;
+      }
+      playClip(url, Math.max(0, hit.start - 0.25), hit.end + 0.25);
+    }
+
+    function bindAsrCompare() {
+      const box = document.getElementById('asrCompareBox');
+      if (!box || box.dataset.bound) return;
+      box.dataset.bound = '1';
+      box.addEventListener('click', e => {
+        const chip = e.target.closest('[data-asr-word]');
+        if (!chip) return;
+        playUserWord(chip.dataset.asrWord);
+      });
+    }
+
     function currentRecordingUrl() {
       const p = getActivePassage();
       if (!p) return null;
@@ -5901,11 +6021,12 @@
         if (op.type === 'extra') extra.push(op.text || op.hyp);
       });
       const uniq = arr => Array.from(new Set(arr));
+      const chip = (w, tone) => `<button type="button" data-asr-word="${escapeHtml(w)}" title="听录音里这个词" class="px-1.5 py-0.5 rounded border ${tone} hover:ring-2 hover:ring-indigo-200 transition">${escapeHtml(w)}</button>`;
       const missHtml = uniq(missed).length
-        ? uniq(missed).map(w => `<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">${escapeHtml(w)}</span>`).join(' ')
+        ? uniq(missed).map(w => chip(w, 'bg-rose-50 text-rose-700 border-rose-200')).join(' ')
         : '<span class="text-emerald-600">没有漏词</span>';
       const extraHtml = uniq(extra).length
-        ? uniq(extra).map(w => `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">${escapeHtml(w)}</span>`).join(' ')
+        ? uniq(extra).map(w => chip(w, 'bg-amber-50 text-amber-700 border-amber-200')).join(' ')
         : '';
       const tone = diff.accuracy >= 85 ? 'border-emerald-200 bg-emerald-50' : diff.accuracy >= 70 ? 'border-amber-200 bg-amber-50' : 'border-rose-200 bg-rose-50';
       box.className = `rounded-xl border ${tone} p-3.5 space-y-1.5`;
@@ -5914,7 +6035,7 @@
           <div class="text-xs font-bold text-slate-800">录音词级对照 · 命中率 <span class="text-indigo-700">${diff.accuracy}%</span></div>
           <div class="text-[11px] text-slate-500">漏 ${(diff.counts && diff.counts.missing) || 0} 实词 · ${(diff.counts && diff.counts.weak) || 0} 虚词 · 多 ${(diff.counts && diff.counts.extra) || 0} 词</div>
         </div>
-        <div class="text-[11px] text-slate-600">漏读 / 读错的词：</div>
+        <div class="text-[11px] text-slate-600">漏读 / 读错的词（点一下听你自己怎么读的）：</div>
         <div class="flex flex-wrap gap-1 text-[11px]">${missHtml}</div>
         ${extraHtml ? `<div class="text-[11px] text-slate-600">多出来的词：</div><div class="flex flex-wrap gap-1 text-[11px]">${extraHtml}</div>` : ''}
         ${(() => {
@@ -5971,7 +6092,9 @@
         }
         const ref = (p.sentences[state.sentenceIdx] || {}).en || '';
         const diff = AlignCore.diffText(ref, data.text || '');
+        asrWordTimes = Array.isArray(data.words) ? data.words : [];
         renderAsrCompare(diff, data.text || '');
+        bindAsrCompare();
         const rec = state.speech[key];
         if (rec && Array.isArray(rec.attempts) && rec.attempts.length) {
           const last = rec.attempts[rec.attempts.length - 1];
@@ -10082,6 +10205,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     bindExam();
     bindPhoneme();
     bindHints();
+    bindAsrCompare();
     paintAutoGapButton();
     refreshVocabBadge();
     bindLearning();

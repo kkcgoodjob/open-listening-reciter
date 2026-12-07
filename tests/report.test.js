@@ -280,3 +280,50 @@ test('脱稿率：带提示的录音照收，但要单独算比例', () => {
   const md = Report.toMarkdown(r);
   assert.ok(md.includes('脱稿') || md.includes('提示'), '成绩单要能看到这件事');
 });
+
+// ---------------- 距下一档差什么 ----------------
+
+test('bandGaps：按平均值给出下一档门槛与差距', () => {
+  const r = Report.buildReport(base());
+  const byKey = Object.fromEntries(r.gaps.map(g => [g.key, g]));
+  assert.equal(byKey.score.level, 'gap');
+  assert.match(byKey.score.text, /74\.7 → 75/);
+  assert.match(byKey.pause.text, /断 1\.3 次/);
+  assert.match(byKey.ratio.text, /慢 13%/);
+  assert.equal(byKey.start.level, 'gap');
+  assert.match(byKey.start.text, /1\.0s → 收到 0\.8s 内/);
+});
+
+test('bandGaps：都在高档时打勾，不再催', () => {
+  const input = base();
+  input.sentences = [
+    { no: 1, en: 'a b c', score: 92, band: 7.5, ratio: 1.0, wpm: 170, pauseCount: 0, startMs: 400, hitRate: 96 },
+    { no: 2, en: 'd e f', score: 90, band: 7.5, ratio: 0.96, wpm: 175, pauseCount: 0, startMs: 500, hitRate: 95 }
+  ];
+  const r = Report.buildReport(input);
+  const byKey = Object.fromEntries(r.gaps.map(g => [g.key, g]));
+  assert.equal(byKey.score.level, 'ok');
+  assert.equal(byKey.hitRate.level, 'ok');
+  assert.equal(byKey.ratio.level, 'ok');
+  assert.equal(byKey.pause.level, 'ok');
+  assert.equal(byKey.start.level, 'ok');
+});
+
+test('bandGaps：没数据就不编（没录一句时只剩覆盖率提示）', () => {
+  const r = Report.buildReport({ title: 'x', sentences: [{ no: 1, en: 'a' }, { no: 2, en: 'b' }] });
+  assert.deepEqual(r.gaps.map(g => g.key), ['coverage']);
+  assert.match(r.gaps[0].text, /还有 2 句没录/);
+});
+
+test('bandGaps：命中率低会算百分点差', () => {
+  const g = Report.bandGaps({ hitRate: 78 });
+  assert.equal(g[0].key, 'hitRate');
+  assert.match(g[0].text, /78% → 85%/);
+  assert.match(g[0].text, /还差 7 个百分点/);
+});
+
+test('toMarkdown 带上「距下一档差什么」一节', () => {
+  const md = Report.toMarkdown(Report.buildReport(base()));
+  assert.match(md, /## 四、距下一档差什么/);
+  assert.match(md, /→ 综合分 74\.7/);
+});

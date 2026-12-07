@@ -240,7 +240,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.14.0")
+app = FastAPI(title="Open Listening Reciter", version="3.15.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -992,6 +992,47 @@ def transcribe_file_to_text(audio_path: Path, model_size: str = "base.en") -> st
     )
     parts = [re.sub(r"\s+", " ", seg.text or "").strip() for seg in segments]
     return " ".join([p for p in parts if p]).strip()
+
+
+def transcribe_file_with_words(
+    audio_path: Path, model_size: str = "base.en"
+) -> tuple[str, list[dict]]:
+    """同上，但顺带要每个词的起止时间，供「点错词就播那一段」用。
+
+    faster-whisper 的 word_timestamps 在部分老版本上没有，这种情况退回纯文本，
+    words 返回空列表（前端会自己降级），不让整条转写链路失败。
+    """
+    _ensure_whisper_deps()
+    model = get_whisper_model(model_size)
+    try:
+        segments, _info = model.transcribe(
+            str(audio_path),
+            beam_size=3,
+            vad_filter=True,
+            condition_on_previous_text=False,
+            word_timestamps=True,
+        )
+    except TypeError:
+        return transcribe_file_to_text(audio_path, model_size), []
+
+    parts: list[str] = []
+    words: list[dict] = []
+    for seg in segments:
+        text = re.sub(r"\s+", " ", seg.text or "").strip()
+        if text:
+            parts.append(text)
+        for item in getattr(seg, "words", None) or []:
+            token = re.sub(r"\s+", " ", getattr(item, "word", "") or "").strip()
+            if not token:
+                continue
+            start = getattr(item, "start", None)
+            end = getattr(item, "end", None)
+            if start is None or end is None:
+                continue
+            words.append(
+                {"word": token, "start": round(float(start), 2), "end": round(float(end), 2)}
+            )
+    return " ".join(parts).strip(), words
 
 
 def _guess_ext(url: str) -> str:
@@ -2306,7 +2347,9 @@ async def transcribe_user_recording(req: AsrRequest):
         raise HTTPException(status_code=404, detail="没找到这段录音文件，可能已被清理")
 
     try:
-        text = await run_in_threadpool(transcribe_file_to_text, audio_path, req.model_size)
+        text, words = await run_in_threadpool(
+            transcribe_file_with_words, audio_path, req.model_size
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except Exception as exc:
@@ -2316,7 +2359,7 @@ async def transcribe_user_recording(req: AsrRequest):
 
     if not text:
         raise HTTPException(status_code=422, detail="这段录音里没识别出英文内容")
-    return {"text": text, "model_size": req.model_size}
+    return {"text": text, "model_size": req.model_size, "words": words}
 
 
 @app.post("/api/audio/transcribe")

@@ -1094,12 +1094,12 @@ test('艾宾浩斯联动：错词满两次自动排队，三对象到期能汇�
   }
 });
 
-test('记忆留存曲线：五轮曲线单调下降，轮次越靠后衰减越慢', async () => {
+test('记忆留存曲线：八段曲线单调下降，轮次越靠后衰减越慢', async () => {
   const page = await mountPage();
   try {
     const curves = page.eval('retentionCurves(15)');
-    assert.equal(curves.length, 5);
-    assert.deepEqual(curves.map(c => c.intervalDays), [1, 2, 4, 7, 15]);
+    assert.equal(curves.length, 7);
+    assert.deepEqual(curves.map(c => c.intervalDays), [0.25, 1, 2, 4, 7, 14, 28]);
     curves.forEach(c => {
       assert.equal(c.pts[0].r, 1, '刚复习完是 100%');
       for (let i = 1; i < c.pts.length; i++) assert.ok(c.pts[i].r < c.pts[i - 1].r, '必须单调下降');
@@ -1107,7 +1107,7 @@ test('记忆留存曲线：五轮曲线单调下降，轮次越靠后衰减越�
     const at10 = curves.map(c => c.pts.find(p => p.d >= 10).r);
     for (let i = 1; i < at10.length; i++) assert.ok(at10[i] > at10[i - 1], '第 15 天那轮该比第 1 天那轮剩得多');
     page.eval("renderReviewSummary()");
-    assert.ok(page.document.querySelectorAll('#retentionCurve path').length === 5, '要画 5 条曲线');
+    assert.ok(page.document.querySelectorAll('#retentionCurve path').length === 7, '要画 7 条曲线');
     assert.equal(page.text('#dueWordCount'), '0');
     assertClean(page);
   } finally {
@@ -1985,6 +1985,82 @@ test('搜索入口：桌面端在素材库上方，手机端有图标按钮', as
     assert.equal(page.eval("document.getElementById('btnGlobalSearchMobile').className.includes('lg:hidden')"), true);
     page.click('#btnGlobalSearchMobile');
     assert.equal(page.isHidden('#globalSearchModal'), false);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+// ---------------- 八段复习 / 距下一档 / 点词跳播 ----------------
+
+test('八段复习：篇目卡片显示第 x/7 轮和段位，旧记录迁移后不重复挪', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.reviews['p-test'] = { stage: 1, lastReviewedTs: Date.now() - 86400000, nextReviewTs: Date.now() + 3 * 86400000 };
+      renderReviewModal();
+    })()`);
+    const text = page.text('#reviewListContainer');
+    assert.match(text, /第 2\/7 轮（第 1 天）/);
+    assert.match(text, /3 天后复习/);
+    const migrated = page.eval(`(() => {
+      state.reviews['p-test'] = { stage: 3, lastAt: Date.now(), nextAt: Date.now() + 7 * 86400000, score: 60 };
+      const changed = migrateReviewSchedules();
+      return { changed, rec: state.reviews['p-test'] };
+    })()`);
+    assert.equal(migrated.changed, true);
+    assert.equal(migrated.rec.stage, 4);
+    assert.match(page.eval("passageReviewText(state.reviews['p-test'], Date.now())"), /第 5\/7 轮（第 7 天）/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('报告：有录音时出现「距下一档差什么」，每行都带门槛', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      state.speech['p-test::0'] = { score: 68, band: 6.0, ratio: 1.22, wpm: 130, pauseCount: 2, startMs: 1900, spanMs: 3000, attempts: [] };
+      state.speech['p-test::1'] = { score: 72, band: 6.0, ratio: 1.18, wpm: 135, pauseCount: 1, startMs: 1500, spanMs: 2800, attempts: [] };
+      document.getElementById('reportModal').classList.remove('hidden');
+      renderReportModal();
+    })()`);
+    assert.equal(page.isHidden('#reportGaps'), false);
+    const text = page.text('#reportGaps');
+    assert.match(text, /距下一档差什么/);
+    assert.match(text, /综合分 70 → 75（稳）还差 5 分/);
+    assert.match(text, /平均比原声慢 20%/);
+    assert.match(text, /降到 0\.8 次以内/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('点词跳播：漏词 chip 是可点的按钮，点了按词级时间播那段录音', async () => {
+  const page = await mountPage();
+  try {
+    const res = page.eval(`(() => {
+      state.speech['p-test::0'] = Object.assign({}, state.speech['p-test::0'], { recUrl: '/audio/rec_test.webm' });
+      window.__clips = [];
+      window.Audio = function (url) {
+        this.url = url; this.currentTime = 0;
+        this.play = () => { window.__clips.push({ url, at: this.currentTime }); return Promise.resolve(); };
+        this.pause = () => {};
+      };
+      const diff = AlignCore.diffText('the funding has not been restored', 'the has not been restored');
+      asrWordTimes = [{ word: 'the', start: 0.1, end: 0.3 }, { word: 'funding', start: 0.4, end: 0.9 }, { word: 'has', start: 1.0, end: 1.2 }, { word: 'not', start: 1.25, end: 1.45 }, { word: 'been', start: 1.5, end: 1.8 }, { word: 'restored', start: 1.85, end: 2.3 }];
+      renderAsrCompare(diff, 'the funding has not been restored');
+      bindAsrCompare();
+      const chips = Array.from(document.querySelectorAll('#asrCompareBox [data-asr-word]')).map(b => b.dataset.asrWord);
+      document.querySelector('#asrCompareBox [data-asr-word="funding"]').click();
+      return { chips, clips: window.__clips };
+    })()`);
+    assert.ok(res.chips.includes('funding'), '漏词应渲染成可点 chip');
+    assert.equal(res.clips.length, 1);
+    assert.match(res.clips[0].url, /rec/);
+    assert.ok(Math.abs(res.clips[0].at - 0.15) < 0.01, '应从词前 0.25 秒开始播（0.4-0.25）');
     assertClean(page);
   } finally {
     page.close();

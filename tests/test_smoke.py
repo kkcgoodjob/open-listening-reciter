@@ -18,7 +18,7 @@ def test_health_reports_local_app_version() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["mode"] == "local_fullstack"
-    assert payload["version"] == "3.14.0"
+    assert payload["version"] == "3.15.0"
 
 
 def test_home_serves_the_application_shell() -> None:
@@ -109,7 +109,9 @@ def test_asr_transcribes_user_recording(monkeypatch) -> None:
 
     audio = backend_main.AUDIO_DIR / "rec_test.webm"
     audio.write_bytes(b"fake-audio")
-    monkeypatch.setattr(backend_main, "transcribe_file_to_text", lambda path, model: " hello world ")
+    monkeypatch.setattr(
+        backend_main, "transcribe_file_with_words", lambda path, model: (" hello world ", [])
+    )
     try:
         response = client.post("/api/audio/asr", json={"audio_url": "/audio/rec_test.webm"})
     finally:
@@ -117,6 +119,7 @@ def test_asr_transcribes_user_recording(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json()["text"] == " hello world "
+    assert response.json()["words"] == []
 
 
 def test_sentences_from_words_pads_head_and_tail():

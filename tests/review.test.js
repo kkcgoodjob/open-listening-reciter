@@ -5,19 +5,49 @@ const R = require('../static/review.js');
 const NOW = new Date('2026-12-06T20:00:00+08:00').getTime();
 const DAY = 86400000;
 
-test('新建记录：第 0 轮，1 天后到期', () => {
+test('新建记录：第 0 轮，6 小时后到期', () => {
   const rec = R.create(NOW, { score: 62, source: 'speech' });
   assert.equal(rec.stage, 0);
-  assert.equal(rec.nextAt, NOW + DAY);
+  assert.equal(rec.nextAt, NOW + 0.25 * DAY);
   assert.equal(rec.score, 62);
   assert.equal(rec.source, 'speech');
+  assert.equal(rec.sched, R.SCHED_VERSION);
 });
 
-test('间隔是 1/2/4/7/15 天', () => {
-  assert.deepEqual(R.EBBINGHAUS_DAYS, [1, 2, 4, 7, 15]);
-  assert.equal(R.nextAt(1, NOW), NOW + 2 * DAY);
-  assert.equal(R.nextAt(3, NOW), NOW + 7 * DAY);
-  assert.equal(R.nextAt(5, NOW), null);
+test('间隔是八段：6 小时 / 1 / 2 / 4 / 7 / 14 / 28 天', () => {
+  assert.deepEqual(R.EBBINGHAUS_DAYS, [0.25, 1, 2, 4, 7, 14, 28]);
+  assert.equal(R.TOTAL_STAGES, 7);
+  assert.equal(R.nextAt(0, NOW), NOW + 0.25 * DAY);
+  assert.equal(R.nextAt(1, NOW), NOW + DAY);
+  assert.equal(R.nextAt(6, NOW), NOW + 28 * DAY);
+  assert.equal(R.nextAt(7, NOW), null);
+});
+
+test('间隔文案：不足一天说小时，够一天说天', () => {
+  assert.equal(R.intervalText(0.25), '6 小时后');
+  assert.equal(R.intervalText(1), '1 天后');
+  assert.equal(R.intervalText(28), '28 天后');
+  assert.equal(R.stageLabel(0), '当天 6 小时后');
+  assert.equal(R.stageLabel(6), '第 28 天');
+  assert.match(R.stageLabel(7), /结业/);
+});
+
+test('旧记录迁移：轮次后挪一位，已排好的下次时间不动', () => {
+  const oldStage2 = { stage: 2, lastAt: NOW - DAY, nextAt: NOW + 2 * DAY, score: 58, source: 'speech' };
+  const m = R.migrate(oldStage2);
+  assert.equal(m.stage, 3);
+  assert.equal(m.nextAt, oldStage2.nextAt);
+  assert.equal(m.score, 58);
+  assert.equal(m.sched, R.SCHED_VERSION);
+  // 重复迁移不再挪
+  assert.equal(R.migrate(m).stage, 3);
+});
+
+test('旧记录迁移：已经毕业的（第 5 轮）变成结业，不重新排期', () => {
+  const m = R.migrate({ stage: 5, lastAt: NOW, nextAt: null, score: 80 });
+  assert.equal(m.stage, R.TOTAL_STAGES);
+  assert.equal(m.nextAt, null);
+  assert.equal(R.isDue(m, NOW + 999 * DAY), false);
 });
 
 test('未到期不能打卡，且不改记录', () => {
@@ -31,22 +61,22 @@ test('未到期不能打卡，且不改记录', () => {
 
 test('到期打卡推进一轮，并排下一次', () => {
   const rec = R.create(NOW, { score: 60 });
-  const res = R.advance(rec, NOW + DAY + 1000);
+  const res = R.advance(rec, rec.nextAt);
   assert.equal(res.ok, true);
   assert.equal(res.rec.stage, 1);
-  assert.equal(res.rec.nextAt, NOW + DAY + 1000 + 2 * DAY);
+  assert.equal(res.rec.nextAt, rec.nextAt + DAY);
   assert.equal(res.rec.score, 60);
-  assert.match(res.message, /2 天后/);
+  assert.match(res.message, /1 天后/);
 });
 
-test('走完第 5 轮就毕业，不再排期', () => {
+test('走完八段就结业，不再排期', () => {
   let rec = R.create(NOW, { score: 60 });
   let t = NOW;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < R.TOTAL_STAGES; i++) {
     rec = R.advance(rec, rec.nextAt).rec;
     t = rec.lastAt;
   }
-  assert.equal(rec.stage, 5);
+  assert.equal(rec.stage, R.TOTAL_STAGES);
   assert.equal(rec.nextAt, null);
   assert.equal(R.isDue(rec, t + 999 * DAY), false);
   assert.equal(R.advance(rec, t + 999 * DAY).reason, 'finished');
@@ -64,16 +94,17 @@ test('统计到期/进行中/毕业', () => {
   const map = {
     a: R.create(NOW - 3 * DAY, {}),          // 到期
     b: R.create(NOW, {}),                    // 未到期
-    c: { stage: 5, nextAt: null }            // 毕业
+    c: { stage: R.TOTAL_STAGES, nextAt: null }   // 结业
   };
   const s = R.summarize(map, NOW);
   assert.deepEqual(s, { due: 1, active: 2, finished: 1, total: 3 });
 });
 
-test('状态文案：到期、未到期、毕业', () => {
-  assert.match(R.statusText(R.create(NOW - 2 * DAY, {}), NOW), /今日到期需复习/);
-  assert.match(R.statusText(R.create(NOW, {}), NOW), /1 天后复习/);
-  assert.match(R.statusText({ stage: 5, nextAt: null }, NOW), /已完成全部 5 轮/);
+test('状态文案：到期、未到期、结业', () => {
+  assert.match(R.statusText(R.create(NOW - 2 * DAY, {}), NOW), /到期需复习/);
+  assert.match(R.statusText(R.create(NOW, {}), NOW), /6 小时后复习/);
+  assert.match(R.statusText({ stage: R.TOTAL_STAGES, nextAt: null }, NOW), /结业/);
+  assert.match(R.statusText({ stage: 2, nextAt: NOW + 3 * DAY }, NOW), /第 3\/7 轮/);
   assert.equal(R.statusText(null, NOW), '未排期');
 });
 
