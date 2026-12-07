@@ -1888,3 +1888,86 @@ test('生词本：按来源篇目筛选', async () => {
     page.close();
   }
 });
+
+test('素材库排序：按掌握进度从低到高', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.customPassages = [
+      {id:'s1',title:'已练完',category:'自定义',sentences:[{en:'a',cn:'甲'}]},
+      {id:'s2',title:'没开始',category:'自定义',sentences:[{en:'b',cn:'乙'}]},
+      {id:'s3',title:'练一半',category:'自定义',sentences:[{en:'c',cn:'丙'},{en:'d',cn:'丁'}]}
+    ];
+    state.mastered = { s1:[0], s3:[0] };
+    renderPassageList();
+    const s=document.getElementById('librarySort'); s.value='progress'; s.dispatchEvent(new window.Event('change',{bubbles:true})); 1`);
+    const first = page.eval("document.querySelector('#passageList .passage-item').dataset.pid");
+    assert.equal(first, 's2');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('真题库：近 7 天正确率柱状图', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.examSets = [{id:'x1',title:'剑 18',kind:'listening',questions:[{no:1}]}];
+      state.examAttempts = { x1: [ {at:Date.now(),total:10,right:8,wrong:[1,2]} ] };
+      renderExamList(); 1`);
+    assert.equal(page.isHidden('#examTrend'), false);
+    assert.match(page.text('#examTrend'), /近 7 天正确率/);
+    assert.equal(page.eval("document.querySelectorAll('#examTrend [title]').length"), 7);
+    assert.match(page.text('#examTrend'), /80/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('生词本批量改状态：全选后一次提交', async () => {
+  const posts = [];
+  const page = await mountPage({
+    routes: {
+      '/api/vocab/review': ({ init }) => {
+        posts.push(JSON.parse(init.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      },
+      '/api/vocab': () => ({ ok: true, status: 200, json: async () => ({ total: 3, due: 0, items: [] }) })
+    }
+  });
+  try {
+    page.eval(`vocabItems = [{word:'alpha',meaning:'甲'},{word:'beta',meaning:'乙'},{word:'gamma',meaning:'丙'}]; renderVocab(); 1`);
+    page.click('#btnVocabPickAll');
+    assert.match(page.text('#vocabPickCount'), /已选 3/);
+    page.click('.vocab-grade[data-vocab-grade="2"]');
+    await page.settle(10);
+    assert.equal(posts.length, 3);
+    assert.deepEqual(posts.map(p => p.grade), [2, 2, 2]);
+    assert.deepEqual(posts.map(p => p.word).sort(), ['alpha', 'beta', 'gamma']);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('写作历史：导出整包 Markdown', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`state.essayHistory = [
+      {id:'h1',at:1733500000000,task:'task1',text:'Chart essay body',words:160,target:150,meetsTarget:true,paragraphs:3,sentences:8,avgSentenceWords:20,longRatio:0.25,ttr:0.5,linkersKinds:4,issueCount:2},
+      {id:'h2',at:1733500100000,task:'task2',text:'Opinion essay body',words:260,target:250,meetsTarget:true,paragraphs:4,sentences:10,avgSentenceWords:26,longRatio:0.4,ttr:0.47,linkersKinds:6,issueCount:1,ai:{band:6.5,summary:'结构清楚'}}
+    ];
+    window.__exported = null;
+    window.downloadText = (name, text) => { window.__exported = { name, text }; return true; };
+    document.getElementById('btnEssayExportAll').click(); 1`);
+    const out = page.eval('window.__exported');
+    assert.match(out.name, /写作历史_/);
+    assert.match(out.text, /# 写作历史（2 篇）/);
+    assert.match(out.text, /## Task 1/);
+    assert.match(out.text, /AI band：6.5/);
+    assert.match(out.text, /> Chart essay body/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

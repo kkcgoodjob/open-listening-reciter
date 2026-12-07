@@ -170,6 +170,15 @@
           </div>
           <button id="btnBatchMode" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">批量</button>
         </div>
+        <div class="flex items-center gap-1.5 mb-2">
+          <span class="text-[10px] text-slate-400">排序</span>
+          <select id="librarySort" class="px-1.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600">
+            <option value="default">默认</option>
+            <option value="difficulty">难度（高→低）</option>
+            <option value="progress">掌握进度（低→高）</option>
+            <option value="recent">最近学习</option>
+          </select>
+        </div>
 
         <!-- Category Filter Chips -->
         <div id="categoryFilters" class="flex flex-wrap gap-1.5 mb-3">
@@ -886,6 +895,7 @@
           <button id="btnEssayAnalyze" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">体检</button>
           <button id="btnEssayClear" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">清空</button>
           <button id="btnEssayExport" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">导出 Markdown</button>
+          <button id="btnEssayExportAll" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold" title="把全部写作历史导成一个 Markdown">导出历史</button>
           <button id="btnEssayAi" class="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold" title="需要先在设置里配置模型">AI 批改</button>
           <span id="essayAiStatus" class="text-[10px] text-slate-400"></span>
           <span id="essayMsg" class="text-[11px] text-slate-500"></span>
@@ -951,6 +961,11 @@
         <span id="vocabStats" class="text-[11px] text-slate-500"></span>
         <span id="vocabMsg" class="text-[11px] text-slate-400"></span>
         <span class="flex-1"></span>
+        <button id="btnVocabPickAll" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50">全选</button>
+        <button data-vocab-grade="2" class="vocab-grade px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold disabled:opacity-40">认识</button>
+        <button data-vocab-grade="1" class="vocab-grade px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-semibold disabled:opacity-40">模糊</button>
+        <button data-vocab-grade="0" class="vocab-grade px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold disabled:opacity-40">不认识</button>
+        <span id="vocabPickCount" class="text-[10px] text-slate-400">已选 0</span>
         <button id="btnExportVocabCsv" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50" title="导出带 BOM 的 CSV，Excel 和 Anki 都能直接导入">导出 CSV</button>
         <button id="btnExportVocabMd" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50">导出 Markdown</button>
       </div>
@@ -979,6 +994,7 @@
         <a id="btnExamTemplate" href="/api/exam/template" target="_blank" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">看模板</a>
         <span id="examStatsLine" class="text-[11px] text-slate-500 ml-auto"></span>
       </div>
+      <div id="examTrend" class="hidden px-5 pb-2"></div>
 
       <div id="examImportBox" class="hidden px-5 py-3 border-b border-slate-100 bg-slate-50/70 space-y-2">
         <div class="flex items-center gap-2 text-[11px] text-slate-500">
@@ -2735,6 +2751,31 @@
     }
 
     let vocabSource = 'all';
+    let vocabPicked = new Set();
+    function updateVocabPickedUI() {
+      const n = vocabPicked.size;
+      const count = document.getElementById('vocabPickCount');
+      if (count) count.textContent = `已选 ${n}`;
+      document.querySelectorAll('.vocab-grade').forEach(b => { b.disabled = n === 0; });
+    }
+    async function gradeVocabPicked(grade) {
+      if (!vocabPicked.size) { showToast('先勾几个词'); return; }
+      if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('需要本地后端才能改状态'); return; }
+      const words = [...vocabPicked];
+      let ok = 0;
+      for (const word of words) {
+        try {
+          const res = await fetch('/api/vocab/review', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word, grade })
+          });
+          if (res.ok) ok += 1;
+        } catch (e) {}
+      }
+      vocabPicked = new Set();
+      showToast(`已记录 ${ok} / ${words.length} 个词`);
+      await loadVocab();
+    }
     function renderVocab() {
       const list = document.getElementById('vocabList');
       const stats = document.getElementById('vocabStats');
@@ -2779,11 +2820,14 @@
       const btnCls = (active, tone) => active
         ? `px-2 py-0.5 rounded-lg text-[11px] font-bold ${tone}`
         : 'px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-500 hover:bg-slate-50';
+      vocabPicked = new Set([...vocabPicked].filter(w => shown.some(i => i.word === w)));
       list.innerHTML = shown.map(i => {
         const st = vocabStateOf(i);
         const due = i.due_now ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold">到期</span>' : '';
-        return `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-start justify-between gap-3">
-          <div class="min-w-0">
+        const picked = vocabPicked.has(i.word);
+        return `<div class="p-3 rounded-xl border ${picked ? 'border-teal-300 bg-teal-50/40' : 'border-slate-200 bg-slate-50/60'} flex items-start justify-between gap-3">
+          <input type="checkbox" data-vocab-pick="${escapeHtml(i.word)}" ${picked ? 'checked' : ''} class="mt-0.5 rounded accent-teal-600 shrink-0" />
+          <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full ${dot[st]}"></span>
               <span class="text-sm font-semibold text-slate-900">${escapeHtml(i.word)}</span>
@@ -2805,6 +2849,7 @@
           </div>
         </div>`;
       }).join('');
+      updateVocabPickedUI();
     }
 
     // ---------- 录音留存（默认临时，可开启自动保存） ----------
@@ -3963,6 +4008,31 @@
       };
     }
 
+    function renderExamTrend(stats) {
+      const box = document.getElementById('examTrend');
+      if (!box) return;
+      if (!stats || !stats.runs) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        days.push({ key, label: key.slice(5).replace('-', '/'), q: (stats.days[key] || {}).q || 0, r: (stats.days[key] || {}).r || 0 });
+      }
+      box.classList.remove('hidden');
+      box.innerHTML = `<div class="text-[10px] text-slate-400 mb-1">近 7 天正确率</div>
+        <div class="flex items-end gap-1.5 h-16">${days.map(d => {
+          const pct = d.q ? Math.round((d.r / d.q) * 100) : null;
+          const h = pct === null ? 4 : Math.max(6, Math.round(pct * 0.48));
+          const tone = pct === null ? 'bg-slate-200' : pct >= 85 ? 'bg-emerald-400' : pct >= 60 ? 'bg-amber-400' : 'bg-rose-400';
+          return `<div class="flex-1 flex flex-col items-center justify-end gap-0.5" title="${d.label} · ${d.q ? d.q + ' 题 · ' + pct + '%' : '没做题'}">
+            <span class="text-[9px] text-slate-400">${pct === null ? '' : pct}</span>
+            <div class="w-full rounded-t ${tone}" style="height:${h}px"></div>
+            <span class="text-[9px] text-slate-400">${d.label}</span>
+          </div>`;
+        }).join('')}</div>`;
+    }
+
     function renderExamList() {
       const box = document.getElementById('examList');
       const totals = document.getElementById('examTotals');
@@ -3971,6 +4041,7 @@
       const qTotal = sets.reduce((a, s) => a + (s.questions || []).length, 0);
       if (totals) totals.textContent = `${sets.length} 套 · ${qTotal} 题`;
       const stats = examStats();
+      renderExamTrend(stats);
       const statsLine = document.getElementById('examStatsLine');
       if (statsLine) {
         statsLine.textContent = stats.runs
@@ -6441,6 +6512,18 @@
       showToast(`已删除 ${localIds.length} 篇`);
     }
 
+    let librarySort = 'default';
+    function passageLastAt(p) {
+      let t = Number((state.reviews || {})[p.id] && state.reviews[p.id].lastAt) || 0;
+      const prefix = p.id + '::';
+      Object.keys(state.sentenceReviews || {}).forEach(k => {
+        if (!k.startsWith(prefix)) return;
+        const at = Number((state.sentenceReviews[k] || {}).lastAt) || 0;
+        if (at > t) t = at;
+      });
+      return t;
+    }
+
     function renderPassageList() {
       const showArchived = Boolean(state.showArchived);
       const all = getAllPassages();
@@ -6457,11 +6540,23 @@
         ? byCat.filter(p => hitSentence(p) || [p.title, p.subtitle, p.source, p.category].filter(Boolean).some(t => String(t).toLowerCase().includes(q)))
         : byCat;
       const filtered = showArchived ? byQuery : byQuery.filter(p => !isArchived(p.id));
+      const sorted = filtered.slice();
+      if (librarySort === 'difficulty') {
+        sorted.sort((a, b) => passageDifficulty(b).score - passageDifficulty(a).score);
+      } else if (librarySort === 'progress') {
+        const pctOf = p => {
+          const n = ((state.mastered || {})[p.id] || []).length;
+          return (p.sentences || []).length ? n / p.sentences.length : 0;
+        };
+        sorted.sort((a, b) => pctOf(a) - pctOf(b));
+      } else if (librarySort === 'recent') {
+        sorted.sort((a, b) => passageLastAt(b) - passageLastAt(a));
+      }
       document.getElementById('libraryCount').textContent = `${filtered.length} 篇`;
       renderArchiveState();
       const html = filtered.length === 0
         ? `<div class="text-xs text-slate-400 text-center py-6">该分类暂无篇目，可点击顶部“官方音频源”或“导入”添加</div>`
-        : filtered.map(p => {
+        : sorted.map(p => {
             const isActive = p.id === state.activeId;
             const picked = batchSel.has(p.id);
             const masteredArr = state.mastered[p.id] || [];
@@ -9391,6 +9486,28 @@ In conclusion, I believe a balance is needed. Universities should let students c
         updateEssayCount();
         runEssayAnalyze();
       });
+      document.getElementById('btnEssayExportAll').addEventListener('click', () => {
+        const list = state.essayHistory || [];
+        if (!list.length) { showToast('还没有写作历史'); return; }
+        const label = { task1: 'Task 1', task2: 'Task 2', general: 'General' };
+        const md = [`# 写作历史（${list.length} 篇）`, ''];
+        list.forEach(h => {
+          const when = new Date(h.at).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+          md.push(`## ${label[h.task] || h.task} · ${when}`);
+          md.push('');
+          md.push(`- 字数：${h.words}${h.target ? ` / 目标 ${h.target}` : ''}${h.meetsTarget ? '（达标）' : ''}`);
+          md.push(`- 段落 ${h.paragraphs} · 句子 ${h.sentences} · 平均句长 ${h.avgSentenceWords} 词 · 长句占比 ${Math.round((h.longRatio || 0) * 100)}%`);
+          md.push(`- TTR ${h.ttr} · 连接词 ${h.linkersKinds || 0} 种 · 可改点 ${h.issueCount || 0} 处`);
+          if (h.ai && h.ai.band !== null && h.ai.band !== undefined) md.push(`- AI band：${h.ai.band}${h.ai.summary ? ' · ' + h.ai.summary : ''}`);
+          md.push('');
+          md.push('> ' + String(h.text || '').replace(/\n/g, '\n> '));
+          md.push('');
+          md.push('---');
+          md.push('');
+        });
+        showToast(downloadText(`写作历史_${todayKey()}.md`, md.join('\n'), 'text/markdown;charset=utf-8') ? `已导出 ${list.length} 篇` : '导出失败');
+      });
+
       document.getElementById('btnEssayExport').addEventListener('click', () => {
         if (!essayResult) { showToast('先点一次「体检」'); return; }
         const md = WritingCoach.toMarkdown(essayResult, essayText());
@@ -9408,6 +9525,23 @@ In conclusion, I believe a balance is needed. Universities should let students c
         await loadVocab();
       });
       document.getElementById('btnCloseVocab').addEventListener('click', () => document.getElementById('vocabModal').classList.add('hidden'));
+      document.getElementById('vocabList').addEventListener('change', e => {
+        const box = e.target.closest('[data-vocab-pick]');
+        if (!box) return;
+        const word = box.dataset.vocabPick;
+        if (box.checked) vocabPicked.add(word); else vocabPicked.delete(word);
+        renderVocab();
+      });
+      document.getElementById('btnVocabPickAll').addEventListener('click', () => {
+        const shown = vocabItems.filter(i => vocabSource === 'all' || (i.source_pid || '') === vocabSource);
+        const allPicked = shown.length && shown.every(i => vocabPicked.has(i.word));
+        if (allPicked) vocabPicked = new Set();
+        else shown.forEach(i => vocabPicked.add(i.word));
+        renderVocab();
+      });
+      document.querySelectorAll('.vocab-grade').forEach(btn => {
+        btn.addEventListener('click', () => gradeVocabPicked(Number(btn.dataset.vocabGrade)));
+      });
       document.getElementById('vocabSourceFilter').addEventListener('change', e => {
         vocabSource = e.target.value;
         renderVocab();
@@ -9823,6 +9957,10 @@ In conclusion, I believe a balance is needed. Universities should let students c
       });
       document.getElementById('librarySearch').addEventListener('input', e => {
         libraryQuery = e.target.value;
+        renderPassageList();
+      });
+      document.getElementById('librarySort').addEventListener('change', e => {
+        librarySort = e.target.value;
         renderPassageList();
       });
       document.getElementById('btnBatchMode').addEventListener('click', () => toggleBatchMode());

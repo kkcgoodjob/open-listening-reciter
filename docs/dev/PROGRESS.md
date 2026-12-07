@@ -835,3 +835,27 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做了什么**：`vocabSource` + `#vocabSourceFilter`，每次 `renderVocab()` 按 `source_pid` 聚合并用 `getAllPassages()` 取标题，选项带数量；已删篇目的词归入「已不在素材库」；与三色筛选叠加，空态文案区分「本为空」和「筛没了」。
 
 **验收**：`ui.test.js` 1 条（3 个选项、选 p_b 后只剩 beta）。
+
+### 2026-12-07 · #56 真题库 7 天趋势
+
+**做了什么**：`renderExamTrend(stats)` 从 `examStats().days` 取近 7 天题量与正确数，画 7 根柱子（高度按正确率比例，最高约 48px），颜色 ≥85% 绿、≥60% 黄、其余红；没做题的那天 4px 灰条。无做题记录时整块隐藏。
+
+**验收**：`ui.test.js` 1 条（7 根柱、显示 80、近 7 天标题）。
+
+### 2026-12-07 · #57 生词本批量改状态
+
+**做了什么**：`vocabPicked` 存勾选词，行首复选框；工具栏「全选」（当前筛选下全选/取消）、认识/模糊/不认识三个按钮逐个 `POST /api/vocab/review`（grade 2/1/0），完成后清空选择并 `loadVocab()` 刷新。筛选变化时自动剔除不可见词，避免误改。
+
+**验收**：`ui.test.js` 1 条（全选 3 个、点认识后 3 次 POST 且 grade 都是 2）。
+
+### 2026-12-07 · #58 写作历史整包导出
+
+**做了什么**：`#btnEssayExportAll` 把 `state.essayHistory` 拼成 Markdown：标题汇总 + 每篇二级标题（任务 + 时间）、指标行、可选 AI band 与摘要、全文引用，末尾分隔线；走 `downloadText`。
+
+**验收**：`ui.test.js` 1 条（替换 `downloadText` 抓内容，断言 2 篇、Task 1、AI 6.5、正文）。
+
+### 2026-12-07 · #59 素材库排序
+
+**做了什么**：`librarySort` + `#librarySort`，默认保持原顺序；难度按 `passageDifficulty().score` 降序；进度按已掌握/总句数升序（最落后的先出现）；最近学习按 `passageLastAt()` 降序（篇目复习 `state.reviews` 与句子复习 `state.sentenceReviews` 取最大 `lastAt`）。只影响渲染顺序，不改任何数据。
+
+**验收**：`ui.test.js` 1 条（进度排序把 0/1 句的篇目排第一）。

@@ -48,6 +48,10 @@
 | 词级 diff | `static/writing.js`、`static/index.html` | `wordDiff` / `wordTokens` / `joinTokens`；对比面板 `compareEssays` 里渲染 `del` / `ins` | 在用 |
 | 真题库做题统计 | `static/index.html` | `examStats`（累计次数/题量/正确率）；`renderExamList` 里 `#examStatsLine` 与每套「近 N 次」 | 在用 |
 | 生词本按篇目筛选 | `static/index.html` | `vocabSource` / `renderVocab`（`#vocabSourceFilter`，按 `source_pid` 对照 `getAllPassages()`） | 在用 |
+| 真题库 7 天趋势 | `static/index.html` | `renderExamTrend`（`examStats().days`，`#examTrend`） | 在用 |
+| 生词本批量改状态 | `static/index.html` | `vocabPicked` / `gradeVocabPicked` / `updateVocabPickedUI`（`POST /api/vocab/review`） | 在用 |
+| 写作历史导出整包 | `static/index.html` | `#btnEssayExportAll` 监听（Markdown 由 `downloadText` 落盘） | 在用 |
+| 素材库排序 | `static/index.html` | `librarySort` / `passageLastAt` / `renderPassageList`（`#librarySort`） | 在用 |
 
 口径提醒：音素给的是**目标读音**（cmudict 优先、规则兜底，`source` 字段可区分），不是对录音的音素识别；真题库**不内置任何题**，只提供导入与批改流程。
 
