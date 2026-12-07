@@ -102,6 +102,7 @@ Get-FileHash .\OpenListeningReciter-offline-v0.1.0.zip -Algorithm SHA256
 - **写作历史**：每次体检自动记账，可载入旧版重改；勾两版能逐项对比字数、句长、TTR、连接词与可改点。
 - **AI 批改（可选）**：设置里填任意 OpenAI 兼容接口（DeepSeek / 硅基流动 / 本地 Ollama），写作面板多出「AI 批改」，给 band 估计与原文引用级改法；不配置就只有本地规则，完全不联网。
 - **本地优先**：key 只存本机 `data/ai_config.json`；云端版未上线，能力清单走 `/api/entitlement`，接云端时不用改 UI。
+- **AI 结果留档**：AI 批改的 band 与建议写进写作历史，载入旧版能恢复；两版对比会多一行 AI band。
 
 ## 当前边界
 

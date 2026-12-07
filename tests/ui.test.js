@@ -1673,3 +1673,37 @@ test('AI 批改：配置后能把 band、原文引用与建议渲染出来', asy
     page.close();
   }
 });
+
+test('AI 批改结果写进历史，载入旧版能带回 AI 反馈', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/ai/status': () => ({ ok: true, status: 200, json: async () => ({ configured: true, model: 'deepseek-chat', key_set: true, key_tail: '****abcd' }) }),
+      '/api/writing/review': () => ({ ok: true, status: 200, json: async () => ({
+        ok: true, source: 'ai', model: 'deepseek-chat', band: 6.5,
+        band_note: 'AI 估计分', summary: '结构清楚，但论证略空。',
+        strengths: ['立场明确'],
+        fixes: [{ quote: 'a balance is needed', issue: '论点太笼统', suggestion: '补一个具体场景' }],
+        next_steps: ['每个主体段加一个例子']
+      }) })
+    }
+  });
+  try {
+    page.click('#btnOpenWriting');
+    await page.settle(6);
+    page.eval("const el = document.getElementById('essayInput'); el.value = 'Some people believe that university students should study whatever they like. Others disagree.'; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    page.click('#btnEssayAnalyze');
+    page.click('#btnEssayAi');
+    await page.settle(10);
+    assert.equal(page.eval('state.essayHistory.length'), 1);
+    assert.equal(page.eval('state.essayHistory[0].ai.band'), 6.5);
+    assert.match(page.text('#essayHistory'), /AI 6\.5/);
+    // 清掉当前 AI 面板，载入历史应恢复
+    page.eval("document.getElementById('essayAi').classList.add('hidden'); document.getElementById('essayAi').innerHTML=''; 1");
+    page.eval("document.querySelector('#essayHistory [data-load-essay]').click(); 1");
+    assert.equal(page.isHidden('#essayAi'), false);
+    assert.match(page.text('#essayAi'), /论点太笼统/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

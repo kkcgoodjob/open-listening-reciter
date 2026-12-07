@@ -264,6 +264,10 @@
       metric('连接词种类', kinds(oldR), kinds(newR), true, ' 种'),
       metric('可改点', issueN(oldR), issueN(newR), false, ' 处')
     ];
+    // 两版都有 AI 估计时才比 band，否则这一行没有意义
+    const oldBand = oldR.ai && typeof oldR.ai.band === 'number' ? oldR.ai.band : null;
+    const newBand = newR.ai && typeof newR.ai.band === 'number' ? newR.ai.band : null;
+    if (oldBand !== null && newBand !== null) rows.push(metric('AI band', oldBand, newBand, true));
     const improved = rows.filter(r => r.better === 'up').length;
     const worse = rows.filter(r => r.better === 'down').length;
     const verdict = improved > worse

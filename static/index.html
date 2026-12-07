@@ -8653,6 +8653,7 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || '批改失败');
           renderEssayAi(data);
+          recordEssayAI(data, text, document.getElementById('essayTask').value);
         } catch (err) {
           box.innerHTML = `<div class="text-[11px] text-rose-700">AI 批改没成功：${escapeHtml(String(err.message || err))}。规则体检不受影响。</div>`;
         } finally {
@@ -8732,6 +8733,27 @@ In conclusion, I believe a balance is needed. Universities should let students c
         saveState();
         renderEssayHistory();
       }
+      function recordEssayAI(d, text, task) {
+        const list = state.essayHistory || [];
+        let rec = list.find(x => x.text === text && x.task === task);
+        if (!rec) {
+          const base = WritingCoach.analyze(text, { task });
+          rec = essaySnapshot(base, text);
+          list.unshift(rec);
+        }
+        rec.ai = {
+          band: (d.band === null || d.band === undefined) ? null : Number(d.band),
+          model: d.model || '',
+          summary: (d.summary || '').slice(0, 240),
+          strengths: (d.strengths || []).slice(0, 4),
+          fixes: (d.fixes || []).slice(0, 4),
+          next_steps: (d.next_steps || []).slice(0, 3),
+          at: Date.now()
+        };
+        state.essayHistory = list.slice(0, 20);
+        saveState();
+        renderEssayHistory();
+      }
       function renderEssayHistory() {
         const box = document.getElementById('essayHistory');
         const list = state.essayHistory || [];
@@ -8748,6 +8770,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
                 <span class="text-slate-500 truncate flex-1">${escapeHtml((h.text || '').slice(0, 40))}…</span>
                 <span class="text-slate-400 shrink-0">TTR ${h.ttr}</span>
                 <span class="text-slate-400 shrink-0">${h.issueCount} 处</span>
+                ${h.ai && h.ai.band !== null && h.ai.band !== undefined ? `<span class="shrink-0 font-semibold text-violet-700">AI ${h.ai.band}</span>` : ''}
                 <button data-load-essay="${h.id}" class="shrink-0 text-sky-700 font-semibold hover:underline">载入</button>
                 <button data-del-essay="${h.id}" class="shrink-0 text-slate-400 hover:text-rose-600">删</button>
               </div>`;
@@ -8790,6 +8813,13 @@ In conclusion, I believe a balance is needed. Universities should let students c
         updateEssayCount();
         essayResult = WritingCoach.analyze(h.text, { task: h.task });
         renderEssayResult(essayResult);
+        const aiBox = document.getElementById('essayAi');
+        if (h.ai) {
+          renderEssayAi(h.ai);
+        } else {
+          aiBox.classList.add('hidden');
+          aiBox.innerHTML = '';
+        }
         showToast('已载入历史版本，可改完再体检');
       }
       function deleteEssayRecord(id) {

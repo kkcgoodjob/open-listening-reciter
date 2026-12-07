@@ -89,3 +89,18 @@ test('compare：平均句长变短算变好', () => {
   const d = WritingCoach.compare(longOne, shortOne);
   assert.equal(d.rows.find(r => r.label === '平均句长').better, 'up');
 });
+
+test('compare：两版都有 AI band 才比 band', () => {
+  const a = WritingCoach.analyze(ESSAY, { task: 'task2' });
+  const b = WritingCoach.analyze(ESSAY + ' Another sentence here.', { task: 'task2' });
+  a.ai = { band: 6.0 };
+  b.ai = { band: 6.5 };
+  const d = WritingCoach.compare(a, b);
+  const band = d.rows.find(r => r.label === 'AI band');
+  assert.ok(band, '两版都有 band 时应出现对比行');
+  assert.equal(band.better, 'up');
+
+  delete b.ai;
+  const d2 = WritingCoach.compare(a, b);
+  assert.equal(d2.rows.some(r => r.label === 'AI band'), false, '缺一侧 band 就不比');
+});

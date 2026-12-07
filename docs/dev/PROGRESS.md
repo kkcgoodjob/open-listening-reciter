@@ -47,6 +47,7 @@
 | 38 | AI 增强层（BYOK 配置 / 状态 / 连通测试 / 隐私掩码） | ✅ 已完成 | `backend/ai.py`、`backend/main.py`、`static/index.html`、`tests/test_ai.py` |
 | 39 | 写作 AI 批改（band 估计 + 引用级建议 + 失败降级） | ✅ 已完成 | `backend/ai.py`、`static/index.html`、`tests/test_ai.py`、`tests/ui.test.js` |
 | 40 | 能力清单与云端预留（`/api/entitlement`、`cloud_review`） | ✅ 已完成 | `backend/ai.py`、`docs/dev/AI.md` |
+| 41 | AI 反馈进写作历史（历史标记 / 载入恢复 / 对比加 band 行） | ✅ 已完成 | `static/index.html`、`static/writing.js`、`tests/ui.test.js`、`tests/writing.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -61,6 +62,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #41 AI 反馈进历史
+
+- **改了什么**：AI 批改结果持久化到对应历史记录，载入时恢复；历史行显示 AI band；两版对比新增 AI band 行。
+- **动了哪些文件**：`static/index.html`（`recordEssayAI`、历史行、载入恢复）、`static/writing.js`（`compare` 增补 band 行）、`tests/writing.test.js`（+1）、`tests/ui.test.js`（+1）。
+- **怎么验收**：node 192 条全绿；mock 接口下：体检 + AI 批改 → 历史 1 条且 `ai.band=6.5`，行内出现「AI 6.5」；清空面板后载入旧版，AI 反馈恢复。
+- **踩过的坑**：`recordEssay` 用 `Object.assign` 更新快照时若快照带空 `ai` 会覆盖已有 AI 结果；快照本身不带 `ai` 字段，靠这一点保住历史里的 AI 数据。
+- **还剩什么**：AI 结果不参与「规则指标趋势图」；换模型重批会覆盖上一条，不留多模型对比。
+
 
 ### 2026-12-07 · #38–#40 AI 增强层
 
