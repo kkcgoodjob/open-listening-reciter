@@ -845,6 +845,14 @@
           <button id="btnEssayExport" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold">导出 Markdown</button>
           <span id="essayMsg" class="text-[11px] text-slate-500"></span>
         </div>
+        <div class="rounded-xl border border-slate-200 p-3">
+          <div class="flex items-center justify-between mb-2">
+            <div class="text-xs font-bold text-slate-700">历史记录 <span id="essayHistoryCount" class="text-slate-400 font-normal">0 篇</span></div>
+            <button id="btnEssayCompare" class="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600">对比选中的两版</button>
+          </div>
+          <div id="essayHistory" class="space-y-1"></div>
+          <div id="essayCompare" class="hidden mt-2 rounded-lg border border-sky-200 bg-sky-50/50 p-2"></div>
+        </div>
         <div id="essayResult" class="hidden space-y-4">
           <div id="essayStats" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
           <div class="rounded-xl border border-slate-200 p-3">
@@ -1603,6 +1611,7 @@
       wordReviews: {},               // { word: {stage,lastAt,nextAt} } 错词也走艾宾浩斯
       customCategories: [],   // 用户自建分类
       audioKeepDays: 0,       // 缓存保留天数策略（0=不限），只清无引用的过期文件
+      essayHistory: [],       // 写作体检历史：[{id, at, task, text, words, ...}]，最多 20 条
       examSets: [],                  // 真题库：只有题目框架，题目由用户导入
       examAttempts: {},              // { examId: [{at,total,right,wrong:[no...]}] }
       compact: false,                // 紧凑侧栏
@@ -1669,6 +1678,7 @@
         customPassages: state.customPassages,
         customCategories: state.customCategories || [],
         audioKeepDays: Number(state.audioKeepDays) || 0,
+        essayHistory: (state.essayHistory || []).slice(0, 20),
         feedLinks: state.feedLinks || [],
         activeId: state.activeId,
         mastered: state.mastered,
@@ -8571,16 +8581,125 @@ In conclusion, I believe a balance is needed. Universities should let students c
         }
         document.getElementById('essayMsg').textContent = r.meetsTarget ? '字数达标' : `还差 ${r.target - r.words} 词`;
       }
+      function essaySnapshot(r, text) {
+        return {
+          id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          at: Date.now(),
+          task: r.task,
+          text,
+          words: r.words,
+          target: r.target,
+          meetsTarget: r.meetsTarget,
+          paragraphs: r.paragraphs,
+          sentences: r.sentences,
+          avgSentenceWords: r.avgSentenceWords,
+          longRatio: r.longRatio,
+          ttr: r.ttr,
+          linkersKinds: r.linkers.kinds,
+          linkersTotal: r.linkers.total,
+          issueCount: r.issues.length,
+          issueTypes: [...new Set(r.issues.map(i => i.type))]
+        };
+      }
+      function recordEssay(r, text) {
+        const list = state.essayHistory || [];
+        const same = list.find(x => x.text === text && x.task === r.task);
+        const snap = essaySnapshot(r, text);
+        if (same) {
+          Object.assign(same, snap, { id: same.id, at: snap.at });
+        } else {
+          list.unshift(snap);
+        }
+        state.essayHistory = list.slice(0, 20);
+        saveState();
+        renderEssayHistory();
+      }
+      function renderEssayHistory() {
+        const box = document.getElementById('essayHistory');
+        const list = state.essayHistory || [];
+        const count = document.getElementById('essayHistoryCount');
+        if (count) count.textContent = list.length + ' 篇';
+        if (!box) return;
+        box.innerHTML = list.length
+          ? list.map((h, i) => {
+              const when = new Date(h.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+              return `<div class="flex items-center gap-2 text-[11px] px-2 py-1.5 rounded-lg bg-slate-50">
+                <input type="checkbox" data-compare-id="${h.id}" class="rounded accent-sky-600" />
+                <span class="text-slate-400 shrink-0">${when}</span>
+                <span class="shrink-0 font-semibold ${h.meetsTarget ? 'text-emerald-700' : 'text-amber-700'}">${h.words} 词</span>
+                <span class="text-slate-500 truncate flex-1">${escapeHtml((h.text || '').slice(0, 40))}…</span>
+                <span class="text-slate-400 shrink-0">TTR ${h.ttr}</span>
+                <span class="text-slate-400 shrink-0">${h.issueCount} 处</span>
+                <button data-load-essay="${h.id}" class="shrink-0 text-sky-700 font-semibold hover:underline">载入</button>
+                <button data-del-essay="${h.id}" class="shrink-0 text-slate-400 hover:text-rose-600">删</button>
+              </div>`;
+            }).join('')
+          : '<div class="text-[11px] text-slate-400 px-1">还没有记录，体检一次就会存下来。</div>';
+      }
+      function essayFromHistory(id) {
+        const h = (state.essayHistory || []).find(x => x.id === id);
+        if (!h) return null;
+        // 历史里只存了指标，重新体检一遍拿完整结果，顺便保证和当前规则一致
+        return WritingCoach.analyze(h.text, { task: h.task });
+      }
+      function compareEssays() {
+        const ids = Array.from(document.querySelectorAll('#essayHistory [data-compare-id]:checked')).map(el => el.dataset.compareId);
+        const box = document.getElementById('essayCompare');
+        if (ids.length !== 2) { showToast('勾选两篇才能对比'); return; }
+        const list = state.essayHistory || [];
+        const a = list.find(x => x.id === ids[0]);
+        const b = list.find(x => x.id === ids[1]);
+        if (!a || !b) return;
+        // 用时间早的当基线
+        const [oldH, newH] = a.at <= b.at ? [a, b] : [b, a];
+        const diff = WritingCoach.compare(oldH, newH);
+        box.classList.remove('hidden');
+        box.innerHTML = `<div class="text-[11px] font-semibold text-sky-800 mb-1">${escapeHtml(diff.verdict)}</div>` +
+          diff.rows.map(r => {
+            const sign = r.delta > 0 ? '+' : '';
+            const tone = r.better === 'up' ? 'text-emerald-700' : r.better === 'down' ? 'text-rose-600' : 'text-slate-500';
+            return `<div class="flex items-center justify-between text-[11px] py-0.5">
+              <span class="text-slate-600">${escapeHtml(r.label)}</span>
+              <span class="text-slate-500">${escapeHtml(String(r.from))}${r.unit} → <span class="font-semibold ${tone}">${escapeHtml(String(r.to))}${r.unit}（${sign}${escapeHtml(String(r.delta))}${r.unit}）</span></span>
+            </div>`;
+          }).join('');
+      }
+      function loadEssayIntoEditor(id) {
+        const h = (state.essayHistory || []).find(x => x.id === id);
+        if (!h) return;
+        document.getElementById('essayInput').value = h.text;
+        document.getElementById('essayTask').value = h.task;
+        updateEssayCount();
+        essayResult = WritingCoach.analyze(h.text, { task: h.task });
+        renderEssayResult(essayResult);
+        showToast('已载入历史版本，可改完再体检');
+      }
+      function deleteEssayRecord(id) {
+        state.essayHistory = (state.essayHistory || []).filter(x => x.id !== id);
+        saveState();
+        renderEssayHistory();
+        const box = document.getElementById('essayCompare');
+        if (box) box.classList.add('hidden');
+      }
       function runEssayAnalyze() {
         const text = essayText();
         if (!text.trim()) { showToast('先把作文粘进来'); return; }
         const task = document.getElementById('essayTask').value;
         essayResult = WritingCoach.analyze(text, { task });
         renderEssayResult(essayResult);
+        recordEssay(essayResult, text);
       }
       document.getElementById('btnOpenWriting').addEventListener('click', () => {
         document.getElementById('writingModal').classList.remove('hidden');
         updateEssayCount();
+        renderEssayHistory();
+      });
+      document.getElementById('btnEssayCompare').addEventListener('click', compareEssays);
+      document.getElementById('essayHistory').addEventListener('click', e => {
+        const load = e.target.closest('[data-load-essay]');
+        if (load) { loadEssayIntoEditor(load.dataset.loadEssay); return; }
+        const del = e.target.closest('[data-del-essay]');
+        if (del) deleteEssayRecord(del.dataset.delEssay);
       });
       document.getElementById('btnCloseWriting').addEventListener('click', () => document.getElementById('writingModal').classList.add('hidden'));
       document.getElementById('essayInput').addEventListener('input', updateEssayCount);

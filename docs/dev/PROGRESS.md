@@ -42,6 +42,8 @@
 | 33 | 句子级搜索（命中句预览） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 34 | 批量归档（多篇一次归档、当前篇自动切换） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 35 | 写作体检（量化指标 + 机械错误 + Markdown 导出） | ✅ 已完成 | `static/writing.js`、`static/index.html`、`tests/writing.test.js`、`tests/ui.test.js` |
+| 36 | 写作历史（自动记账 / 载入 / 删除，同文不重复） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 37 | 两版对比（逐项 delta + 方向判定 + 结论） | ✅ 已完成 | `static/writing.js`、`static/index.html`、`tests/writing.test.js`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -56,6 +58,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #36–#37 写作历史与对比
+
+- **改了什么**：写作体检结果自动进历史，可载入旧版重改，可勾两版做逐项对比。
+- **动了哪些文件**：`static/writing.js`（`compare`）、`static/index.html`（`essayHistory` 状态、`recordEssay`/`renderEssayHistory`/`compareEssays`/`loadEssayIntoEditor`/`deleteEssayRecord`）、`tests/writing.test.js`（+3）、`tests/ui.test.js`（+2）。
+- **怎么验收**：node 188 条全绿；真机：示例 233 词 → 补一句 252 词，历史两条，对比出「4 项变好、1 项变差」，TTR 0.627→0.619 标红。
+- **踩过的坑**：历史快照和 `analyze()` 返回的对象形状不同（`linkersKinds` vs `linkers.kinds`），`compare()` 一开始直接读 `linkers.kinds` 会抛错；改成两种形状都能读。
+- **还剩什么**：历史只能本地存 20 条，没有按题目分组；没有词级 diff（只比指标）。
+
 
 ### 2026-12-07 · #33–#35 句子搜索 / 批量归档 / 写作体检
 

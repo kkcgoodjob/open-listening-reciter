@@ -65,3 +65,27 @@ test('analyze：同一段文字反复堆 very 会被点名', () => {
   const r = WritingCoach.analyze('It is very good. It is very useful. It is very important.', { task: 'task1' });
   assert.ok(r.issues.some(i => i.msg.includes('very')));
 });
+
+test('compare：新版本变好/变差能判对方向', () => {
+  const oldR = WritingCoach.analyze('I have a apple. It is very good. It is very useful.', { task: 'task1' });
+  const newR = WritingCoach.analyze(ESSAY, { task: 'task1' });
+  const d = WritingCoach.compare(oldR, newR);
+  const words = d.rows.find(r => r.label === '字数');
+  assert.equal(words.better, 'up', '字数变多应为变好');
+  const issues = d.rows.find(r => r.label === '可改点');
+  assert.equal(typeof issues.delta, 'number');
+  assert.ok(d.verdict.length > 0);
+});
+
+test('compare：缺一篇时给出提示而不是崩', () => {
+  const d = WritingCoach.compare(null, null);
+  assert.deepEqual(d.rows, []);
+  assert.match(d.verdict, /缺一篇/);
+});
+
+test('compare：平均句长变短算变好', () => {
+  const longOne = WritingCoach.analyze('This is an extremely long sentence that keeps going and going with many many words inside it because the writer never stops.', { task: 'task1' });
+  const shortOne = WritingCoach.analyze('This is short. It is clear. Readers like it.', { task: 'task1' });
+  const d = WritingCoach.compare(longOne, shortOne);
+  assert.equal(d.rows.find(r => r.label === '平均句长').better, 'up');
+});

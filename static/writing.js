@@ -238,5 +238,41 @@
     return lines.join('\n');
   }
 
-  return { VERSION, TARGETS, analyze, toMarkdown };
+  // 两版对比：只比能客观量化的项，delta 以「新 - 旧」为准
+  function compare(oldR, newR) {
+    if (!oldR || !newR) return { rows: [], verdict: '缺一篇结果，先各体检一次' };
+    const metric = (label, a, b, higherBetter, unit) => {
+      const delta = Math.round((b - a) * 1000) / 1000;
+      return {
+        label,
+        from: a,
+        to: b,
+        delta,
+        unit: unit || '',
+        better: delta === 0 ? 'same' : ((delta > 0) === higherBetter ? 'up' : 'down')
+      };
+    };
+    // 兼容两种形状：analyze() 的完整结果，以及历史里的精简快照（linkersKinds / issueCount）
+    const kinds = r => (r.linkers ? r.linkers.kinds : (r.linkersKinds || 0));
+    const issueN = r => (Array.isArray(r.issues) ? r.issues.length : (r.issueCount || 0));
+    const rows = [
+      metric('字数', oldR.words, newR.words, true),
+      metric('段落', oldR.paragraphs, newR.paragraphs, true),
+      metric('平均句长', oldR.avgSentenceWords, newR.avgSentenceWords, false, ' 词'),
+      metric('长句占比', Math.round(oldR.longRatio * 100), Math.round(newR.longRatio * 100), false, '%'),
+      metric('词汇多样性', oldR.ttr, newR.ttr, true),
+      metric('连接词种类', kinds(oldR), kinds(newR), true, ' 种'),
+      metric('可改点', issueN(oldR), issueN(newR), false, ' 处')
+    ];
+    const improved = rows.filter(r => r.better === 'up').length;
+    const worse = rows.filter(r => r.better === 'down').length;
+    const verdict = improved > worse
+      ? `共 ${improved} 项变好、${worse} 项变差，整体在往前走。`
+      : improved === worse
+        ? `变好 ${improved} 项、变差 ${worse} 项，各有取舍。`
+        : `变好 ${improved} 项、变差 ${worse} 项，这一版指标退步了，先看字数与句长是不是被改坏了。`;
+    return { rows, verdict };
+  }
+
+  return { VERSION, TARGETS, analyze, toMarkdown, compare };
 });

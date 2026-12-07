@@ -1579,3 +1579,51 @@ test('写作体检：粘作文→体检出指标与可改点，导出按钮可�
     page.close();
   }
 });
+
+test('写作历史：体检两次存两条，勾两版能对比差异', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnOpenWriting');
+    const write = (text) => {
+      page.eval(`const el = document.getElementById('essayInput'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1`);
+      page.click('#btnEssayAnalyze');
+    };
+    write('I have a apple. It is very good. It is very useful.');
+    write('In recent years, urban planners have paid increasing attention to public transport, because it reduces congestion. As a result, more residents choose to take the bus or the metro instead of driving.');
+    assert.equal(page.eval('state.essayHistory.length'), 2);
+    assert.match(page.text('#essayHistoryCount'), /2 篇/);
+    const ids = page.eval("state.essayHistory.map(h => h.id)");
+    page.eval(`document.querySelector('#essayHistory [data-compare-id="${ids[0]}"]').checked = true; document.querySelector('#essayHistory [data-compare-id="${ids[1]}"]').checked = true; 1`);
+    page.click('#btnEssayCompare');
+    assert.equal(page.isHidden('#essayCompare'), false);
+    assert.match(page.text('#essayCompare'), /字数/);
+    assert.match(page.text('#essayCompare'), /→/);
+    // 载入旧版本
+    const urbanId = page.eval("state.essayHistory.find(h => h.text.includes('urban planners')).id");
+    page.eval(`document.querySelector('#essayHistory [data-load-essay="${urbanId}"]').click(); 1`);
+    assert.ok(page.eval("document.getElementById('essayInput').value").includes('urban planners'));
+    // 同一段文字再体检一次不新增，只更新时间
+    page.click('#btnEssayAnalyze');
+    assert.equal(page.eval('state.essayHistory.length'), 2);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('写作历史：重复文本不重复记账，删除后列表更新', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnOpenWriting');
+    const text = 'Short essay. It has two sentences.';
+    page.eval(`const el = document.getElementById('essayInput'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1`);
+    page.click('#btnEssayAnalyze');
+    page.click('#btnEssayAnalyze');
+    assert.equal(page.eval('state.essayHistory.length'), 1);
+    page.eval("document.querySelector('#essayHistory [data-del-essay]').click(); 1");
+    assert.equal(page.eval('state.essayHistory.length'), 0);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
