@@ -371,6 +371,26 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `tokenize` 归一化分词 · `evaluate({sentences, transcript})` 把整篇参考词流与转写作一次单调对齐，返回 `completion / words{total,matched} / sentences[{hitRate,status}] / missedWords`。`status` 三档：`ok`(≥0.8) / `partial`(≥0.4) / `miss`。语序错乱会被算成漏词，不需要额外打顺序分。
 
+### `GrammarCore` — `static/grammar.js`（本句语法点）
+
+| 导出 | 用途 |
+| --- | --- |
+| `detect(en)` | 最多 3 条 `{key,label,note,use}`；`RULES` 顺序即优先级 |
+| `summary(en)` | 一句话摘要（"被动语态 + 完成时"），给提示用 |
+| `RULES` | 11 条规则表，含中文 `note`（为什么这么写）与 `use`（怎么用） |
+
+入口：`index.html`·`grammarChipsHtml()` → `sentenceCardHtml`，点击由 `bindGrammarChips()` 展开 `[data-gram-box]`。
+
+### `TopicBank` — `static/topics.js`（口语话题库）
+
+| 导出 | 用途 |
+| --- | --- |
+| `part1()` / `part3()` | 各 10 类，`{cat, qs}`，40 问 / 30 问 |
+| `part2()` / `cueCard(id)` | 16 张 cue card，`{id,title,bullets×4}` |
+| `allQuestions()` / `stats()` | 平铺 86 条 / 汇总 |
+
+入口：`#topicsModal` + `renderTopicBody()` + `startCuePhase('prep'|'speak')`（`CUE_PREP=60`/`CUE_SPEAK=120`），记录进 `state.topicLog`。
+
 ### `SubtitleCore` — `static/subtitle.js`（字幕解析）
 
 `parse(text, ext)` → `[{ en, cn, start, end }]`（srt / vtt / lrc 自动识别）· `mergeShort(cues, maxGap)` 合并过短相邻条。
@@ -526,6 +546,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 循环四档 | `index.html`·`state.loopMode` / `loopMode()` / `setLoopMode()` / `armSegmentStop` 分流 |
 | 难度自评 | `index.html`·`state.difficulty` / `setDifficulty` / `paintDifficulty`（`DIFFICULTY_GAP`/`DIFFICULTY_REPEATS`） |
 | 双语字幕 | `static/subtitle.js`·`isCjk` + `parseSrtLike` 按语种分行、`mergeShort` 带译文 |
+| 本句语法点 | `static/grammar.js`·`detect` + `index.html`·`grammarChipsHtml`/`bindGrammarChips` |
+| 口语话题库 / cue card 计时 | `static/topics.js` + `index.html`·`#topicsModal`/`renderTopicBody`/`startCuePhase` |
+| 背景音（粉噪/棕噪/雨声 + ducking） | `index.html`·`noiseBuffer`/`startNoise`/`cycleNoise`/`duckNoise`、`state.noiseKind` |
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |

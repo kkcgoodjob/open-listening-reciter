@@ -2861,3 +2861,71 @@ test('双语字幕：导入时用字幕自带译文，不覆盖成空', async ()
     page.close();
   }
 });
+
+test('语法点：句子卡上有 chip，点一下展开"为什么这么写 + 怎么用"', async () => {
+  const page = await mountPage();
+  try {
+    page.click('.step-tab[data-step="2"]');
+    await page.settle();
+    const chips = page.$$('#deepStudySentences .gram-chip');
+    assert.ok(chips.length > 0, '第一句有被动语态，应该出 chip');
+    assert.equal(page.isHidden('[data-gram-box="0"]'), true, '默认收起');
+    page.click('#deepStudySentences .gram-chip');
+    const box = page.text('[data-gram-box="0"]');
+    assert.equal(page.isHidden('[data-gram-box="0"]'), false);
+    assert.match(box, /怎么用/);
+    // 再点收起
+    page.click('#deepStudySentences .gram-chip');
+    assert.equal(page.isHidden('[data-gram-box="0"]'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('口语话题库：三个页签都能开，Part 2 能换 cue card 并显示计时环', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.isHidden('#topicsModal'), true);
+    page.click('#btnOpenTopics');
+    assert.equal(page.isHidden('#topicsModal'), false);
+    assert.match(page.text('#topicStats'), /Part 1 40 问/);
+    assert.ok(page.$$('#topicBody .en-lookup-text').length >= 40, 'Part 1 默认列出问题');
+
+    page.click('.topic-tab[data-tpart="2"]');
+    assert.equal(page.eval('state.tpPart'), 2);
+    assert.match(page.text('#topicBody'), /You should say/);
+    assert.ok(page.$('#cueRing') && page.$('#cueTime'), '要有倒计时环');
+    assert.equal(page.text('#cueTime'), '02:00');
+
+    const before = page.eval('state.tpCue');
+    page.click('#topicBody .cue-pick:not(:first-child)');
+    assert.notEqual(page.eval('state.tpCue'), before, '换卡要落到 state 并持久化');
+
+    page.click('.topic-tab[data-tpart="3"]');
+    assert.equal(page.eval('state.tpPart'), 3);
+    assert.ok(page.$$('#topicBody .en-lookup-text').length >= 30);
+
+    page.click('#btnCloseTopics');
+    assert.equal(page.isHidden('#topicsModal'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('背景音：按钮文案跟 state 走；没有 AudioContext 时拒绝开启并复位', async () => {
+  const page = await mountPage();
+  try {
+    assert.match(page.text('#btnNoise'), /背景音 关/);
+    page.eval("state.noiseKind = 'rain'; paintNoiseButton();");
+    assert.match(page.text('#btnNoise'), /背景音 雨声/);
+    page.eval("state.noiseKind = 'off'; paintNoiseButton();");
+    // jsdom 没有 AudioContext：点了要能优雅失败，不能把 state 停在开启态
+    page.click('#btnNoise');
+    assert.equal(page.eval('state.noiseKind'), 'off');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

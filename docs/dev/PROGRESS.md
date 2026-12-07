@@ -1057,3 +1057,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：`subtitle.js` 加 `isCjk()`；`parseSrtLike` 把块内正文按语种分成 `enParts` / `cnParts`，只有中文时当原文用；`mergeShort` 合并时 `cn` 一起拼，并加 `prevCjk === cueCjk` 条件避免中英混拼；导入侧 `cn: (c.cn && c.cn.trim()) || cnLines[i] || ''`，字幕自带的译文优先于手填的按行对应。
 
 **验收**：`subtitle.test.js` +3（双语拆分 / 只有中文 / 合并带译文），`ui.test.js` +1（页面内解析出 cn）。
+
+### 2026-12-07 · #80 本句语法点 / 口语话题库 / 背景音
+
+**需求（来源：竞品对比 §15 剩余选做 F7 / F1F2 / G10）**：精读时想直接知道"这句为什么这么写、口语里怎么用"；口语练 cue card 要有人掐 1 分钟准备 + 2 分钟陈述；背句子时想有点背景噪音但别盖住人声。
+
+**做法**：`grammar.js` 11 条规则（passive/subjunctive/inversion/cleft/modalperfect/perfect/relative/nounclause/comparison/adverbial/nonfinite）按"越具体越前"排，`detect()` 最多 3 条、命中虚拟语气时滤掉情态完成；`sentenceCardHtml` 在译文上方插 `grammarChipsHtml()`，`bindGrammarChips()` 事件委托展开 `[data-gram-box]`。`topics.js` 自写 40+16+30 条，Part 2 用 `CUE_PREP=60 / CUE_SPEAK=120` + 250ms tick 的 SVG dashoffset 环，阶段切换 880Hz、到点 520Hz，记录进 `state.topicLog`（上限 60）。背景音用 WebAudio 现场合成 2s 循环 buffer（粉噪走 Paul Kellet、棕噪积分、雨声过 bandpass 1200Hz），`shouldDuck()` 看 `isRecording` 与原生播放器 paused，播原声/录音时 gain 0.12→0.03。
+
+**验收**：`grammar.test.js` 8 条、`topics.test.js` 5 条、`ui.test.js` +3；前端 281 条全过，后端 47 条全过；vm 浏览器实测 chip 展开、cue 环从 01:00 倒数、背景音三档循环。

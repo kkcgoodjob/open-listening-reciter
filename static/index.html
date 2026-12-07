@@ -114,6 +114,10 @@
         <button id="btnGlobalSearchMobile" class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50" title="全文搜索（Ctrl+K）">
           <i data-lucide="search" class="w-4 h-4"></i>
         </button>
+        <button id="btnOpenTopics" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-50 text-sky-800 hover:bg-sky-100 text-xs sm:text-sm font-semibold transition" title="口语话题库：Part 1 短问、Part 2 cue card 计时、Part 3 追问">
+          <i data-lucide="mic" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">口语话题</span>
+        </button>
         <button id="btnOpenHardSentences" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 hover:bg-violet-100 text-xs sm:text-sm font-semibold transition">
           <i data-lucide="star" class="w-4 h-4"></i>
           <span class="hidden sm:inline">难句本/Anki</span>
@@ -389,6 +393,7 @@
                 <span>播放全文（原声）</span>
               </button>
               <button id="btnAutoGap" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition" title="每句播完停几秒，留给你跟读/复述；再点它切换档位">留白 0s</button>
+              <button id="btnNoise" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition" title="背景噪音：粉噪 / 棕噪 / 雨声（近似）；播原声或录音时自动压小">背景音 关</button>
               <button id="btnAutoRec" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition hidden" title="留白一开始就自动开录，说完静 1.2 秒自动停，再播下一句">自动开录</button>
               <span id="autoGapBadge" class="hidden px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-semibold"></span>
               <button id="btnStopAudio" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
@@ -798,6 +803,31 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Speaking Topics Modal (Part 1 / 2 / 3 + cue card timer) -->
+  <div id="topicsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="mic" class="w-4 h-4 text-sky-600"></i>
+            口语话题库
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5" id="topicStats">Part 1 / Part 2 cue card / Part 3 追问，全部按常见话题自写提纲</p>
+        </div>
+        <button id="btnCloseTopics" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-5 pt-3 flex items-center gap-2">
+        <div class="inline-flex rounded-xl border border-slate-200 overflow-hidden text-xs">
+          <button data-tpart="1" class="topic-tab px-3 py-1.5 font-semibold bg-sky-600 text-white">Part 1</button>
+          <button data-tpart="2" class="topic-tab px-3 py-1.5 font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">Part 2 · cue card</button>
+          <button data-tpart="3" class="topic-tab px-3 py-1.5 font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">Part 3</button>
+        </div>
+        <span class="text-[11px] text-slate-400">说到卡住就停，比背范文有用</span>
+      </div>
+      <div id="topicBody" class="p-5 overflow-y-auto space-y-3 text-sm text-slate-700"></div>
     </div>
   </div>
 
@@ -1906,6 +1936,10 @@
       wpm: 140,
       hintLevel: 0,          // 复述提示档：0 关 / 1 首词 / 2 关键词（主谓宾） / 3 全显示
       reciteSpan: 1,         // 复述范围：一次复述几句（1=按句，最多 4）
+      tpPart: 1,             // 口语话题库当前页签
+      tpCue: 'p2_place',     // 当前 cue card
+      topicLog: [],          // 口语练习记录：{id, at, prepSec, speakSec}
+      noiseKind: 'off',      // 背景音：off / pink / brown / rain
       difficulty: {},        // 句子难度自评：tsKey -> 1 轻松 / 2 一般 / 3 吃力（决定建议复述遍数与留白）
       hintUse: {},           // { "pid::idx": 最近一次录音用的提示档 }
       autoGap: 0,            // 每句播完留白秒数，0 = 关
@@ -1974,6 +2008,10 @@
         loopMode: state.loopMode || (state.loopSentence ? 'sentence' : 'off'),
         autoRec: Boolean(state.autoRec),
         difficulty: state.difficulty || {},
+        tpPart: Number(state.tpPart) || 1,
+        tpCue: state.tpCue || 'p2_place',
+        topicLog: (state.topicLog || []).slice(0, 60),
+        noiseKind: state.noiseKind || 'off',
         studySeconds: state.studySeconds,
         studyByDay: state.studyByDay || {},
         sentencesByDay: state.sentencesByDay || {},
@@ -8024,6 +8062,18 @@
       }
     }
 
+    /** 本句语法点 chip（只列命中的，最多 3 条）；点一下在下面展开解释 */
+    function grammarChipsHtml(en, idx) {
+      if (!window.GrammarCore) return '';
+      const hits = GrammarCore.detect(en);
+      if (!hits.length) return '';
+      return `<div class="flex flex-wrap items-center gap-1">
+          <span class="text-[10px] text-slate-400">语法</span>
+          ${hits.map(h => `<button data-gram="${h.key}" data-gi="${idx}" class="gram-chip px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] text-slate-600 hover:border-sky-300 hover:text-sky-700 transition">${escapeHtml(h.label)}</button>`).join('')}
+        </div>
+        <div data-gram-box="${idx}" class="hidden text-[11px] leading-relaxed text-sky-900 bg-sky-50/80 border border-sky-100 rounded-lg px-2 py-1.5"></div>`;
+    }
+
     function sentenceCardHtml(p, idx, masteredArr, hasAudio) {
       const s = p.sentences[idx];
       if (!s) return '';
@@ -8045,6 +8095,7 @@
                 </div>
                 <p class="en-lookup-text text-sm sm:text-base font-medium text-slate-900 leading-relaxed">${window.Gloss ? Gloss.wrap(s.en, idx) : escapeHtml(s.en)}</p>
                 ${state.showChunking && window.ChunkingCore ? `<p class="text-[11px] text-violet-700 bg-violet-50/80 rounded-lg px-2 py-1 leading-relaxed">意群：${escapeHtml(ChunkingCore.render(s.en))}</p>` : ''}
+                ${grammarChipsHtml(s.en, idx)}
                 ${state.showTranslation ? `<p class="gs-cn${s.cn ? '' : ' loading'}" data-idx="${idx}" data-filled="${s.cn ? '1' : '0'}">${s.cn ? escapeHtml(s.cn) : ''}</p>` : ''}
               </div>
               <div class="flex items-center gap-1 shrink-0">
@@ -8195,6 +8246,26 @@
       }
     }
 
+    function bindGrammarChips() {
+      const box = document.getElementById('deepStudySentences');
+      if (!box || !window.GrammarCore) return;
+      if (box.dataset.gramBound === '1') return;
+      box.dataset.gramBound = '1';
+      box.addEventListener('click', e => {
+        const chip = e.target.closest && e.target.closest('.gram-chip');
+        if (!chip) return;
+        const p = getActivePassage();
+        if (!p) return;
+        const idx = parseInt(chip.dataset.gi, 10) || 0;
+        const s2 = p.sentences[idx] || {};
+        const hit = GrammarCore.detect(s2.en).find(x => x.key === chip.dataset.gram);
+        const noteBox = box.querySelector(`[data-gram-box="${idx}"]`);
+        if (!hit || !noteBox) return;
+        noteBox.innerHTML = `<strong>${escapeHtml(hit.label)}</strong>：${escapeHtml(hit.note)}<br><span class="text-sky-700">怎么用：${escapeHtml(hit.use)}</span>`;
+        noteBox.classList.toggle('hidden');
+      });
+    }
+
     function renderStep2() {
       const p = getActivePassage();
       if (!p) return;
@@ -8224,6 +8295,7 @@
       const ck = document.getElementById('btnToggleChunking');
       if (ck) ck.innerHTML = `<i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5"></i><span>${state.showChunking ? '隐藏意群' : '显示出意群'}</span>`;
       if (window.Gloss) Gloss.onRender(p);
+      bindGrammarChips();
       if (state.paraMode === 'para') paintParaCn();
     }
 
@@ -8400,6 +8472,119 @@
       }
     }
 
+    // ---------- 背景噪音（白/粉/棕/雨声近似）：播原声与录音时自动 duck ----------
+    const NOISE_KINDS = ['off', 'pink', 'brown', 'rain'];
+    const NOISE_LABEL = { off: '关', pink: '粉噪', brown: '棕噪', rain: '雨声' };
+    const NOISE_LEVEL = 0.12;
+    const NOISE_DUCK = 0.03;
+    let noiseCtx = null;
+    let noiseGain = null;
+    let noiseSrc = null;
+
+    function noiseBuffer(ctx, kind) {
+      const len = Math.floor(ctx.sampleRate * 2);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        if (kind === 'pink') {
+          // Paul Kellet 的粉色噪声近似
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.96900 * b2 + white * 0.1538520;
+          b3 = 0.86650 * b3 + white * 0.3104856;
+          b4 = 0.55000 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.0168980;
+          d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+          b6 = white * 0.115926;
+        } else if (kind === 'brown') {
+          last = (last + 0.02 * white) / 1.02;
+          d[i] = last * 3.5;
+        } else {
+          d[i] = white * 0.5;   // rain 先当白噪，下面过带通
+        }
+      }
+      return buf;
+    }
+
+    function stopNoise() {
+      if (noiseSrc) { try { noiseSrc.stop(); } catch (e) {} noiseSrc.disconnect(); noiseSrc = null; }
+      if (noiseGain) { noiseGain.disconnect(); noiseGain = null; }
+      if (noiseCtx) { try { noiseCtx.close(); } catch (e) {} noiseCtx = null; }
+    }
+
+    function shouldDuck() {
+      const p = document.getElementById('nativeAudioPlayer');
+      return Boolean(isRecording || (p && !p.paused && !p.ended));
+    }
+
+    function duckNoise() {
+      if (!noiseGain) return;
+      try { noiseGain.gain.value = shouldDuck() ? NOISE_DUCK : NOISE_LEVEL; } catch (e) {}
+    }
+
+    function startNoise(kind) {
+      stopNoise();
+      if (kind === 'off') return false;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        noiseCtx = new AC();
+        noiseSrc = noiseCtx.createBufferSource();
+        noiseSrc.buffer = noiseBuffer(noiseCtx, kind);
+        noiseSrc.loop = true;
+        noiseGain = noiseCtx.createGain();
+        noiseGain.gain.value = shouldDuck() ? NOISE_DUCK : NOISE_LEVEL;
+        let node = noiseSrc;
+        if (kind === 'rain') {
+          const bp = noiseCtx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1200;
+          bp.Q.value = 0.6;
+          node.connect(bp);
+          node = bp;
+        }
+        node.connect(noiseGain).connect(noiseCtx.destination);
+        noiseSrc.start();
+        return true;
+      } catch (e) {
+        stopNoise();
+        return false;
+      }
+    }
+
+    function paintNoiseButton() {
+      const btn = document.getElementById('btnNoise');
+      if (!btn) return;
+      const kind = state.noiseKind || 'off';
+      btn.textContent = `背景音 ${NOISE_LABEL[kind] || '关'}`;
+      btn.className = kind === 'off'
+        ? 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 text-xs font-semibold transition';
+      btn.title = kind === 'off'
+        ? '背景噪音：粉噪 / 棕噪 / 雨声（近似）；播原声或录音时自动压小'
+        : '正在放背景音；播原声或录音时会自动压小，再点切换档位';
+    }
+
+    function cycleNoise() {
+      const cur = state.noiseKind || 'off';
+      const next = NOISE_KINDS[(NOISE_KINDS.indexOf(cur) + 1) % NOISE_KINDS.length];
+      state.noiseKind = next;
+      saveState();
+      const ok = startNoise(next);
+      if (next !== 'off' && !ok) {
+        state.noiseKind = 'off';
+        showToast('这台机器的浏览器没给音频权限，背景音开不起来');
+      } else if (next !== 'off') {
+        showToast(`背景音：${NOISE_LABEL[next]}（播原声 / 录音时会自动压小）`);
+      } else {
+        showToast('已关闭背景音');
+      }
+      paintNoiseButton();
+    }
+
     // ---------- 难度自评：吃力就多留白多复述，轻松就直接过 ----------
     const DIFFICULTY_LABELS = ['', '轻松', '一般', '吃力'];
     const DIFFICULTY_REPEATS = [0, 1, 2, 3];   // 建议复述遍数
@@ -8450,9 +8635,193 @@
       saveState();
       paintDifficulty();
       paintAutoGapButton();
+    paintNoiseButton();
       showToast(lv === 1
         ? '标成「轻松」：不留白，直接往下走'
         : `标成「${DIFFICULTY_LABELS[lv]}」：每句播完留 ${gap} 秒，建议复述 ${DIFFICULTY_REPEATS[lv]} 遍`);
+    }
+
+    // ---------- 口语话题库：Part 1 / Part 2 cue card 计时 / Part 3 ----------
+    const CUE_PREP = 60;    // 准备 1 分钟
+    const CUE_SPEAK = 120;  // 陈述 2 分钟
+    let cueTimer = null;
+    let cueState = null;    // {phase:'prep'|'speak', left, total}
+
+    function topicBeep(freq) {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const ctx = new AC();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq || 880;
+        gain.gain.value = 0.08;
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { try { osc.stop(); ctx.close(); } catch (e) {} }, 180);
+      } catch (e) {}
+    }
+
+    function paintTopicTabs() {
+      document.querySelectorAll('.topic-tab').forEach(btn => {
+        const n = parseInt(btn.dataset.tpart, 10);
+        btn.className = n === state.tpPart
+          ? 'topic-tab px-3 py-1.5 font-semibold bg-sky-600 text-white' + (n > 1 ? ' border-l border-sky-500' : '')
+          : 'topic-tab px-3 py-1.5 font-semibold bg-white text-slate-600 hover:bg-slate-50' + (n > 1 ? ' border-l border-slate-200' : '');
+      });
+      const st = document.getElementById('topicStats');
+      if (st && window.TopicBank) {
+        const s2 = TopicBank.stats();
+        const done = new Set((state.topicLog || []).map(x => x.id)).size;
+        st.textContent = `Part 1 ${s2.part1Questions} 问 / Part 2 ${s2.cueCards} 张 cue card / Part 3 ${s2.part3Questions} 问 · 已练 ${(state.topicLog || []).length} 次，覆盖 ${done} 题`;
+      }
+    }
+
+    function renderTopicBody() {
+      if (!window.TopicBank) return;
+      const box = document.getElementById('topicBody');
+      if (!box) return;
+      paintTopicTabs();
+      if (state.tpPart === 1) {
+        box.innerHTML = TopicBank.part1().map(g => `
+          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-1.5">
+            <div class="text-xs font-bold text-sky-700">${escapeHtml(g.cat)}</div>
+            ${g.qs.map(q => `<div class="flex items-start gap-2">
+              <span class="text-slate-300 text-xs mt-0.5">·</span>
+              <span class="en-lookup-text text-sm text-slate-800">${escapeHtml(q)}</span>
+            </div>`).join('')}
+          </div>`).join('');
+        return;
+      }
+      if (state.tpPart === 2) {
+        const cur = TopicBank.cueCard(state.tpCue) || TopicBank.part2()[0];
+        const log = (state.topicLog || []).filter(x => x.id === cur.id);
+        box.innerHTML = `
+          <div class="flex flex-wrap gap-1.5">
+            ${TopicBank.part2().map(c => `<button data-cue="${c.id}" class="cue-pick px-2 py-1 rounded-lg border text-[11px] font-semibold ${c.id === cur.id ? 'border-sky-400 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}">${escapeHtml(c.title.replace('Describe ', ''))}</button>`).join('')}
+          </div>
+          <div class="rounded-2xl border border-sky-200 bg-sky-50/50 p-4 space-y-2">
+            <div class="text-sm font-bold text-slate-900">${escapeHtml(cur.title)}</div>
+            <div class="text-xs text-slate-600">You should say:</div>
+            <ul class="text-sm text-slate-800 space-y-1 list-disc list-inside">
+              ${cur.bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="relative w-[132px] h-[132px] shrink-0">
+              <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90">
+                <circle cx="60" cy="60" r="54" fill="none" stroke="#e2e8f0" stroke-width="10"></circle>
+                <circle id="cueRing" cx="60" cy="60" r="54" fill="none" stroke="#0284c7" stroke-width="10"
+                  stroke-linecap="round" stroke-dasharray="339.29" stroke-dashoffset="0"></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span id="cueTime" class="text-xl font-bold text-slate-800 font-mono">02:00</span>
+                <span id="cuePhase" class="text-[11px] text-slate-500">准备好就开始</span>
+              </div>
+            </div>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btnCueStart" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">开始（先准备 60s）</button>
+                <button id="btnCueSpeak" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">直接开始陈述 120s</button>
+                <button id="btnCueReset" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-500 text-xs font-medium transition">重置</button>
+              </div>
+              <div class="text-[11px] text-slate-500">
+                这张练过 <strong>${log.length}</strong> 次${log.length ? `，最近一次陈述 ${log[log.length - 1].speakSec}s` : ''}。
+                说完点「直接开始陈述」前记得开录音自检。
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+      box.innerHTML = TopicBank.part3().map(g => `
+        <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-1.5">
+          <div class="text-xs font-bold text-sky-700">${escapeHtml(g.cat)}</div>
+          ${g.qs.map(q => `<div class="flex items-start gap-2">
+            <span class="text-slate-300 text-xs mt-0.5">·</span>
+            <span class="en-lookup-text text-sm text-slate-800">${escapeHtml(q)}</span>
+          </div>`).join('')}
+        </div>`).join('');
+    }
+
+    function paintCueTimer() {
+      const ring = document.getElementById('cueRing');
+      const t = document.getElementById('cueTime');
+      const ph = document.getElementById('cuePhase');
+      if (!ring || !t || !ph) return;
+      const total = cueState ? cueState.total : CUE_SPEAK;
+      const left = cueState ? cueState.left : CUE_SPEAK;
+      const ratio = Math.max(0, Math.min(1, left / total));
+      ring.setAttribute('stroke-dashoffset', String(339.29 * (1 - ratio)));
+      ring.setAttribute('stroke', cueState && cueState.phase === 'prep' ? '#f59e0b' : '#0284c7');
+      t.textContent = formatTime(Math.max(0, Math.round(left)));
+      ph.textContent = cueState ? (cueState.phase === 'prep' ? '准备中（可记笔记）' : '陈述中，别停') : '准备好就开始';
+    }
+
+    function stopCueTimer() {
+      if (cueTimer) { clearInterval(cueTimer); cueTimer = null; }
+    }
+
+    function startCuePhase(phase) {
+      stopCueTimer();
+      cueState = { phase, left: phase === 'prep' ? CUE_PREP : CUE_SPEAK, total: phase === 'prep' ? CUE_PREP : CUE_SPEAK };
+      paintCueTimer();
+      cueTimer = setInterval(() => {
+        if (!cueState) return;
+        cueState.left -= 0.25;
+        if (cueState.left <= 0) {
+          if (cueState.phase === 'prep') {
+            topicBeep(880);
+            startCuePhase('speak');
+            return;
+          }
+          topicBeep(520);
+          stopCueTimer();
+          const spent = CUE_SPEAK;
+          state.topicLog = (state.topicLog || []).concat({ id: state.tpCue, at: Date.now(), prepSec: CUE_PREP, speakSec: spent }).slice(-60);
+          saveState();
+          cueState = null;
+          paintCueTimer();
+          renderTopicBody();
+          showToast('两分钟到：这张 cue card 记一次，换一张继续');
+          return;
+        }
+        paintCueTimer();
+      }, 250);
+    }
+
+    function bindTopics() {
+      const modal = document.getElementById('topicsModal');
+      const openBtn = document.getElementById('btnOpenTopics');
+      if (openBtn) openBtn.addEventListener('click', () => {
+        modal.classList.remove('hidden');
+        renderTopicBody();
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('btnCloseTopics').addEventListener('click', () => {
+        stopCueTimer(); cueState = null;
+        modal.classList.add('hidden');
+      });
+      document.querySelectorAll('.topic-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.tpPart = parseInt(btn.dataset.tpart, 10) || 1;
+          stopCueTimer(); cueState = null;
+          saveState();
+          renderTopicBody();
+        });
+      });
+      document.getElementById('topicBody').addEventListener('click', e => {
+        const pick = e.target.closest && e.target.closest('.cue-pick');
+        if (pick) {
+          state.tpCue = pick.dataset.cue;
+          stopCueTimer(); cueState = null;
+          saveState();
+          renderTopicBody();
+          return;
+        }
+        if (e.target.id === 'btnCueStart') { startCuePhase('prep'); return; }
+        if (e.target.id === 'btnCueSpeak') { startCuePhase('speak'); return; }
+        if (e.target.id === 'btnCueReset') { stopCueTimer(); cueState = null; paintCueTimer(); return; }
+      });
     }
 
     function bindDifficulty() {
@@ -10370,6 +10739,14 @@
         showToast(`抽到第 ${idx + 1} 句，先别翻回去看原文`);
       });
       bindDifficulty();
+      const noiseBtn = document.getElementById('btnNoise');
+      if (noiseBtn) noiseBtn.addEventListener('click', cycleNoise);
+      const nativeP = document.getElementById('nativeAudioPlayer');
+      if (nativeP) {
+        nativeP.addEventListener('play', duckNoise);
+        nativeP.addEventListener('pause', duckNoise);
+        nativeP.addEventListener('ended', duckNoise);
+      }
       document.getElementById('btnToggleLoop').addEventListener('click', () => {
         const cur = loopMode();
         const next = LOOP_MODES[(LOOP_MODES.indexOf(cur) + 1) % LOOP_MODES.length];
@@ -11775,6 +12152,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     bindExam();
     bindPhoneme();
     bindHints();
+    bindTopics();
     bindAsrCompare();
     bindDualWave();
     paintAutoGapButton();
@@ -11806,6 +12184,8 @@ In conclusion, I believe a balance is needed. Universities should let students c
   <script src="/static/subtitle.js"></script>
   <script src="/static/recite.js"></script>
   <script src="/static/keywords.js"></script>
+  <script src="/static/grammar.js"></script>
+  <script src="/static/topics.js"></script>
   <script src="/static/chunking.js"></script>
   <script src="/static/prosody.js"></script>
   <script src="/static/filler.js"></script>
