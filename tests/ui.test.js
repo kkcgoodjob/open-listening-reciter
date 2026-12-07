@@ -1276,7 +1276,7 @@ test('星图：没有 canvas 时给提示不崩，数据点按掌握度算', asy
   }
 });
 
-test('复述提示：三级脚手架能逐级加码，且记住本句上次用了哪级', async () => {
+test('复述提示：四档脚手架逐级加码，第 2 档给主谓宾关键词', async () => {
   const page = await mountPage();
   try {
     page.click('.step-tab[data-step="4"]');
@@ -1286,17 +1286,41 @@ test('复述提示：三级脚手架能逐级加码，且记住本句上次用�
     assert.match(page.text('#hintBox'), /以「/);
     assert.match(page.text('#hintBox'), /共 \d+ 词/);
     page.click('.hint-btn[data-hint="2"]');
-    assert.match(page.text('#hintBox'), /关键词/);
-    assert.match(page.text('#hintBox'), /_/, '骨架要有下划线占位');
+    const kw = page.text('#hintBox');
+    assert.match(kw, /主/);
+    assert.match(kw, /谓/);
+    assert.match(kw, /宾/);
+    assert.doesNotMatch(kw, /_/, '关键词档不再用下划线骨架');
     page.click('.hint-btn[data-hint="3"]');
-    const box = page.text('#hintBox');
-    assert.ok(box.length > 0);
+    const full = page.text('#hintBox');
+    const en = page.eval('getActivePassage().sentences[0].en');
+    assert.ok(full.includes(en.slice(0, 20)), '全显示档要带英文原文');
     assert.equal(page.eval('state.hintLevel'), 3);
-    // 换句后提示面板跟着换，不残留上一句
     page.eval('state.sentenceIdx = 1; renderStep4();');
     assert.equal(page.isHidden('#hintBox'), false);
     page.click('.hint-btn[data-hint="0"]');
     assert.equal(page.isHidden('#hintBox'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('复述范围：切到 2 句后提示与播放都按整段走', async () => {
+  const page = await mountPage();
+  try {
+    page.click('.step-tab[data-step="4"]');
+    assert.equal(page.eval('state.reciteSpan'), 1);
+    assert.equal(page.isHidden('#btnPlaySpan'), true, '按句模式下不需要"播整段"');
+    page.click('.hint-btn[data-hint="3"]');
+    page.click('.span-btn[data-span="2"]');
+    assert.equal(page.eval('state.reciteSpan'), 2);
+    assert.equal(page.isHidden('#btnPlaySpan'), false);
+    const box = page.text('#hintBox');
+    const en1 = page.eval('getActivePassage().sentences[1].en');
+    assert.ok(box.includes(en1.slice(0, 15)), '第 2 档范围要覆盖到下一句');
+    page.click('.hint-btn[data-hint="2"]');
+    assert.match(page.text('#hintBox'), /2 句/);
     assertClean(page);
   } finally {
     page.close();
@@ -2701,6 +2725,73 @@ test('词条卡：「▶ 听这里」在没挂音频时说清怎么办，而不�
     page.click(page.$('#selTransPop [data-sp="play"]'));
     await page.settle();
     assert.match(page.text('#toast'), /原生音频|挂上/, '要告诉用户缺什么');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('自动开录：留白为 0 时不显示，开了之后入库并跟着留白档位走', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.isHidden('#btnAutoRec'), true, '没留白就没有自动开录');
+    page.click('#btnAutoGap');
+    assert.equal(page.isHidden('#btnAutoRec'), false);
+    assert.match(page.text('#btnAutoRec'), /关/);
+    page.click('#btnAutoRec');
+    assert.equal(page.eval('state.autoRec'), true);
+    assert.match(page.text('#btnAutoRec'), /开/);
+    // 关掉留白，按钮跟着隐藏
+    page.eval('state.autoGap = 0; paintAutoGapButton();');
+    assert.equal(page.isHidden('#btnAutoRec'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('录音：一个入口同时管开始与停止，没麦克风时安静失败', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.eval('typeof beginRecording'), 'function');
+    assert.equal(page.eval('typeof stopRecording'), 'function');
+    const ok = await page.eval('beginRecording({ auto: false })');
+    assert.equal(ok, false, 'jsdom 没有 getUserMedia，应该温和返回 false');
+    assert.equal(page.eval('isRecording'), false);
+    page.eval('stopRecording()');
+    assert.equal(page.eval('isRecording'), false, '空停止不能抛错');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('导入预检：贴一段英文就报句数/词数/生词占比', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnOpenImport');
+    assert.equal(page.isHidden('#importPreview'), true, '没内容先不占地方');
+    page.$('#importText').value = 'The government should invest more money. It is difficult to measure the impact of social media.';
+    page.eval('renderImportPreview()');
+    assert.equal(page.isHidden('#importPreview'), false);
+    const txt = page.text('#importPreview');
+    assert.match(txt, /2 句/);
+    assert.match(txt, /生词/);
+    assert.match(txt, /%/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('Anki 媒体包：按钮和文字导出并存，空难句本先劝住', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.eval('typeof exportAnkiMedia'), 'function');
+    assert.equal(page.eval('typeof exportAnkiTsv'), 'function');
+    page.click('#btnOpenHardSentences');
+    assert.equal(page.isHidden('#btnExportAnkiMedia'), false);
+    assert.match(page.text('#btnExportAnkiMedia'), /原声/);
     assertClean(page);
   } finally {
     page.close();

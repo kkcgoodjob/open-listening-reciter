@@ -389,6 +389,7 @@
                 <span>播放全文（原声）</span>
               </button>
               <button id="btnAutoGap" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition" title="每句播完停几秒，留给你跟读/复述；再点它切换档位">留白 0s</button>
+              <button id="btnAutoRec" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition hidden" title="留白一开始就自动开录，说完静 1.2 秒自动停，再播下一句">自动开录</button>
               <span id="autoGapBadge" class="hidden px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-semibold"></span>
               <button id="btnStopAudio" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
                 <i data-lucide="square" class="w-3.5 h-3.5"></i>
@@ -699,9 +700,19 @@
           <div id="hintBtns" class="inline-flex rounded-xl border border-slate-200 overflow-hidden">
             <button data-hint="0" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white">关</button>
             <button data-hint="1" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">首词</button>
-            <button data-hint="2" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">骨架</button>
-            <button data-hint="3" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">译文</button>
+            <button data-hint="2" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">关键词</button>
+            <button data-hint="3" class="hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">全显示</button>
           </div>
+          <span class="text-[11px] text-slate-400">范围</span>
+          <div id="reciteSpanBtns" class="inline-flex rounded-xl border border-slate-200 overflow-hidden">
+            <button data-span="1" class="span-btn px-2 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white">按句</button>
+            <button data-span="2" class="span-btn px-2 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">2 句</button>
+            <button data-span="3" class="span-btn px-2 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">3 句</button>
+            <button data-span="4" class="span-btn px-2 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50 border-l border-slate-200">4 句</button>
+          </div>
+          <button id="btnPlaySpan" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium transition" title="从本段第一句播到段尾">
+            <i data-lucide="play" class="w-3 h-3"></i><span>播整段</span>
+          </button>
           <span id="hintUsedTag" class="text-[11px] text-slate-400"></span>
         </div>
         <div id="hintBox" class="hidden rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-sm text-amber-900"></div>
@@ -764,11 +775,17 @@
       <div class="p-5 space-y-4 overflow-y-auto">
         <div id="hardSentencesList" class="space-y-2.5"></div>
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-slate-400">Anki 导入方式：文件 → 导入 → 选择导出的 .txt（Tab 分隔）</span>
-          <button id="btnExportAnki" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            <span>导出 Anki 卡片 (.txt)</span>
-          </button>
+          <span class="text-xs text-slate-400">Anki 导入：文件 → 导入 → 选 cards.tsv；media 里的 wav 拷进 collection.media</span>
+          <div class="flex items-center gap-2">
+            <button id="btnExportAnki" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-violet-200 text-violet-700 hover:bg-violet-50 text-xs font-semibold transition">
+              <i data-lucide="file-text" class="w-4 h-4"></i>
+              <span>只要文字 (.txt)</span>
+            </button>
+            <button id="btnExportAnkiMedia" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition" title="卡片 + 每句原声切片，解压后 tsv 和 media 一起进 Anki">
+              <i data-lucide="package" class="w-4 h-4"></i>
+              <span>导出带原声的卡片包 (.zip)</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1510,6 +1527,7 @@
           <div id="batchPanel" class="hidden space-y-1.5"></div>
         </div>
         </div>
+        <div id="importPreview" class="hidden rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-600 space-y-1.5"></div>
         <div class="flex justify-end gap-2 pt-2">
           <button id="btnCancelImport" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">取消</button>
           <button id="btnSaveImport" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">导入并开始背诵</button>
@@ -1875,9 +1893,11 @@
       clozeScope: 'sentence',
       clozeSeed: 1,
       wpm: 140,
-      hintLevel: 0,          // 复述提示档：0 关 / 1 首词 / 2 骨架 / 3 译文
+      hintLevel: 0,          // 复述提示档：0 关 / 1 首词 / 2 关键词（主谓宾） / 3 全显示
+      reciteSpan: 1,         // 复述范围：一次复述几句（1=按句，最多 4）
       hintUse: {},           // { "pid::idx": 最近一次录音用的提示档 }
       autoGap: 0,            // 每句播完留白秒数，0 = 关
+      autoRec: false,        // 留白一开始自动开录，静音自动收工
       // 快捷键：值为 "修饰键+KeyboardEvent.code"，界面里可重新录制
       hotkeys: {
         play: 'Ctrl+Space',
@@ -1939,6 +1959,7 @@
         hintLevel: Number(state.hintLevel) || 0,
         hintUse: state.hintUse || {},
         autoGap: Number(state.autoGap) || 0,
+        autoRec: Boolean(state.autoRec),
         studySeconds: state.studySeconds,
         studyByDay: state.studyByDay || {},
         sentencesByDay: state.sentencesByDay || {},
@@ -2455,6 +2476,97 @@
       a.download = `ielts_anki_cards_${new Date().toISOString().slice(0, 10)}.txt`;
       a.click();
       showToast(`已导出 ${lines.length} 张 Anki 卡片 (.txt)`);
+    }
+
+    /** 导入前先算：这篇有多少生词（生词 = 不在"认识"里的不重复词） */
+    function importPreviewStats(text) {
+      const sents = splitSentences(text || '').filter(x => x.trim());
+      const words = String(text || '').toLowerCase().match(/[a-z][a-z'-]*/g) || [];
+      const uniq = Array.from(new Set(words));
+      const knownSet = new Set(
+        (vocabItems || [])
+          .filter(i => i && i.last_grade === 2)
+          .map(i => String(i.word || '').toLowerCase())
+      );
+      // 功能词不算生词，否则每篇都顶着 the / of 报"生词很多"
+      const STOP = new Set(('the a an and or but if of to in on at for from by with is are was were be been ' +
+        'it this that these those i you he she they we my your his her their as not no so than then ' +
+        'there here do does did have has had will would can could should may might must').split(' '));
+      const fresh = uniq.filter(w => !knownSet.has(w) && !STOP.has(w));
+      const ratio = uniq.length ? fresh.length / uniq.length : 0;
+      return { sentences: sents.length, words: words.length, uniq: uniq.length, fresh, ratio };
+    }
+
+    function renderImportPreview() {
+      const box = document.getElementById('importPreview');
+      if (!box) return;
+      const text = (document.getElementById('importText').value || '').trim();
+      if (!text) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const st = importPreviewStats(text);
+      if (!st.uniq) { box.classList.add('hidden'); return; }
+      const pct = Math.round(st.ratio * 100);
+      const tone = pct >= 20 ? 'rose' : (pct >= 10 ? 'amber' : 'emerald');
+      const toneText = pct >= 20 ? '偏难，一进来会有点顶' : (pct >= 10 ? '有点挑战，正好练' : '生词不多，适合精听跟读');
+      const chips = st.fresh.slice(0, 10).map(w =>
+        `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">${escapeHtml(w)}</span>`
+      ).join('');
+      box.className = 'rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-600 space-y-1.5';
+      box.innerHTML = `<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span class="font-semibold text-slate-800">导入前预检</span>
+          <span>${st.sentences} 句 / ${st.words} 词</span>
+          <span class="text-slate-400">·</span>
+          <span>不重复 ${st.uniq} 个</span>
+          <span class="text-slate-400">·</span>
+          <span class="font-semibold text-${tone}-600">生词 ${st.fresh.length} 个（${pct}%）</span>
+          <span class="text-${tone}-600/80">${toneText}</span>
+        </div>
+        ${chips ? `<div class="flex flex-wrap gap-1">${chips}${st.fresh.length > 10 ? `<span class="text-slate-400">…还有 ${st.fresh.length - 10} 个</span>` : ''}</div>` : '<div class="text-emerald-600">这篇没有碰到生词表以外的词</div>'}`;
+    }
+
+    /** 带原声的 Anki 卡片包：后端切片 + 打包，浏览器只管下载 */
+    async function exportAnkiMedia() {
+      if (!state.hardSentences.length) { showToast('难句本为空，请先收藏几句再导出'); return; }
+      if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('媒体包要本地后端才能切音频，先启动一次程序'); return; }
+      const btn = document.getElementById('btnExportAnkiMedia');
+      const cards = state.hardSentences.map(item => {
+        const p = getAllPassages().find(x => x.id === item.pid);
+        const ts = p ? getSentenceTimestamp(p, item.idx) : { start: null, end: null };
+        return {
+          en: item.en, cn: item.cn || '', title: `${item.title || ''} · 第 ${item.idx + 1} 句`,
+          start: ts.start, end: ts.end,
+        };
+      });
+      const audioUrl = (() => {
+        const withAudio = state.hardSentences
+          .map(it => getAllPassages().find(x => x.id === it.pid))
+          .find(p => p && p.audioUrl);
+        if (!withAudio) return null;
+        return String(withAudio.audioUrl).startsWith('/audio/')
+          ? String(withAudio.audioUrl).split('/').pop()
+          : null;
+      })();
+      if (btn) { btn.disabled = true; btn.classList.add('opacity-60'); }
+      try {
+        const res = await fetch('/api/anki/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audio: audioUrl, name: 'ielts_cards', cards }),
+        });
+        if (!res.ok) throw new Error('export failed');
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `ielts_anki_pack_${new Date().toISOString().slice(0, 10)}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        showToast(audioUrl
+          ? `已导出 ${cards.length} 张卡（带原声切片），解压后按 README 导进 Anki`
+          : `已导出 ${cards.length} 张卡；这几篇没有原声音频，所以只有文字`);
+      } catch (err) {
+        showToast('导出失败：检查本地后端是否在线');
+      } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); }
+      }
     }
 
     // ---------- Quick Word Lookup ----------
@@ -8116,37 +8228,82 @@
       if (btn) btn.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>开始原速挑战</span>`;
     }
 
-    // ---------- 复述提示（三级脚手架：首词 → 骨架 → 译文） ----------
-    const HINT_LABELS = ['关', '首词', '骨架', '译文'];
-    const HINT_STOPWORDS = new Set(('a an the and or but so because if when while that this these those it its is are was were be been being am do does did have has had will would can could should may might must not no nor of in on at to for from by with about into over after before than as there here i you he she we they me him her us them my your his our their').split(' '));
+    // ---------- 复述提示（四档脚手架：关 → 首词 → 关键词（主谓宾） → 全显示） ----------
+    const HINT_LABELS = ['关', '首词', '关键词', '全显示'];
 
-    function skeletonOf(text) {
-      return String(text || '').split(/\s+/).filter(Boolean).map(w => {
-        const m = w.match(/[A-Za-z]/);
-        if (!m) return w;
-        return m[0].toLowerCase() + '_'.repeat(Math.max(0, w.replace(/[^A-Za-z]/g, '').length - 1)) + (/[,.;:!?]$/.test(w) ? w.slice(-1) : '');
-      }).join(' ');
+    /** 当前复述范围：从这一句起 N 句（N=1 就是按句） */
+    function reciteSpan(p, idx) {
+      const n = Math.max(1, Math.min(4, Number(state.reciteSpan) || 1));
+      const from = idx;
+      const to = Math.min(p.sentences.length - 1, idx + n - 1);
+      const list = [];
+      for (let i = from; i <= to; i++) list.push({ idx: i, s: p.sentences[i] || {} });
+      const words = list.reduce((a, x) => a + String(x.s.en || '').split(/\s+/).filter(Boolean).length, 0);
+      let seconds = null;
+      for (let i = from; i <= to; i++) {
+        const ts = getSentenceTimestamp(p, i);
+        if (ts.start !== null && ts.end !== null) seconds = (seconds || 0) + (ts.end - ts.start);
+      }
+      return { from, to, list, words, seconds, multi: to > from };
     }
 
-    function hintContent(level, s) {
-      const text = String((s && s.en) || '').trim();
+    function svoChip(label, text, tone) {
       if (!text) return '';
-      const words = text.split(/\s+/).filter(Boolean);
+      return `<span class="inline-flex items-baseline gap-1 px-1.5 py-0.5 rounded-md ${tone}">`
+        + `<span class="text-[9px] font-bold opacity-70">${label}</span>`
+        + `<span class="font-semibold">${escapeHtml(text)}</span></span>`;
+    }
+
+    function hintContent(level, span) {
+      const list = (span && span.list) || [];
+      if (!list.length) return '';
+      const first = list[0].s || {};
+      const firstText = String(first.en || '').trim();
+      const words = firstText.split(/\s+/).filter(Boolean);
       if (level === 1) {
-        const sec = Math.max(1, Math.round(words.length / (state.wpm || 140) * 60));
-        return `以「${words[0]}」开头 · 共 ${words.length} 词 · 原速约 ${sec} 秒`;
+        const sec = span.seconds ? Math.round(span.seconds) : Math.max(1, Math.round(span.words / (state.wpm || 140) * 60));
+        const where = span.multi ? `${list.length} 句 / ` : '';
+        return `以「${escapeHtml(words[0] || '')}」开头 · ${where}共 ${span.words} 词 · 原速约 ${sec} 秒`;
       }
       if (level === 2) {
-        const key = words.filter(w => !HINT_STOPWORDS.has(w.toLowerCase().replace(/[^a-z']/g, ''))).slice(0, 6);
-        return `关键词（${key.length} 个）：` + key.map(w => w[0].toLowerCase() + '…').join(' · ')
-          + `<div class="mt-1 font-mono text-xs tracking-wide text-amber-800/80">${escapeHtml(skeletonOf(text))}</div>`;
+        const rows = list.map(item => {
+          const d = (window.Keywords ? Keywords.digest(item.s.en) : null);
+          if (!d || !d.hasVerb) {
+            return `<div class="text-[11px] text-amber-800/70">第 ${item.idx + 1} 句：<span class="font-mono">${escapeHtml(String(item.s.en || '').slice(0, 40))}</span>…</div>`;
+          }
+          return `<div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] text-amber-700/60 w-8 shrink-0">${item.idx + 1}</span>
+            ${svoChip('主', d.subject, 'bg-white/80 text-amber-900 border border-amber-200')}
+            <span class="text-amber-400 text-[10px]">→</span>
+            ${svoChip('谓', d.verb, 'bg-indigo-50 text-indigo-800 border border-indigo-200')}
+            <span class="text-amber-400 text-[10px]">→</span>
+            ${svoChip('宾', d.object, 'bg-white/80 text-amber-900 border border-amber-200')}
+          </div>`;
+        }).join('');
+        return `<div class="text-[11px] text-amber-700/80 mb-1">只看主谓宾，能顺着这三块串下来就算过（${list.length} 句）</div>
+          <div class="space-y-1">${rows}</div>`;
       }
       if (level === 3) {
-        if (s && s.cn) return escapeHtml(s.cn);
-        return `<span class="text-xs text-amber-700/70">这句还没有译文，先给你整句骨架：</span>`
-          + `<div class="mt-1 font-mono text-xs tracking-wide">${escapeHtml(skeletonOf(text))}</div>`;
+        const rows = list.map(item => `
+          <div class="space-y-0.5">
+            <div class="text-sm text-slate-800 leading-relaxed">${escapeHtml(item.s.en || '')}</div>
+            <div class="text-[11px] text-slate-500">${item.s.cn ? escapeHtml(item.s.cn) : '<span class="text-slate-400">这句还没有译文</span>'}</div>
+          </div>`).join('');
+        return rows;
       }
       return '';
+    }
+
+    function renderReciteSpanBtns() {
+      const cur = Math.max(1, Math.min(4, Number(state.reciteSpan) || 1));
+      document.querySelectorAll('.span-btn').forEach(btn => {
+        const n = parseInt(btn.dataset.span, 10) || 1;
+        btn.className = n === cur
+          ? 'span-btn px-2 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white' + (n > 1 ? ' border-l border-indigo-500' : '')
+          : 'span-btn px-2 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50' + (n > 1 ? ' border-l border-slate-200' : '');
+      });
+      const play = document.getElementById('btnPlaySpan');
+      if (play) play.classList.toggle('hidden', cur === 1);
     }
 
     function renderHintPanel() {
@@ -8155,7 +8312,7 @@
       const tag = document.getElementById('hintUsedTag');
       if (!box || !p) return;
       const idx = state.sentenceIdx;
-      const s = p.sentences[idx] || {};
+      const span = reciteSpan(p, idx);
       const level = Math.max(0, Math.min(3, Number(state.hintLevel) || 0));
       document.querySelectorAll('.hint-btn').forEach(btn => {
         const lv = parseInt(btn.dataset.hint, 10);
@@ -8163,12 +8320,13 @@
           ? 'hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-600 text-white' + (lv ? ' border-l border-indigo-500' : '')
           : 'hint-btn px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 hover:bg-slate-50' + (lv ? ' border-l border-slate-200' : '');
       });
+      renderReciteSpanBtns();
       if (level === 0) {
         box.classList.add('hidden');
         box.innerHTML = '';
       } else {
         box.classList.remove('hidden');
-        box.innerHTML = hintContent(level, s);
+        box.innerHTML = hintContent(level, span);
       }
       if (tag) {
         const used = state.hintUse[tsKey(p.id, idx)];
@@ -8185,6 +8343,22 @@
           renderHintPanel();
         });
       });
+      document.querySelectorAll('.span-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.reciteSpan = parseInt(btn.dataset.span, 10) || 1;
+          saveState();
+          renderHintPanel();
+        });
+      });
+      const play = document.getElementById('btnPlaySpan');
+      if (play) {
+        play.addEventListener('click', () => {
+          const p = getActivePassage();
+          if (!p) return;
+          const span = reciteSpan(p, state.sentenceIdx);
+          playRangeAt(span.from, span.to);
+        });
+      }
     }
 
     // ---------- 自动留白：一句播完停 N 秒，再自动播下一句 ----------
@@ -8195,10 +8369,24 @@
 
     function cancelAutoGap(keepBadge) {
       if (autoGapTimer) { clearInterval(autoGapTimer); autoGapTimer = null; }
+      if (!keepBadge && typeof recAutoMode !== 'undefined' && recAutoMode && typeof stopRecording === 'function') stopRecording();
       autoGapLeft = 0;
       autoGapNext = null;
       const badge = document.getElementById('autoGapBadge');
       if (badge && !keepBadge) { badge.classList.add('hidden'); badge.textContent = ''; }
+    }
+
+    function paintAutoRecButton() {
+      const btn = document.getElementById('btnAutoRec');
+      if (!btn) return;
+      const gap = Number(state.autoGap) || 0;
+      btn.classList.toggle('hidden', !gap);
+      const on = !!state.autoRec;
+      btn.textContent = on ? '自动开录 开' : '自动开录 关';
+      btn.className = (on
+        ? 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold transition'
+        : 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition')
+        + (gap ? '' : ' hidden');
     }
 
     function paintAutoGapButton() {
@@ -8210,6 +8398,7 @@
         ? 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-700 text-xs font-semibold transition'
         : 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition';
       btn.title = gap ? `每句播完停 ${gap} 秒再自动下一句；点它切换档位` : '每句播完留几秒给你复述；点它切换档位';
+      paintAutoRecButton();
     }
 
     function scheduleAutoGap(idx) {
@@ -8221,6 +8410,9 @@
       cancelAutoGap(true);
       autoGapLeft = gap;
       autoGapNext = idx + 1;
+      if (state.autoRec && !isRecording && typeof beginRecording === 'function') {
+        beginRecording({ auto: true });
+      }
       if (badge) {
         badge.classList.remove('hidden');
         badge.textContent = `留白 ${autoGapLeft}s → 第 ${idx + 2} 句`;
@@ -8229,6 +8421,7 @@
         autoGapLeft -= 1;
         if (autoGapLeft <= 0) {
           const next = autoGapNext;
+          if (typeof stopRecording === 'function') stopRecording();
           cancelAutoGap();
           if (next !== null && Number(state.autoGap)) playSentenceAt(next);
           return;
@@ -9595,6 +9788,146 @@
       }
     }
 
+    // ---------- 录音：手动 / 留白自动 共用一套 ----------
+    let recAutoMode = false;      // 这次录音是"留白自动开的"吗
+    let recStream = null;
+    let recAudioCtx = null;
+    let recTimer = null;
+    let recSpoke = false;
+    let recSilentSince = 0;
+    const REC_SILENCE_MS = 1200;  // 说过话之后静这么久就当他讲完了
+
+    function paintRecordButton(rec) {
+    const btn = document.getElementById('btnRecordToggle');
+    if (!btn) return;
+    btn.innerHTML = rec
+      ? `<i data-lucide="square" class="w-4 h-4"></i><span>停止录音</span>`
+      : `<i data-lucide="mic" class="w-4 h-4"></i><span>开始录音自检</span>`;
+    btn.className = rec
+      ? 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition'
+      : 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition';
+    if (window.lucide) lucide.createIcons();
+    }
+
+    function stopSilenceWatch() {
+    if (recTimer) { clearInterval(recTimer); recTimer = null; }
+    if (recAudioCtx) { try { recAudioCtx.close(); } catch (e) {} recAudioCtx = null; }
+    }
+
+    /** 实时看音量：说过话之后静 1.2 秒就自动收工（只给自动开录用） */
+    function startSilenceWatch(stream) {
+    stopSilenceWatch();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      recAudioCtx = new AC();
+      const src = recAudioCtx.createMediaStreamSource(stream);
+      const analyser = recAudioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      recSpoke = false; recSilentSince = 0;
+      recTimer = setInterval(() => {
+        if (!isRecording) return;
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / buf.length);
+        const now = Date.now();
+        if (rms > 0.02) {
+          recSpoke = true; recSilentSince = 0;
+        } else if (recSpoke) {
+          if (!recSilentSince) recSilentSince = now;
+          else if (now - recSilentSince > REC_SILENCE_MS) stopRecording();
+        }
+      }, 120);
+    } catch (e) { stopSilenceWatch(); }
+    }
+
+    async function beginRecording(opts) {
+    const auto = !!(opts && opts.auto);
+    if (isRecording) return false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (!auto) showToast('当前环境未开放麦克风权限，本地浏览器打开即可录音自检');
+      return false;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      if (auto) {
+        state.autoRec = false; saveState(); paintAutoRecButton();
+        showToast('自动开录需要麦克风权限，已替你关掉');
+      } else {
+        showToast('未能获取麦克风权限');
+      }
+      return false;
+    }
+    const status = document.getElementById('recordStatus');
+    const player = document.getElementById('recordedAudioPlayer');
+    recStream = stream;
+    recAutoMode = auto;
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      stopSilenceWatch();
+      const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+      if (player) {
+        player.src = URL.createObjectURL(blob);
+        player.classList.remove('hidden');
+      }
+      stream.getTracks().forEach(t => t.stop());
+      recStream = null;
+
+      const key = recordingKey();
+      if (key && player) pushTake(key, player.src, blob);
+
+      if (state.autoSaveRecording && key) {
+        saveRecording(blob, key)
+          .then(() => paintRecordingRow())
+          .catch(() => showToast('自动保存录音失败，可点「保存这段录音」重试'));
+      } else {
+        paintRecordingRow();
+      }
+
+      asrWordTimes = [];
+      const asrBox = document.getElementById('asrCompareBox');
+      if (asrBox) { asrBox.classList.add('hidden'); asrBox.innerHTML = ''; }
+      if (status) status.textContent = '正在算语速与停顿…';
+      analyzeRecording(blob).then(() => {
+        if (status) status.textContent = '已出分：看下方「同速复述自检」，可回听对比';
+      }).catch(() => { if (status) status.textContent = '录音已生成，点击右侧播放器回听检查'; });
+    };
+    mediaRecorder.start();
+    isRecording = true;
+    {
+      const p0 = getActivePassage();
+      const k0 = p0 ? tsKey(p0.id, state.sentenceIdx) : null;
+      if (k0) {
+        const lv = Number(state.hintLevel) || 0;
+        if (lv > 0) state.hintUse[k0] = lv;
+        else delete state.hintUse[k0];
+        saveState();
+        renderHintPanel();
+      }
+    }
+    paintRecordButton(true);
+    if (status) status.textContent = auto ? '留白自动开录中…说完停一下就会自动收工' : '正在录音中... 试着不看稿原速背诵';
+    if (auto) startSilenceWatch(stream);
+    return true;
+    }
+
+    function stopRecording() {
+    stopSilenceWatch();
+    if (!isRecording || !mediaRecorder) { isRecording = false; paintRecordButton(false); return; }
+    try { mediaRecorder.stop(); } catch (e) {}
+    isRecording = false;
+    paintRecordButton(false);
+    const status = document.getElementById('recordStatus');
+    if (status) status.textContent = '录音已生成，点击右侧播放器回听检查';
+    }
+
     function bindEvents() {
       // Desktop Keyboard Shortcuts
       const isEditableTarget = t => {
@@ -9878,6 +10211,17 @@
       });
 
       // Sentence navigation & hard sentence star
+      const btnAutoRecEl = document.getElementById('btnAutoRec');
+      if (btnAutoRecEl) {
+        btnAutoRecEl.addEventListener('click', () => {
+          state.autoRec = !state.autoRec;
+          saveState();
+          paintAutoRecButton();
+          showToast(state.autoRec
+            ? `留白 ${state.autoGap}s 一开始就自动开录，说完静 ${REC_SILENCE_MS / 1000} 秒自动收工`
+            : '已关闭自动开录');
+        });
+      }
       document.getElementById('btnAutoGap').addEventListener('click', () => {
         const cur = Number(state.autoGap) || 0;
         const i = AUTO_GAP_STEPS.indexOf(cur);
@@ -10221,72 +10565,8 @@
       });
 
       document.getElementById('btnRecordToggle').addEventListener('click', async () => {
-        const btn = document.getElementById('btnRecordToggle');
-        const status = document.getElementById('recordStatus');
-        const player = document.getElementById('recordedAudioPlayer');
-        if (isRecording && mediaRecorder) {
-          mediaRecorder.stop();
-          isRecording = false;
-          btn.innerHTML = `<i data-lucide="mic" class="w-4 h-4"></i><span>开始录音自检</span>`;
-          btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition';
-          status.textContent = '录音已生成，点击右侧播放器回听检查';
-          if (window.lucide) lucide.createIcons();
-          return;
-        }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          showToast('当前环境未开放麦克风权限，本地浏览器打开即可录音自检');
-          return;
-        }
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          recordedChunks = [];
-          mediaRecorder = new MediaRecorder(stream);
-          mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
-          mediaRecorder.onstop = () => {
-            const blob = new Blob(recordedChunks, { type: 'audio/webm' });
-            player.src = URL.createObjectURL(blob);
-            player.classList.remove('hidden');
-            stream.getTracks().forEach(t => t.stop());
-
-            const key = recordingKey();
-            if (key) pushTake(key, player.src, blob);
-
-            if (state.autoSaveRecording && key) {
-              saveRecording(blob, key)
-                .then(() => paintRecordingRow())
-                .catch(() => showToast('自动保存录音失败，可点「保存这段录音」重试'));
-            } else {
-              paintRecordingRow();
-            }
-
-            asrWordTimes = [];
-            const asrBox = document.getElementById('asrCompareBox');
-            if (asrBox) { asrBox.classList.add('hidden'); asrBox.innerHTML = ''; }
-            status.textContent = '正在算语速与停顿…';
-            analyzeRecording(blob).then(() => {
-              status.textContent = '已出分：看下方「同速复述自检」，可回听对比';
-            }).catch(() => { status.textContent = '录音已生成，点击右侧播放器回听检查'; });
-          };
-          mediaRecorder.start();
-          isRecording = true;
-          {
-            const p0 = getActivePassage();
-            const k0 = p0 ? tsKey(p0.id, state.sentenceIdx) : null;
-            if (k0) {
-              const lv = Number(state.hintLevel) || 0;
-              if (lv > 0) state.hintUse[k0] = lv;
-              else delete state.hintUse[k0];
-              saveState();
-              renderHintPanel();
-            }
-          }
-          btn.innerHTML = `<i data-lucide="square" class="w-4 h-4"></i><span>停止录音</span>`;
-          btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition';
-          status.textContent = '正在录音中... 试着不看稿原速背诵';
-          if (window.lucide) lucide.createIcons();
-        } catch (err) {
-          showToast('未能获取麦克风权限');
-        }
+        if (isRecording) { stopRecording(); return; }
+        await beginRecording({ auto: false });
       });
 
       document.getElementById('takeList').addEventListener('click', e => {
@@ -10347,6 +10627,7 @@
       });
       document.getElementById('btnCloseHardModal').addEventListener('click', () => document.getElementById('hardSentencesModal').classList.add('hidden'));
       document.getElementById('btnExportAnki').addEventListener('click', exportAnkiTsv);
+      document.getElementById('btnExportAnkiMedia').addEventListener('click', exportAnkiMedia);
 
       // 生词本：三色状态（不认识 / 模糊 / 认识）+ 间隔重复评分
       // ---------- AI 增强（可选） ----------
@@ -11113,8 +11394,28 @@ In conclusion, I believe a balance is needed. Universities should let students c
         document.getElementById('importCn').value = '';
         document.getElementById('importAudioFile').value = '';
         document.getElementById('importSubtitleFile').value = '';
+        renderImportPreview();
         document.getElementById('importModal').classList.remove('hidden');
       });
+      {
+        const pip = document.getElementById('importText');
+        let pipTimer = null;
+        pip.addEventListener('input', () => {
+          clearTimeout(pipTimer);
+          pipTimer = setTimeout(renderImportPreview, 220);
+        });
+        document.getElementById('importSubtitleFile').addEventListener('change', async e => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) { renderImportPreview(); return; }
+          try {
+            const raw = await f.text();
+            const cues = window.SubtitleCore ? SubtitleCore.parse(raw, (f.name.split('.').pop() || '').toLowerCase()) : [];
+            const text = cues.length ? cues.map(c => c.en).join(' ') : raw;
+            document.getElementById('importText').value = text;
+            renderImportPreview();
+          } catch (err) {}
+        });
+      }
       document.getElementById('btnCloseImport').addEventListener('click', closeImport);
       document.getElementById('btnCancelImport').addEventListener('click', closeImport);
 
@@ -11389,6 +11690,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
   <script src="/static/report.js"></script>
   <script src="/static/subtitle.js"></script>
   <script src="/static/recite.js"></script>
+  <script src="/static/keywords.js"></script>
   <script src="/static/chunking.js"></script>
   <script src="/static/prosody.js"></script>
   <script src="/static/filler.js"></script>

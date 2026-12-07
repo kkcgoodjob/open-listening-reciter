@@ -362,6 +362,11 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 
 `Vocab.openWord(word)` 打开词典并查词 · `Vocab.open(tab)` 打开指定页签（`dict` / `book` / `review`）。面板内部状态自管，不与主 `state` 混。
 
+### `Keywords` — `static/keywords.js`（主谓宾抽取，复述提示第 2 档）
+
+`svo(sentence)` → `{subject, verb, object, tokens, hasVerb}` · `digest(sentence)` → 再加 `words` / `short`（面板一行用） · `isVerb` / `VERBS` 词表。
+规则顺序：先看「系动词 + 形容词表语」整块当谓语（`were reluctant` / `is interesting`），否则找第一个非助动词作主干；助动词链前向扩展（`has been` + `working` 进行时并进来）；主语在第一个介词/连词处截断、保留限定词（`The majority`）；宾语只收到介词/连词边界，`to + 动词` 仅在宾语为空时并入谓语。没谓语就退回"前三个实词当主语"，永远不留空。
+
 ### `ReciteCore` — `static/recite.js`（整篇背诵完成度）
 
 `tokenize` 归一化分词 · `evaluate({sentences, transcript})` 把整篇参考词流与转写作一次单调对齐，返回 `completion / words{total,matched} / sentences[{hitRate,status}] / missedWords`。`status` 三档：`ok`(≥0.8) / `partial`(≥0.4) / `miss`。语序错乱会被算成漏词，不需要额外打顺序分。
@@ -510,6 +515,9 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 拉取中心 / 缓存任务（进度、暂停、删除） | `backend/main.py`·`_run_cache_job` 一组 + `index.html`·`renderSavedLinks` / `pollCacheJobs` |
 | Whisper 安装进度 | `backend/main.py`·`_watch_whisper_install` / `_watch_model_progress` + `paintWhisper` |
 | 全文背诵完成度、三档判定阈值 | `static/recite.js`（`OK_RATE` / `PARTIAL_RATE` / `evaluate`）+ `index.html`·`finishRecite` |
+| 复述关键词（主谓宾） | `static/keywords.js`·`svo`/`digest` + `index.html`·`hintContent`（level 2/3） |
+| 复述范围与自动开录 | `index.html`·`reciteSpan` / `state.reciteSpan` / `beginRecording`·`startSilenceWatch` |
+| Anki 媒体包 | `POST /api/anki/export` → `_cut_wav`（fw decode_audio → av → ffmpeg） |
 | 意群怎么切、哪些词算边界 | `static/chunking.js`（`BREAK_WORDS` / `MAX_WORDS`） |
 | 语调曲线、F0 参数、DTW 相似度 | `static/prosody.js`（`DEFAULTS` / `compare` / `summarize`）+ `prosodyBlock` |
 | 六指标口径与卡片 | `static/report.js`·`buildMetrics` + `index.html`·`renderMetrics` |

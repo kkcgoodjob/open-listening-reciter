@@ -48,6 +48,11 @@
 | 39 | 写作 AI 批改（band 估计 + 引用级建议 + 失败降级） | ✅ 已完成 | `backend/ai.py`、`static/index.html`、`tests/test_ai.py`、`tests/ui.test.js` |
 | 40 | 能力清单与云端预留（`/api/entitlement`、`cloud_review`） | ✅ 已完成 | `backend/ai.py`、`docs/dev/AI.md` |
 | 41 | AI 反馈进写作历史（历史标记 / 载入恢复 / 对比加 band 行） | ✅ 已完成 | `static/index.html`、`static/writing.js`、`tests/ui.test.js`、`tests/writing.test.js` |
+| 42 | 复述关键词按主谓宾（第 2 档主/谓/宾 chip，第 3 档改"全显示"） | ✅ 已完成 | `static/keywords.js`、`static/index.html`、`tests/keywords.test.js`、`tests/ui.test.js` |
+| 43 | 复述范围自选（1/2/3/4 句 + 播整段） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 44 | 自动开录 + 静音收工（留白开始自动录，静 1.2s 停） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 45 | 导入前预检（句数/词数/生词占比 + 生词预览） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 46 | Anki 媒体包（cards.tsv + 每句 wav 切片 zip） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_anki_export.py`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -986,3 +991,42 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` +2；实机 6 秒探测音频、句 0.5–5.5s，「听这里」得到 2.8–4.1s 且 audio 真的在播（currentTime 3.7、paused false）。
 
+### 2026-12-07 · #75 复述关键词按主谓宾
+
+**需求**：复述提示里的"关键词"要按主谓宾抽，不是随便挑几个词。
+
+**做法**：新建 `static/keywords.js`（UMD），词表 `VERBS`（约 200 原形 + 派生变形 + 不规则表）+ `AUX`/`DET`/`BOUNDARY` 与形容词后缀判定。四轮调参修掉：`were reluctant` 被切成 `were`、`has been working` 把 working 当宾语、`is interesting` 把 interesting 当动词、主语丢限定词、宾语误吞 `to`。第 2 档渲染「主 → 谓 → 宾」三块 chip，第 3 档改"全显示"（原句 + 译文）。没谓语的名词短语退回"前三个实词当主语"，不空着。
+
+**验收**：`keywords.test.js` 5 条 + `ui.test.js` 2 条（四档逐级 + 范围）；8 个手测样例作为回归基线。
+
+### 2026-12-07 · #76 复述范围自选
+
+**需求**：不能一次只练一句，段落也要能整段复述。
+
+**做法**：`state.reciteSpan`（1/2/3/4）+ `reciteSpan(p, idx)` 汇总 `{from,to,list,words,seconds}`；提示面板按范围逐句列、`#btnPlaySpan` 走 `playRangeAt(from,to)`，按句模式隐藏该按钮。
+
+**验收**：`ui.test.js` 1 条（切 2 句后提示覆盖下一句、按钮出现）。
+
+### 2026-12-07 · #77 自动开录 + 静音收工
+
+**需求**：留白的时候还得自己按录音，手忙不过来；说完话就该自动停。
+
+**做法**：录音从按钮回调抽成顶层 `beginRecording({auto})` / `stopRecording()`，`paintRecordButton()` 管外观，`MediaRecorder` 的 onstop 逻辑原样保留。`scheduleAutoGap` 起计时前若 `state.autoRec` 就自动开录；`startSilenceWatch()` 用 AnalyserNode 算 120ms 一帧的 RMS，说过话（>0.02）之后静 1.2s 调 `stopRecording()`；`cancelAutoGap` 里顺带收掉自动录音。没权限就自动关开关并提示。
+
+**验收**：`ui.test.js` 2 条（按钮显隐与入库、无麦克风时安静返回 false）；函数提到顶层后其它模块也能调。
+
+### 2026-12-07 · #78 导入前预检生词占比
+
+**需求**：挑素材的时候先知道这篇有多难，别导进来才发现满篇生词。
+
+**做法**：`importPreviewStats(text)` 算句数 / 词数 / 不重复词 / 生词（排除功能词与词表里 `last_grade===2` 的），`renderImportPreview()` 在输入 220ms 防抖后渲染，20% 以上标红。选字幕后也先解析出文本再预检。
+
+**验收**：`ui.test.js` 1 条（2 句、生词占比、百分比都出现）。
+
+### 2026-12-07 · #79 Anki 媒体包
+
+**需求**：Anki 卡片要能带原声，不然复习还是哑的。
+
+**做法**：`POST /api/anki/export` 收 `{audio, name, cards[]}`，按 `start/end` 切片（`_cut_wav` 三条解码路：faster_whisper `decode_audio` → PyAV → 系统 ffmpeg，任一成功即可），打成 zip：`cards.tsv`（Tab 分隔 + `[sound:xxx.wav]`）、`media/*.wav`、`README.txt`；导出目录只留最近 4 个 zip。前端「导出带原声的卡片包 (.zip)」从 `state.hardSentences` 组装卡片与时间轴，拿不到音频就只出文字并说明。
+
+**验收**：`test_anki_export.py` 3 条（无音频出 tsv、空请求 400、真 wav 切片 1.3–1.8s 且挂上 `[sound:]`）；vm 上用 6 秒 440Hz 音频实测切出 1.5s/16k/单声道。

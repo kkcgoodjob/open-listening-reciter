@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -213,6 +214,7 @@ DATA_DIR = _resolve_data_dir()
 _seed_new_data_dir(DATA_DIR)
 ai_layer.configure(DATA_DIR)
 AUDIO_DIR = DATA_DIR / "audio"
+EXPORT_DIR = DATA_DIR / "exports"
 MODELS_DIR = DATA_DIR / "models"
 DB_PATH = DATA_DIR / "recite.db"
 
@@ -240,7 +242,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.23.0")
+app = FastAPI(title="Open Listening Reciter", version="3.24.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -1125,6 +1127,20 @@ class PhonemeSentenceRequest(BaseModel):
     text: str = ""
     focus: List[str] = []
     limit: int = 40
+
+
+class AnkiCard(BaseModel):
+    en: str = ""
+    cn: str = ""
+    start: Optional[float] = None
+    end: Optional[float] = None
+    title: str = ""
+
+
+class AnkiExportRequest(BaseModel):
+    audio: Optional[str] = None       # AUDIO_DIR 里的文件名，给了才切音频
+    name: str = "ielts_cards"
+    cards: List[AnkiCard] = []
 
 
 class StatePayload(BaseModel):
@@ -2820,6 +2836,152 @@ async def upload_audio(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="上传的音频是空文件")
 
     return {"audioUrl": f"/audio/{safe_name}", "filename": file.filename, "bytes": written}
+
+
+def _anki_slug(text: str, idx: int) -> str:
+    words = re.findall(r"[A-Za-z0-9']+", text or "")
+    stem = "_".join(words[:4]).lower()[:40] or "card"
+    return f"{idx:03d}_{stem}"
+
+
+def _write_wav(dest: Path, samples, sr: int = 16000) -> bool:
+    """float32 -1~1 的采样写成 16bit 单声道 wav。"""
+    try:
+        import numpy as np  # type: ignore
+
+        arr = np.clip(np.asarray(samples, dtype="float32"), -1.0, 1.0)
+        pcm = (arr * 32767.0).astype("<i2").tobytes()
+        import wave
+
+        with wave.open(str(dest), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(pcm)
+        return dest.stat().st_size > 44
+    except Exception:
+        dest.unlink(missing_ok=True)
+        return False
+
+
+def _cut_wav(src: Path, start: float, end: float, dest: Path) -> bool:
+    """切一小段 16k 单声道 wav。三条解码路随便通一条就行：
+    1) faster_whisper.decode_audio（便携版自带，和转写同一条链）
+    2) PyAV
+    3) 系统 ffmpeg
+    """
+    start = max(0.0, float(start))
+    end = max(start + 0.2, float(end))
+    try:
+        import numpy as np  # type: ignore
+        from faster_whisper import decode_audio  # type: ignore
+
+        samples = decode_audio(str(src), sampling_rate=16000)
+        a, b = int(start * 16000), int(end * 16000)
+        chunk = samples[a:b]
+        if len(chunk) > 800 and _write_wav(dest, chunk):
+            return True
+    except Exception:
+        pass
+
+    try:
+        import av  # type: ignore
+
+        with av.open(str(src)) as inp:
+            if not inp.streams.audio:
+                return False
+            in_stream = inp.streams.audio[0]
+            try:
+                inp.seek(int(start * 1_000_000), stream=in_stream)
+            except Exception:
+                inp.seek(int(start * 1_000_000))
+            out = av.open(str(dest), "w")
+            try:
+                ostream = out.add_stream("pcm_s16le", rate=16000)
+                wrote = 0
+                for frame in inp.decode(in_stream):
+                    t = float(frame.pts * frame.time_base) if frame.pts is not None else 0.0
+                    if t < start - 0.20:
+                        continue
+                    if t > end + 0.25:
+                        break
+                    for pkt in ostream.encode(frame.reformat(format="s16", layout="mono", rate=16000)):
+                        out.mux(pkt)
+                        wrote += 1
+                for pkt in ostream.encode(None):
+                    out.mux(pkt)
+            finally:
+                out.close()
+        if dest.exists() and dest.stat().st_size > 44 and wrote > 0:
+            return True
+        dest.unlink(missing_ok=True)
+    except Exception:
+        dest.unlink(missing_ok=True)
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        try:
+            subprocess.run(
+                [ffmpeg, "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
+                 "-i", str(src), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dest)],
+                check=True, timeout=60,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            return dest.exists() and dest.stat().st_size > 44
+        except Exception:
+            dest.unlink(missing_ok=True)
+    return False
+
+
+@app.post("/api/anki/export")
+async def anki_export(req: AnkiExportRequest):
+    """把难句本打成 Anki 媒体包：cards.tsv + media/*.wav，解压后 tsv 与 media 一起丢进 Anki。"""
+    cards = [c for c in (req.cards or []) if (c.en or "").strip()]
+    if not cards:
+        raise HTTPException(status_code=400, detail="没有可导出的句子")
+
+    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    # 只留最近几次导出，别把磁盘塞满
+    olds = sorted(EXPORT_DIR.glob("*.zip"), key=lambda x: x.stat().st_mtime, reverse=True)
+    for old in olds[4:]:
+        old.unlink(missing_ok=True)
+
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    zip_path = EXPORT_DIR / f"anki_{stamp}.zip"
+    audio_path = AUDIO_DIR / os.path.basename(req.audio) if req.audio else None
+    has_audio = bool(audio_path and audio_path.exists())
+
+    rows = []
+    media_written = 0
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for i, card in enumerate(cards):
+            slug = _anki_slug(card.en, i)
+            media_name = ""
+            if has_audio and card.start is not None and card.end is not None and card.end > card.start:
+                tmp = EXPORT_DIR / f"{slug}.wav"
+                if _cut_wav(audio_path, float(card.start), float(card.end), tmp):
+                    zf.write(tmp, f"media/{slug}.wav")
+                    media_name = f"{slug}.wav"
+                    media_written += 1
+                tmp.unlink(missing_ok=True)
+            front = (f"[sound:{media_name}]<br>" if media_name else "") + card.en.strip()
+            back = (card.cn or "(无中文翻译)").strip()
+            if card.title:
+                back = f"{back}<br><span style='color:#888'>{card.title}</span>"
+            rows.append(f"{front}\t{back}")
+        zf.writestr("cards.tsv", "\n".join(rows) + "\n")
+        zf.writestr(
+            "README.txt",
+            "用法：Anki → 文件 → 导入 → 选 cards.tsv（字段分隔符 Tab，允许 HTML）。\n"
+            "把 media 文件夹里的 wav 全部拷进 Anki 的 collection.media，卡片上的 [sound:] 才会响。\n"
+            f"本次：{len(rows)} 张卡，{media_written} 段音频。\n",
+        )
+
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=f"{re.sub(r'[^A-Za-z0-9_-]+', '_', req.name or 'ielts_cards')[:40]}_{stamp}.zip",
+    )
 
 
 @app.get("/audio/{filename}")
