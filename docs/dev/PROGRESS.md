@@ -942,3 +942,13 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` 3 条（切回恢复且计数不涨、两档清空边界、写空不留壳）；pytest 40、前端 234 全过。
 
+### 2026-12-07 · #70 专注模式（轻/中/深）
+
+**做了什么**：新增 `static/focus.js`（FocusCore：`LEVELS` / `normalize` / `effects` / `isEscalation` / `summary` / `formatElapsed` / `shouldAutoRelease`，零依赖）与 `focus_guard.py`（Windows：winreg 改 toast 开关并还原；EnumWindows 最小化非本应用窗口；WH_KEYBOARD_LL 吞 Alt+Tab/Win/Ctrl+Esc/Alt+F4；前台看门狗；4 小时自动放人；Ctrl+Alt+Shift+Q 逃生）。后端 `/api/focus`（GET/POST/DELETE）做桥，导入失败时降级为 stub，不让服务起不来。前端顶栏加「专注」入口、四张档位卡、右上角悬浮退出条（深档按住 3 秒）。
+
+**为什么**：练习时需要的是"少被打断"，而不是一个笼统的勿扰按钮；三档对应三种真实场景——只想安静、只想眼前干净、彻底锁住。
+
+**验收**：`focus.test.js` 7 条、`ui.test.js` 3 条、pytest 4 条；非 Windows 环境上面板明示"只做应用内专注"。
+
+**诚实边界**：用户态无法阻止进程创建，深档只做到"新窗口立刻被压回后面"；任务管理器等系统级入口挡不住，这也是刻意留的出口。
+

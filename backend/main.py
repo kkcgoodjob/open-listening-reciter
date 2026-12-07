@@ -240,7 +240,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.18.0")
+app = FastAPI(title="Open Listening Reciter", version="3.19.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -258,6 +258,32 @@ app.add_middleware(
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+# 专注模式的系统级执行器：Windows 上做锁窗与快捷键拦截，其他平台只回报"不支持"。
+# 打包时若没被收集，退化成"仅应用内专注"，不能让整个服务起不来。
+sys.path.insert(0, str(BASE_DIR))
+try:  # noqa: E402
+    import focus_guard
+except Exception:  # pragma: no cover
+    class _FocusGuardStub:
+        @staticmethod
+        def status():
+            return {"level": 0, "supported": False, "active": False,
+                    "since": 0, "note": "系统级专注组件未打包进当前版本", "maxDeepSeconds": 0}
+
+        @staticmethod
+        def apply(level, title=""):
+            out = _FocusGuardStub.status()
+            out["level"] = max(0, min(3, int(level or 0)))
+            out["active"] = out["level"] >= 1
+            return out
+
+        @staticmethod
+        def stop(reason=""):
+            return _FocusGuardStub.status()
+
+    focus_guard = _FocusGuardStub()
+
 
 OFFICIAL_SOURCES = [
     # ---------- 电影美剧 ----------
@@ -1111,6 +1137,27 @@ async def serve_index():
     if not STATIC_INDEX.exists():
         raise HTTPException(status_code=404, detail="Frontend static/index.html not found.")
     return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
+
+
+class FocusPayload(BaseModel):
+    level: int = 0
+    title: str = ""
+
+
+@app.get("/api/focus")
+async def focus_status():
+    return focus_guard.status()
+
+
+@app.post("/api/focus")
+async def focus_set(payload: FocusPayload):
+    """切专注档位：0 关闭 / 1 轻 / 2 中 / 3 深。"""
+    return focus_guard.apply(payload.level, payload.title)
+
+
+@app.delete("/api/focus")
+async def focus_reset():
+    return focus_guard.stop("界面请求解除")
 
 
 @app.get("/api/health")

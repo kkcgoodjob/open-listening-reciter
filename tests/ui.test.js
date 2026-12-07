@@ -2387,3 +2387,87 @@ test('听写草稿：写空就当作没写过，不留下空壳', async () => {
     page.close();
   }
 });
+
+test('专注模式：点档位会发给后端，中档收起侧栏顶栏并给出退出条', async () => {
+  let sent = 0;   // 服务端记住当前档位，GET 如实回报
+  const page = await mountPage({
+    routes: {
+      '/api/focus': ({ init }) => {
+        if (init && init.method === 'POST') sent = JSON.parse(init.body).level;
+        return { ok: true, status: 200, json: async () => ({ level: sent, supported: true, active: sent > 0, since: sent ? Date.now() : 0, note: '' }) };
+      }
+    }
+  });
+  try {
+    page.click('#btnFocusMode');
+    assert.equal(page.isHidden('#focusModal'), false, '要点得开面板');
+    const cards = page.document.querySelectorAll('#focusLevelCards [data-focus-level]');
+    assert.equal(cards.length, 4, '关闭 + 轻/中/深 共四张');
+
+    const medium = page.document.querySelector('[data-focus-level="2"]');
+    medium.click();
+    await page.settle();
+
+    assert.equal(page.state.focusLevel, 2);
+    assert.equal(page.isHidden('#focusModal'), true, '选完要收起面板');
+    assert.equal(page.document.body.classList.contains('focus-l2'), true, '中档要挂上收束样式');
+    assert.equal(page.isHidden('#focusPill'), false, '中档要给一个退出条');
+    assert.match(page.text('#focusPillLevel'), /专注·中/);
+    assert.match(page.text('#focusExitLabel'), /退出/);
+
+    const focusCalls = page.calls.filter(c => c.pathname === '/api/focus' && c.init && c.init.method === 'POST');
+    assert.ok(focusCalls.length >= 1, '档位要同步给系统执行器');
+    assert.equal(JSON.parse(focusCalls[0].init.body).level, 2);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('专注模式：轻档不动界面，深档要点住 3 秒才退', async () => {
+  let serverLevel = 1;
+  const page = await mountPage({
+    routes: {
+      '/api/focus': () => ({ ok: true, status: 200, json: async () => ({ level: serverLevel, supported: true, active: serverLevel > 0, since: Date.now(), note: '' }) })
+    }
+  });
+  try {
+    page.eval('setFocusLevel(1)');
+    await page.settle();
+    assert.equal(page.state.focusLevel, 1);
+    assert.equal(page.document.body.classList.contains('focus-l2'), false, '轻档不收界面');
+    assert.equal(page.isHidden('#focusPill'), true, '轻档不需要退出条');
+
+    assert.equal(page.eval('focusFx().muteAppToasts'), false, '轻档不能把应用反馈一起掐了');
+    assert.equal(page.eval('focusFx().suppressNotifications'), true);
+
+    page.eval('setFocusLevel(3)');
+    await page.settle();
+    assert.equal(page.document.body.classList.contains('focus-l3'), true);
+    assert.match(page.text('#focusExitLabel'), /按住 3 秒退出/, '深档不能一点就走');
+    assert.equal(page.eval('focusFx().blockWindowSwitching'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('专注模式：服务端说已经解除了，界面要跟着退出来', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/focus': () => ({ ok: true, status: 200, json: async () => ({ level: 0, supported: true, active: false, since: 0, note: '超时自动解除' }) })
+    }
+  });
+  try {
+    page.eval('state.focusLevel = 3; applyFocusUI();');
+    assert.equal(page.document.body.classList.contains('focus-l3'), true);
+    page.eval('syncFocusFromServer()');
+    await page.settle();
+    assert.equal(page.state.focusLevel, 0, '以服务端为准，别让界面一直显示还在锁');
+    assert.equal(page.document.body.classList.contains('focus-l3'), false);
+    assert.equal(page.isHidden('#focusPill'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

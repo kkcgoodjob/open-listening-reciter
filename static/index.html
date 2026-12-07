@@ -13,6 +13,17 @@
       background-color: #F8F7F4;
       color: #1E293B;
     }
+    /* 专注模式：中档起收掉侧栏与顶栏，只留当前这件事；深档再加一圈边框提醒你还在锁里 */
+    body.focus-l2 #sidebarCol,
+    body.focus-l2 #btnExpandSide,
+    body.focus-l2 #appHeader,
+    body.focus-l2 #backendOfflineBanner { display: none !important; }
+    body.focus-l2 #appMain { max-width: 54rem; padding-top: 1.25rem; }
+    body.focus-l3 { box-shadow: inset 0 0 0 3px #9a3f2f; }
+    body.focus-l3 #appMain { max-width: 48rem; }
+    #focusPill { transition: box-shadow .2s ease; }
+    #focusPill:hover { box-shadow: 0 6px 20px rgba(15, 23, 42, .18); }
+
     /* 精读三色：只给"我评过的词"上色，没评过的保持原样，避免满页花花绿绿 */
     .gs-w.ws-new { background: #E0F2FE; color: #075985; border-radius: 3px; padding: 0 1px; }
     .gs-w.ws-learning { background: #FEF3C7; color: #92400E; border-radius: 3px; padding: 0 1px; }
@@ -82,7 +93,7 @@
 <body class="min-h-screen flex flex-col">
 
   <!-- Top Navbar -->
-  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+  <header id="appHeader" class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
     <div class="max-w-6xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">
         <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
@@ -136,6 +147,11 @@
           <i data-lucide="plus" class="w-4 h-4"></i>
           <span class="hidden sm:inline">导入</span>
         </button>
+        <button id="btnFocusMode" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700 text-xs sm:text-sm font-semibold transition" title="专注模式：轻/中/深三档，深档会锁住切屏">
+          <i data-lucide="target" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">专注</span>
+          <span id="focusLevelBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] bg-white/20 font-bold"></span>
+        </button>
         <button id="btnOpenSettings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition" title="快捷键 / 外观 / 缓存位置">
           <i data-lucide="settings" class="w-4 h-4"></i>
           <span class="hidden sm:inline">设置</span>
@@ -158,7 +174,7 @@
     </div>
   </div>
 
-  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <main id="appMain" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
 
     <!-- Left Sidebar: Curated & Imported Passages -->
     <button id="btnExpandSide" class="hidden fixed left-3 top-20 z-30 px-2 py-1.5 rounded-lg bg-white border border-slate-200 shadow text-[11px] font-semibold text-slate-600">展开侧栏</button>
@@ -1745,6 +1761,37 @@
   </div>
 
   <!-- Toast Notification -->
+  <!-- 专注模式面板 -->
+  <div id="focusModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="target" class="w-4 h-4 text-slate-700"></i>
+            专注模式
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">按“打扰从哪一层来”分三档：先掐通知，再收窗口，最后按住手</p>
+        </div>
+        <button id="btnCloseFocus" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-2.5 overflow-y-auto">
+        <div id="focusLevelCards" class="space-y-2"></div>
+        <div id="focusSystemNote" class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 leading-relaxed hidden"></div>
+        <p class="text-[11px] text-slate-400 leading-relaxed">深档的安全阀：<b>Ctrl+Alt+Shift+Q</b> 随时退出，最长 4 小时自动解除。切屏拦截靠键盘钩子，任务管理器这类系统级入口挡不住——真需要时它就是出口。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 专注中：悬浮退出条 -->
+  <div id="focusPill" class="hidden fixed top-3 right-3 z-40 rounded-2xl bg-slate-900 text-white shadow-lg px-3 py-2 flex items-center gap-2.5">
+    <span class="text-[11px] font-semibold tracking-wide" id="focusPillLevel">专注·中</span>
+    <span class="text-[11px] font-mono text-white/70" id="focusPillTimer">00:00</span>
+    <button id="btnFocusExit" class="relative overflow-hidden px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-semibold">
+      <span id="focusExitLabel">退出</span>
+      <span id="focusHoldBar" class="absolute left-0 bottom-0 h-0.5 bg-emerald-400" style="width:0%"></span>
+    </button>
+  </div>
+
   <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg"></div>
 
   <script>
@@ -1799,6 +1846,9 @@
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 错词本：写错/漏写的词
       mistakeTab: 'word',      // 错题本当前页签：word / sent
       dictationDrafts: {},     // { "pid::idx": { text, checked, at } } 每句各自保留听写草稿
+      focusLevel: 0,           // 专注档位 0/1/2/3（不落盘，以服务端为准）
+      focusSince: 0,
+      focusNote: '',
       mistakeSentencesLog: [], // 错句本：[{ key, pid, idx, title, en, userText, misses, subs, accuracy, at, count }]
       mistakeSentences: {},   // { "pid::idx": 出错次数 } 出错两次自动进难句本
       speech: {},             // { "pid::idx": { score, ratio, wpm, pauseCount, recUrl?, at } } 复述量化战绩
@@ -2154,12 +2204,186 @@
     }
 
     let toastTimer = null;
-    function showToast(msg) {
+    function showToast(msg, opts) {
+      // 专注中档起不再往屏幕中间塞小条；真要紧的（失败、数据变动）走 critical
+      if (typeof focusMuteToasts === 'function' && focusMuteToasts() && !(opts && opts.critical)) {
+        if (window.console) console.info('[focus muted toast]', msg);
+        return;
+      }
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    // ---------- 专注模式：轻 / 中 / 深 ----------
+    // 界面只负责"看起来专注"和把档位传给后端；锁窗、拦快捷键由 focus_guard.py 干。
+    let focusTimerId = null;
+    let focusHoldTimer = null;
+
+    function focusCore() { return window.FocusCore || null; }
+
+    function focusLevel() {
+      const c = focusCore();
+      return c ? c.normalize(state.focusLevel || 0) : 0;
+    }
+
+    function focusFx() {
+      const c = focusCore();
+      return c ? c.effects(focusLevel()) : {
+        suppressNotifications: false, muteAppToasts: false, hideSidebar: false,
+        hideOtherWindows: false, blockWindowSwitching: false, blockAppLaunch: false,
+        requireHoldToExit: false, showExitPill: false
+      };
+    }
+
+    function renderFocusCards() {
+      const box = document.getElementById('focusLevelCards');
+      const c = focusCore();
+      if (!box || !c) return;
+      const cur = focusLevel();
+      box.innerHTML = c.LEVELS.map(item => {
+        const on = item.level === cur;
+        const tag = item.level === 0 ? '' : `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full ${item.level >= 3 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'}">${item.level} 档</span>`;
+        return `<button data-focus-level="${item.level}" class="w-full text-left px-3 py-2.5 rounded-xl border transition ${on ? 'border-slate-800 bg-slate-50' : 'border-slate-200 bg-white hover:border-slate-300'}">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold ${on ? 'text-slate-900' : 'text-slate-700'}">${item.name}</span>
+            ${tag}
+            ${on ? '<span class="ml-auto text-[10px] font-semibold text-emerald-600">当前</span>' : ''}
+          </div>
+          <div class="text-[11px] text-slate-500 mt-1 leading-relaxed">${item.desc}</div>
+        </button>`;
+      }).join('');
+    }
+
+    function applyFocusUI() {
+      const lv = focusLevel();
+      const fx = focusFx();
+      document.body.classList.toggle('focus-l2', lv >= 2);
+      document.body.classList.toggle('focus-l3', lv >= 3);
+
+      const badge = document.getElementById('focusLevelBadge');
+      if (badge) {
+        badge.textContent = lv ? (focusCore() ? focusCore().meta(lv).short : String(lv)) : '';
+        badge.classList.toggle('hidden', !lv);
+      }
+      const pill = document.getElementById('focusPill');
+      if (pill) {
+        pill.classList.toggle('hidden', !fx.showExitPill);
+        const nameEl = document.getElementById('focusPillLevel');
+        if (nameEl) nameEl.textContent = `专注·${focusCore() ? focusCore().meta(lv).short : lv}`;
+        const label = document.getElementById('focusExitLabel');
+        if (label) label.textContent = fx.requireHoldToExit ? '按住 3 秒退出' : '退出';
+      }
+      if (fx.showExitPill) {
+        if (!focusTimerId) focusTimerId = setInterval(paintFocusTimer, 1000);
+        paintFocusTimer();
+      } else if (focusTimerId) {
+        clearInterval(focusTimerId);
+        focusTimerId = null;
+      }
+      // 全屏只做"看起来只有这一件事"，深档真正的锁在手柄那边
+      try {
+        if (lv >= 2 && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else if (lv === 0 && document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (e) {}
+
+      renderFocusCards();
+    }
+
+    function paintFocusTimer() {
+      const el = document.getElementById('focusPillTimer');
+      if (!el) return;
+      const since = Number(state.focusSince || 0);
+      const c = focusCore();
+      el.textContent = since && c ? c.formatElapsed(Date.now() - since) : '00:00';
+    }
+
+    async function pushFocusLevel(level) {
+      state.focusLevel = level;
+      state.focusSince = level ? Date.now() : 0;
+      applyFocusUI();
+      try {
+        if (!ENABLE_BACKEND_API) return;
+        const res = await fetch('/api/focus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ level, title: 'Open Listening Reciter' })
+        });
+        const data = await res.json();
+        if (data && typeof data.note === 'string') state.focusNote = data.note;
+        if (data && data.since) state.focusSince = data.since;
+        renderFocusSystemNote();
+      } catch (e) {
+        state.focusNote = '没连上本地服务：系统级锁窗没生效，只做了界面收束';
+        renderFocusSystemNote();
+      }
+    }
+
+    function renderFocusSystemNote() {
+      const box = document.getElementById('focusSystemNote');
+      if (!box) return;
+      const note = state.focusNote || '';
+      box.textContent = note;
+      box.classList.toggle('hidden', !note);
+    }
+
+    async function setFocusLevel(level, opts) {
+      const c = focusCore();
+      const to = c ? c.normalize(level) : 0;
+      const from = focusLevel();
+      if (to === from) { applyFocusUI(); return; }
+      if (c && c.isEscalation(from, to) && to >= 3 && !(opts && opts.force)) {
+        if (!confirm('深档会拦掉切屏、开始菜单和 Alt+F4，前台只认这个界面。\n退出要按住按钮 3 秒（或 Ctrl+Alt+Shift+Q），最长 4 小时自动解除。继续？')) return;
+      }
+      await pushFocusLevel(to);
+      if (to === 0) showToast('专注模式已解除');
+      else showToast(`专注模式：${c ? c.meta(to).name : to}（${c ? c.summary(to) : ''}）`);
+    }
+
+    function bindFocusHold() {
+      const btn = document.getElementById('btnFocusExit');
+      const bar = document.getElementById('focusHoldBar');
+      if (!btn) return;
+      const fx = focusFx();
+      const stopHold = () => {
+        clearTimeout(focusHoldTimer);
+        focusHoldTimer = null;
+        if (bar) bar.style.width = '0%';
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        if (!focusFx().requireHoldToExit) { setFocusLevel(0); return; }
+        e.preventDefault();
+        if (bar) bar.style.width = '100%';
+        const ms = focusCore() ? focusCore().UNLOCK_HOLD_MS : 3000;
+        focusHoldTimer = setTimeout(() => { stopHold(); setFocusLevel(0); }, ms);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, stopHold));
+    }
+
+    async function syncFocusFromServer() {
+      if (!ENABLE_BACKEND_API) return;
+      try {
+        const res = await fetch('/api/focus');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || typeof data.level !== 'number') return;
+        if (data.level !== focusLevel()) {
+          state.focusLevel = data.level;
+          state.focusSince = data.since || 0;
+        }
+        state.focusNote = data.note || '';
+        renderFocusSystemNote();
+        applyFocusUI();
+      } catch (e) {}
+    }
+
+    function focusMuteToasts() {
+      return focusFx().muteAppToasts;
     }
 
     function escapeHtml(str) {
@@ -9053,6 +9277,32 @@
         runHotkeyAction(action);
       });
 
+      // 专注模式
+      document.getElementById('btnFocusMode').addEventListener('click', () => {
+        renderFocusCards();
+        renderFocusSystemNote();
+        document.getElementById('focusModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseFocus').addEventListener('click', () => {
+        document.getElementById('focusModal').classList.add('hidden');
+      });
+      document.getElementById('focusModal').addEventListener('click', e => {
+        if (e.target.id === 'focusModal') document.getElementById('focusModal').classList.add('hidden');
+      });
+      document.getElementById('focusLevelCards').addEventListener('click', e => {
+        const btn = e.target.closest('[data-focus-level]');
+        if (!btn) return;
+        setFocusLevel(parseInt(btn.dataset.focusLevel, 10));
+        document.getElementById('focusModal').classList.add('hidden');
+      });
+      bindFocusHold();
+      syncFocusFromServer();
+      setInterval(syncFocusFromServer, 5000);
+      // 中档起，关页面之前先问一句：不然一关页面锁还在
+      window.addEventListener('beforeunload', e => {
+        if (focusLevel() >= 2) { e.preventDefault(); e.returnValue = ''; return ''; }
+      });
+
       // 设置面板
       document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
       document.getElementById('btnOpenSettingsMini').addEventListener('click', openSettings);
@@ -10777,6 +11027,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
   <script src="/static/filler.js"></script>
   <script src="/static/lexical.js"></script>
   <script src="/static/waveform.js"></script>
+  <script src="/static/focus.js"></script>
   <script src="/static/star.js"></script>
   <script src="/static/dataset.js"></script>
 </body>

@@ -523,3 +523,4 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 进度从哪来（后端 / 浏览器兜底） | `initBackendIfAvailable` + `loadLocalState` + `DOMContentLoaded` 那次重渲染 |
 | 错题本拆错词/错句，各自删除 | `static/index.html` | `recordMistakeSentence` `renderMistakeSentences` `deleteMistakeSentence` `paintMistakeTabs` `#tabMistakeSents` `#btnClearMistakeSentences` `data-del-mistake-word` `data-del-mistake-sent` `data-redo-mistake` `state.mistakeSentencesLog` | 已完成 v0.21.0 |
 | 听写草稿按句留存 + 清空两档 | `static/index.html` | `state.dictationDrafts` `saveDictationDraft` `draftOf` `paintDictationCheck` `clearDictationBox` `renderStep1` `#clearDictationMenu` `#btnClearDraftOnly` `#btnClearDraftAndSentence` | 已完成 v0.22.0 |
+| 专注模式 轻/中/深 | `static/focus.js` `focus_guard.py` `backend/main.py` `static/index.html` | `FocusCore.effects` `apply` `stop` `/api/focus` `setFocusLevel` `applyFocusUI` `#btnFocusMode` `#focusModal` `#focusPill` `#btnFocusExit` | 已完成 v0.23.0 |
