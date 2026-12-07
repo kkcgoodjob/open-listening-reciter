@@ -535,7 +535,7 @@
       <div id="panelStep1" class="step-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-slate-800">盲听听写区</h3>
-          <span class="text-xs text-slate-400">按 <kbd>Ctrl</kbd>+<kbd>Space</kbd> 听句，写完按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 红笔批改</span>
+          <span class="text-xs text-slate-400">按 <kbd>Ctrl</kbd>+<kbd>Space</kbd> 听句（被输入法抢走就用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>），写完按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 红笔批改</span>
         </div>
 
         <textarea id="dictationInput" rows="3" placeholder="点击上方“播放当前句（原声）”或按 Ctrl+Space，逐字输入你听到的英文..." class="w-full rounded-xl border border-slate-200 p-3.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
@@ -1530,6 +1530,7 @@
         <section class="space-y-2">
           <div class="flex items-center justify-between">
             <h4 class="text-sm font-bold text-slate-900">快捷键</h4>
+            <p class="text-[11px] text-slate-400 mt-0.5">听写区里也能用：Ctrl+Space 听着写，写完 Ctrl+Enter 批改。Ctrl+Space 若被输入法抢走，用 Ctrl+Shift+Space。</p>
             <button id="btnResetHotkeys" class="text-[11px] text-indigo-600 hover:underline">恢复默认</button>
           </div>
           <p class="text-[11px] text-slate-500">点右边的键位框，直接按下想用的组合即可（Esc 取消）。和输入法冲突时，换成带 Alt 或 Shift 的组合更稳。</p>
@@ -1953,6 +1954,7 @@
         // 后端已载入更新的进度就别回退（DOMContentLoaded 与 /api/state 谁先到不保证）
         if (Number(state.savedAt || 0) > Number(local.savedAt || 0)) return false;
         state = { ...state, ...local };
+        migrateHotkeys();
         if (migrateReviewSchedules()) saveState();
         return true;
       } catch (e) {
@@ -2068,6 +2070,7 @@
             const remoteTs = Number(remote.savedAt || 0);
             if (remoteTs > localTs) {
               state = { ...state, ...remote };
+              migrateHotkeys();
               if (migrateReviewSchedules()) saveState();
               renderAll();
               showToast('已载入本地数据库里的最新进度');
@@ -8699,12 +8702,14 @@
     }
 
     // ---------- 设置：快捷键 / 外观 / 存储 ----------
+    // 一个动作可以挂多个组合：Ctrl+Space 在中文 Windows 上常被输入法抢去切中英文，
+    // 所以「播放当前句」默认再给一个 Ctrl+Shift+Space 兜底。
     const DEFAULT_HOTKEYS = {
-      play: 'Ctrl+Space',
-      prev: 'Alt+ArrowLeft',
-      next: 'Alt+ArrowRight',
-      loop: 'Alt+KeyL',
-      check: 'Ctrl+Enter'
+      play: ['Ctrl+Space', 'Ctrl+Shift+Space'],
+      prev: ['Alt+ArrowLeft'],
+      next: ['Alt+ArrowRight'],
+      loop: ['Alt+KeyL'],
+      check: ['Ctrl+Enter']
     };
     const HOTKEY_LABELS = {
       play: '播放当前句',
@@ -8717,8 +8722,37 @@
     const ACCENT_PRESETS = ['#9a3f2f', '#2f5d50', '#33415c', '#6b4b8a', '#8a6a2f', '#1b1815'];
     let capturingHotkey = null;
 
+    function hotkeyList(v) {
+      if (Array.isArray(v)) return v.filter(x => typeof x === 'string' && x);
+      if (typeof v === 'string' && v) return [v];
+      return [];
+    }
+
     function getHotkeys() {
-      return Object.assign({}, DEFAULT_HOTKEYS, state.hotkeys || {});
+      const merged = Object.assign({}, DEFAULT_HOTKEYS, state.hotkeys || {});
+      const out = {};
+      Object.keys(merged).forEach(k => { out[k] = hotkeyList(merged[k]); });
+      return out;
+    }
+
+    /** 老数据里每个动作只存一个字符串，这里统一成数组；默认的 Ctrl+Space 再补一个不撞输入法的备选 */
+    function migrateHotkeys() {
+      const raw = state.hotkeys;
+      if (!raw || typeof raw !== 'object') return false;
+      const next = {};
+      let changed = false;
+      Object.keys(raw).forEach(k => {
+        const list = hotkeyList(raw[k]);
+        if (typeof raw[k] === 'string') changed = true;
+        next[k] = list;
+      });
+      const play = next.play;
+      if (Array.isArray(play) && play.length === 1 && play[0] === 'Ctrl+Space') {
+        next.play = ['Ctrl+Space', 'Ctrl+Shift+Space'];
+        changed = true;
+      }
+      if (changed) state.hotkeys = next;
+      return changed;
     }
 
     function hexToRgb(hex) {
@@ -8781,12 +8815,13 @@
     }
 
     function comboHtml(combo) {
+      if (!combo) return '';
       return combo.split('+').map(p => `<kbd>${escapeHtml(prettyKeyPart(p))}</kbd>`).join('+');
     }
 
     function findHotkeyAction(combo) {
       const hk = getHotkeys();
-      return Object.keys(hk).find(k => hk[k] === combo) || null;
+      return Object.keys(hk).find(k => hk[k].includes(combo)) || null;
     }
 
     function runHotkeyAction(action) {
@@ -8802,14 +8837,14 @@
 
     function assignHotkey(action, combo) {
       const hk = getHotkeys();
-      const conflict = Object.keys(hk).find(k => k !== action && hk[k] === combo);
+      const conflict = Object.keys(hk).find(k => k !== action && hk[k].includes(combo));
       if (conflict) {
         capturingHotkey = null;
         renderHotkeyRows();
         showToast(`「${prettyCombo(combo)}」已经用于「${HOTKEY_LABELS[conflict]}」，先改建那一个`);
         return;
       }
-      state.hotkeys = Object.assign(hk, { [action]: combo });
+      state.hotkeys = Object.assign(hk, { [action]: [combo] });
       capturingHotkey = null;
       saveState();
       renderHotkeyRows();
@@ -8825,7 +8860,7 @@
         <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
           <span class="text-xs text-slate-700">${escapeHtml(HOTKEY_LABELS[action])}</span>
           <button data-hotkey-action="${action}" class="btn-capture-kbd px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-600 ${capturingHotkey === action ? 'kbd-capture' : ''}">
-            ${capturingHotkey === action ? '按下新组合…' : escapeHtml(prettyCombo(hk[action]))}
+            ${capturingHotkey === action ? '按下新组合…' : escapeHtml(hk[action].map(prettyCombo).join(' / ') || '未设置')}
           </button>
         </div>
       `).join('');
@@ -8836,7 +8871,7 @@
       if (!box) return;
       const hk = getHotkeys();
       box.innerHTML = Object.keys(HOTKEY_LABELS).map(action =>
-        `<div class="truncate">${comboHtml(hk[action])} ${escapeHtml(HOTKEY_LABELS[action])}</div>`
+        `<div class="truncate">${hk[action].map(c => comboHtml(c)).join(' 或 ')} ${escapeHtml(HOTKEY_LABELS[action])}</div>`
       ).join('');
     }
 
@@ -9271,8 +9306,14 @@
         if (!combo) return;
         const action = findHotkeyAction(combo);
         if (!action) return;
-        // 光标在输入框里时只放行"红笔批改"，其余组合键交还给输入法
-        if (isEditableTarget(e.target) && action !== 'check') return;
+        // 输入法正在组词时不抢键
+        if (e.isComposing) return;
+        // 听写区是"边写边听"的地方：带修饰键的快捷键照常放行；
+        // 其他输入框（设置、搜索）保持旧行为，只放行红笔批改。
+        // 裸键（比如把播放改成了空格）在任何输入框里都不抢，否则会吃掉正常打字。
+        const hasModifier = /^(Ctrl|Alt|Meta)\+/.test(combo) || /\+(Ctrl|Alt|Meta)\+/.test(combo);
+        const inDictation = !!(e.target && e.target.id === 'dictationInput');
+        if (isEditableTarget(e.target) && (!hasModifier || (!inDictation && action !== 'check'))) return;
         e.preventDefault();
         runHotkeyAction(action);
       });

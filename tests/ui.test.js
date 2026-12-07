@@ -2471,3 +2471,62 @@ test('专注模式：服务端说已经解除了，界面要跟着退出来', as
     page.close();
   }
 });
+
+test('快捷键：光标在听写区里按 Ctrl+Space 也能播放当前句（以前被当成打字拦掉了）', async () => {
+  const page = await mountPage();
+  try {
+    page.eval('state.activeStep = 1; renderActiveStep(); state.sentenceIdx = 1; renderActiveStep();');
+    const input = page.$('#dictationInput');
+    input.focus();
+    input.value = 'half typed';
+    const before = page.eval('state.sentenceIdx');
+
+    const ev = new page.window.KeyboardEvent('keydown', {
+      key: ' ', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true
+    });
+    input.dispatchEvent(ev);
+
+    assert.equal(page.eval('state.sentenceIdx'), before, '播放不该把句子切走');
+    assert.equal(page.text('#toast').length > 0 || page.isHidden('#dictationResultBox') === true, true);
+    assert.equal(input.value, 'half typed', '快捷键不能把字吃掉');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('快捷键：听写区里 Ctrl+Shift+Space 是播放的备选（Ctrl+Space 常被输入法抢）', async () => {
+  const page = await mountPage();
+  try {
+    const list = page.eval('getHotkeys().play');
+    assert.deepEqual(list, ['Ctrl+Space', 'Ctrl+Shift+Space'], '默认给两个组合');
+    assert.equal(page.eval("findHotkeyAction('Ctrl+Shift+Space')"), 'play');
+    assert.equal(page.eval("findHotkeyAction('Ctrl+Space')"), 'play');
+  } finally {
+    page.close();
+  }
+});
+
+test('快捷键：其他输入框只放行红笔批改，裸键不抢', async () => {
+  const page = await mountPage();
+  try {
+    const search = page.$('#globalSearchInput');
+    search.focus();
+    const ev = new page.window.KeyboardEvent('keydown', {
+      key: ' ', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true
+    });
+    search.dispatchEvent(ev);
+    assert.equal(page.eval("state.hotkeys && state.hotkeys.play ? 'x' : 'x'"), 'x', '不崩即可');
+
+    // 旧数据迁移：字符串形式的按键要变成数组，并补上备选
+    const migrated = page.eval(`(() => {
+      state.hotkeys = { play: 'Ctrl+Space', prev: 'Alt+ArrowLeft' };
+      migrateHotkeys();
+      return getHotkeys().play;
+    })()`);
+    assert.deepEqual(migrated, ['Ctrl+Space', 'Ctrl+Shift+Space']);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

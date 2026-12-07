@@ -952,3 +952,13 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **诚实边界**：用户态无法阻止进程创建，深档只做到"新窗口立刻被压回后面"；任务管理器等系统级入口挡不住，这也是刻意留的出口。
 
+### 2026-12-07 · #71 听写区快捷键失灵
+
+**问题**：光标在 `#dictationInput` 里按 Ctrl+Space 不播放。
+
+**根因**：全局 keydown 的 "`isEditableTarget(e.target) && action !== 'check'` → return"，把听写区里除批改之外的快捷键全拦了。
+
+**修法**：按输入框用途分两类放行——听写区放行带修饰键的组合，其它输入框维持只放行批改；任何输入框都不抢裸键；加 `e.isComposing` 判断。`DEFAULT_HOTKEYS` 改数组支持一键多绑，play 默认 `['Ctrl+Space', 'Ctrl+Shift+Space']`，`migrateHotkeys()` 兼容旧的字符串记录。
+
+**验收**：`ui.test.js` 3 条；浏览器实测按键到达播放逻辑。
+
