@@ -575,7 +575,7 @@
 
         <div id="dictationResultBox" class="hidden rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
           <div class="text-xs font-semibold text-slate-500">红笔订正对照（绿=正确，红底=漏写，橙底=拼错/写错，灰线=多写）</div>
-          <div class="text-[11px] text-slate-400 -mt-1">红底和橙底都能点：点一下收进错词本（绿线=已在库里，再点一下移除）。拖选任意词句可以查词、翻译。</div>
+          <div class="text-[11px] text-slate-400 -mt-1">鼠标停在任意单词上就有释义（和原文区一样）；拖选一串词给翻译。红底和橙底还能点：点一下收进错词本（绿线=已在库里，再点一下移除）。</div>
           <div id="dictationDiffOutput" class="text-sm sm:text-base leading-relaxed"></div>
           <div id="dictationErrorDetail" class="text-xs text-slate-500"></div>
           <div id="weakHintBox" class="hidden mt-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-900 leading-relaxed"></div>
@@ -7492,15 +7492,17 @@
       if (!s) return null;
       const { result, accuracy, counts, orderConsistency, refLength } = computeWordDiff(s.en, text);
       document.getElementById('dictationDiffOutput').innerHTML = result.map(item => {
+        const hoverWord = String(item.ref || item.hyp || item.text || '').replace(/[^A-Za-z'’\-]/g, '');
+        const hw = hoverWord.length >= 2 ? ` data-hw="${escapeHtml(hoverWord)}"` : '';
         if (item.type === 'sub' || item.type === 'miss') {
           const w = String(item.ref || item.text || '').trim();
           const inBook = !!(state.mistakes && state.mistakes[w]);
           const tipSub = item.type === 'sub' ? `你写的是：${item.userText || ''}` : '';
           const tail = inBook ? '已在错词本，点一下移除' : '点一下收进错词本';
           const tip = tipSub ? `${tipSub}；${tail}` : tail;
-          return `<span class="diff-${item.type}" data-mw="${escapeHtml(w)}" data-tip-sub="${escapeHtml(tipSub)}" data-in="${inBook ? 1 : 0}" title="${escapeHtml(tip)}">${escapeHtml(item.text)}</span>`;
+          return `<span class="diff-${item.type}"${hw} data-mw="${escapeHtml(w)}" data-tip-sub="${escapeHtml(tipSub)}" data-in="${inBook ? 1 : 0}" title="${escapeHtml(tip)}">${escapeHtml(item.text)}</span>`;
         }
-        return `<span class="diff-${item.type}">${escapeHtml(item.text)}</span>`;
+        return `<span class="diff-${item.type}"${hw}>${escapeHtml(item.text)}</span>`;
       }).join(' ');
       document.getElementById('dictationErrorDetail').textContent =
         describeAlignErrors(counts, orderConsistency, refLength);
@@ -7568,6 +7570,9 @@
 
     let selPopEl = null;
     let selPopPinned = false;
+    let selPopWord = '';
+    let selPopHoverTimer = null;
+    let selPopHideTimer = null;
     let suppressWordClickUntil = 0;
 
     function ensureSelPop() {
@@ -7582,6 +7587,13 @@
       ].join(';');
       // 按住弹层不要清掉选区，方便反复看
       el.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+      // 鼠标从词上移到卡片里，卡片别急着收
+      el.addEventListener('mouseenter', () => { clearTimeout(selPopHideTimer); });
+      el.addEventListener('mouseleave', () => {
+        if (selPopPinned) return;
+        clearTimeout(selPopHideTimer);
+        selPopHideTimer = setTimeout(hideSelPop, 200);
+      });
       document.body.appendChild(el);
       selPopEl = el;
       return el;
@@ -7589,6 +7601,9 @@
 
     function hideSelPop() {
       selPopPinned = false;
+      selPopWord = '';
+      clearTimeout(selPopHoverTimer);
+      clearTimeout(selPopHideTimer);
       if (selPopEl) selPopEl.style.display = 'none';
     }
 
@@ -7605,12 +7620,14 @@
 
     const selPopBtnStyle = 'border:1px solid #E2E8F0;border-radius:8px;padding:2px 8px;background:#F8FAFC;color:#334155;font-size:11px;cursor:pointer;';
 
-    async function showSelPop(rawText, rect) {
+    async function showSelPop(rawText, rect, opts) {
       const el = ensureSelPop();
       const t = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       if (!t) { hideSelPop(); return; }
       const isWord = /^[A-Za-z][A-Za-z'’-]*$/.test(t);
-      selPopPinned = true;
+      // 拖选来的（默认）钉住等用户关；鼠标悬停来的（pinned:false）移开就收
+      selPopPinned = !(opts && opts.pinned === false);
+      selPopWord = t.toLowerCase();
       el.innerHTML = `<div style="color:#94A3B8;font-size:11px;">${isWord ? '查词中…' : '翻译中…'}</div>`;
       placeSelPop(rect);
       try {
@@ -7671,6 +7688,37 @@
       const box = document.getElementById('dictationDiffOutput');
       if (!box || box.dataset.toolsBound === '1') return;
       box.dataset.toolsBound = '1';
+
+      // 悬停即查词：和「查看原文」里一样，鼠标停在单词上 200ms 出释义
+      box.addEventListener('mouseover', ev => {
+        const span = ev.target && ev.target.closest ? ev.target.closest('[data-hw]') : null;
+        if (!span) return;
+        const w = String(span.dataset.hw || '').trim();
+        if (!w || w.length < 2) return;
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed) return;            // 正在划选，别抢
+        if (selPopPinned && selPopWord === w.toLowerCase()) return;
+        clearTimeout(selPopHoverTimer);
+        clearTimeout(selPopHideTimer);
+        const rect = span.getBoundingClientRect();
+        selPopHoverTimer = setTimeout(() => {
+          const still = window.getSelection();
+          if (still && !still.isCollapsed) return;
+          showSelPop(w, rect, { pinned: false });
+        }, 200);
+      });
+
+      box.addEventListener('mouseout', ev => {
+        const span = ev.target && ev.target.closest ? ev.target.closest('[data-hw]') : null;
+        if (!span) return;
+        clearTimeout(selPopHoverTimer);
+        if (selPopPinned) return;
+        clearTimeout(selPopHideTimer);
+        selPopHideTimer = setTimeout(hideSelPop, 260);
+      });
+
+      // 页面滚动时，悬停卡片别飘在原地
+      document.addEventListener('scroll', () => { if (!selPopPinned) hideSelPop(); }, true);
 
       box.addEventListener('mouseup', () => {
         const picked = diffSelection();

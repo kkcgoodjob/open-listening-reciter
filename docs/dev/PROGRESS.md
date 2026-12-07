@@ -970,3 +970,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：`ui.test.js` +2（收放 / 划词弹卡），前端 249 全过；实机确认 reluctant 自动标记为在库、点两次收放正常、单词卡出音标释义、短语翻出「不愿意 / via mymemory」。
 
+### 2026-12-07 · #73 批改区悬停查词
+
+**需求**：批改区能不能像「查看原文」那样，鼠标移过去就自动显示释义。
+
+**做法**：每个 diff span 都挂 `data-hw`（`item.ref || item.hyp`，去除非字母字符），`initDictationWordTools` 里加 `mouseover`（200ms 延迟）/`mouseout`（260ms 收起）代理；`showSelPop(w, rect, {pinned:false})` 复用同一套浮层，区别只在"钉不钉住"。浮层 `mouseenter` 清收起定时器，`scroll` 捕获阶段收卡片。
+
+**验收**：`ui.test.js` +1；实机 hover 出替代卡、mouseout 后 `display:none`。
+

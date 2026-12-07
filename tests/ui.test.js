@@ -2610,3 +2610,34 @@ test('红笔批改：拖选一个词弹释义卡片，拖选一串词走翻译',
     page.close();
   }
 });
+
+test('红笔批改：鼠标停在单词上自动出释义（和原文区一样），移开就收', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/dict/reluctant': () => jsonResponse({ word: 'reluctant', phonetic_us: 'rɪˈlʌktənt', senses: ['adj. 不情愿的'], audio_us: 'x.mp3' })
+    }
+  });
+  try {
+    page.$('#dictationInput').value = 'majority participants were reluctent to admit difficulty';
+    page.click('#btnCheckDictation');
+    await page.settle();
+
+    const span = page.$$('#dictationDiffOutput [data-hw]').find((el) => el.dataset.hw === 'reluctant');
+    assert.ok(span, '每个词都要能从悬停查到（不只是错词）');
+    span.dispatchEvent(new page.window.MouseEvent('mouseover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+
+    const pop = page.$('#selTransPop');
+    assert.ok(pop, '悬停要出卡片');
+    assert.equal(pop.style.display, 'block');
+    assert.match(pop.textContent, /reluctant/);
+    assert.match(pop.textContent, /不情愿/);
+
+    span.dispatchEvent(new page.window.MouseEvent('mouseout', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 380));
+    assert.equal(page.$('#selTransPop').style.display, 'none', '鼠标移开要顺手收掉');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

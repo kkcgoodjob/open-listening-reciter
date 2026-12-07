@@ -527,3 +527,4 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 听写区快捷键 + 一键多绑 | `static/index.html` | `DEFAULT_HOTKEYS` `hotkeyList` `getHotkeys` `migrateHotkeys` `findHotkeyAction` `assignHotkey` `renderHotkeyRows` `renderHotkeyHints` | 已完成 v0.24.0 |
 | 批改区划词查词 / 翻译 | `static/index.html` | `showSelPop` `diffSelection` `ensureSelPop` `placeSelPop` `initDictationWordTools` `#selTransPop` | 已完成 v0.25.0 |
 | 错词点选收放 | `static/index.html` | `toggleMistakeWord` `syncDiffMarks` `data-mw` `data-in` | 已完成 v0.25.0 |
+| 批改区悬停查词 | `static/index.html` | `initDictationWordTools`（mouseover/mouseout）`data-hw` `showSelPop({pinned:false})` | 已完成 v0.26.0 |
