@@ -1,0 +1,174 @@
+104 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+114 INFO: Python: 3.12.3
+138 INFO: Platform: Windows-11-10.0.26100-SP0
+138 INFO: Python environment: D:\111\open-listening-reciter\.venv
+109 WARNING: Failed to collect submodules for 'pip._vendor.urllib3.contrib.emscripten' because importing 'pip._vendor.urllib3.contrib.emscripten' raised: ModuleNotFoundError: No module named 'js'
+1176 INFO: Module search paths (PYTHONPATH):
+['D:\\111\\open-listening-reciter',
+ 'D:\\doubao\\app\\task-mode-resource\\python-packages',
+ 'C:\\Program Files\\Python312\\python312.zip',
+ 'C:\\Program Files\\Python312\\DLLs',
+ 'C:\\Program Files\\Python312\\Lib',
+ 'C:\\Program Files\\Python312',
+ 'D:\\111\\open-listening-reciter\\.venv',
+ 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages',
+ 'D:\\111\\open-listening-reciter']
+1460 INFO: Appending 'datas' from .spec
+1465 INFO: checking Analysis
+1475 INFO: Building because excludes changed
+1476 INFO: Looking for Python shared library...
+1476 INFO: Using Python shared library: C:\Program Files\Python312\python312.dll
+1476 INFO: Running Analysis Analysis-00.toc
+1476 INFO: Target bytecode optimization level: 0
+1477 INFO: Initializing module dependency graph...
+1478 INFO: Initializing module graph hook caches...
+1488 INFO: Analyzing modules for base_library.zip ...
+2126 INFO: Processing standard module hook 'hook-encodings.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+2679 INFO: Processing standard module hook 'hook-math.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3242 INFO: Processing standard module hook 'hook-pickle.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3852 INFO: Processing standard module hook 'hook-heapq.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4110 INFO: Caching module dependency graph...
+4140 INFO: Analyzing D:\111\open-listening-reciter\desktop_launcher.py
+4170 INFO: Processing standard module hook 'hook-webbrowser.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4672 INFO: Processing standard module hook 'hook-_ctypes.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4708 INFO: Processing standard module hook 'hook-platform.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4722 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+4723 INFO: SetuptoolsInfo: initializing cached setuptools info...
+5339 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+5435 INFO: Processing standard module hook 'hook-xml.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+5858 INFO: Processing standard module hook 'hook-sysconfig.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+6074 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6076 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+6081 INFO: Processing standard module hook 'hook-setuptools.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+6089 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6106 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6107 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+6115 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6116 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+6189 INFO: Processing standard module hook 'hook-_osx_support.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+6209 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6380 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+6390 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6815 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+6824 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+7202 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+7203 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+8397 INFO: Processing standard module hook 'hook-sqlite3.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+8819 INFO: Processing standard module hook 'hook-difflib.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+9557 INFO: Processing standard module hook 'hook-certifi.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+9631 INFO: Processing standard module hook 'hook-anyio.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+10598 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+10839 INFO: Processing standard module hook 'hook-pydantic.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+11356 INFO: Processing standard module hook 'hook-zoneinfo.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+12097 INFO: Processing standard module hook 'hook-opentelemetry.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+12383 INFO: Processing standard module hook 'hook-uvicorn.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+12875 INFO: Processing standard module hook 'hook-websockets.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+13350 INFO: Analyzing hidden import 'uvicorn.loops.auto'
+13363 INFO: Analyzing hidden import 'uvicorn.protocols.http.auto'
+13364 INFO: Analyzing hidden import 'uvicorn.protocols.websockets.auto'
+13365 INFO: Analyzing hidden import 'uvicorn.lifespan.on'
+13369 INFO: Analyzing hidden import 'pip.__main__'
+13371 INFO: Analyzing hidden import 'pip.__pip-runner__'
+13372 INFO: Analyzing hidden import 'pip._internal.commands.cache'
+13377 INFO: Analyzing hidden import 'pip._internal.commands.check'
+13379 INFO: Analyzing hidden import 'pip._internal.commands.completion'
+13380 INFO: Analyzing hidden import 'pip._internal.commands.configuration'
+13386 INFO: Analyzing hidden import 'pip._internal.commands.debug'
+13390 INFO: Analyzing hidden import 'pip._internal.commands.download'
+13392 INFO: Analyzing hidden import 'pip._internal.commands.freeze'
+13398 INFO: Analyzing hidden import 'pip._internal.commands.hash'
+13400 INFO: Analyzing hidden import 'pip._internal.commands.help'
+13402 INFO: Analyzing hidden import 'pip._internal.commands.index'
+13411 INFO: Analyzing hidden import 'pip._internal.commands.inspect'
+13414 INFO: Analyzing hidden import 'pip._internal.commands.list'
+13421 INFO: Analyzing hidden import 'pip._internal.commands.lock'
+13429 INFO: Analyzing hidden import 'pip._internal.commands.show'
+13434 INFO: Analyzing hidden import 'pip._internal.commands.uninstall'
+13436 INFO: Analyzing hidden import 'pip._internal.commands.wheel'
+13439 INFO: Analyzing hidden import 'pip._internal.main'
+13440 INFO: Analyzing hidden import 'pip._vendor.cachecontrol._cmd'
+13441 INFO: Analyzing hidden import 'pip._vendor.certifi.__main__'
+13443 INFO: Analyzing hidden import 'pip._vendor.certifi.tests'
+13443 INFO: Analyzing hidden import 'pip._vendor.certifi.tests.test_certify'
+13503 INFO: Analyzing hidden import 'pip._vendor.distro.__main__'
+13513 INFO: Analyzing hidden import 'pip._vendor.idna.__main__'
+13516 INFO: Analyzing hidden import 'pip._vendor.idna.codec'
+13521 INFO: Analyzing hidden import 'pip._vendor.idna.compat'
+13522 INFO: Analyzing hidden import 'pip._vendor.packaging._structures'
+13523 INFO: Analyzing hidden import 'pip._vendor.packaging.licenses'
+13545 INFO: Analyzing hidden import 'pip._vendor.packaging.metadata'
+13558 INFO: Analyzing hidden import 'pip._vendor.platformdirs.__main__'
+13560 INFO: Analyzing hidden import 'pip._vendor.platformdirs.pytest_plugin'
+13563 INFO: Analyzing hidden import 'pip._vendor.pygments.__main__'
+13564 INFO: Analyzing hidden import 'pip._vendor.pygments.console'
+13565 INFO: Analyzing hidden import 'pip._vendor.pygments.formatters'
+13570 INFO: Analyzing hidden import 'pip._vendor.pygments.lexers.python'
+13587 INFO: Analyzing hidden import 'pip._vendor.pygments.scanner'
+13589 INFO: Analyzing hidden import 'pip._vendor.pygments.sphinxext'
+13595 INFO: Analyzing hidden import 'pip._vendor.pyproject_hooks._in_process._in_process'
+13602 INFO: Analyzing hidden import 'pip._vendor.requests.help'
+13604 INFO: Analyzing hidden import 'pip._vendor.rich._stack'
+13605 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode10-0-0'
+13608 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode11-0-0'
+13612 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode12-0-0'
+13615 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode12-1-0'
+13619 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode13-0-0'
+13622 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode14-0-0'
+13626 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode15-0-0'
+13629 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode15-1-0'
+13633 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode16-0-0'
+13636 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode17-0-0'
+13640 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode4-1-0'
+13642 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode5-0-0'
+13645 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode5-1-0'
+13647 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode5-2-0'
+13648 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode6-0-0'
+13651 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode6-1-0'
+13654 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode6-2-0'
+13657 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode6-3-0'
+13659 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode7-0-0'
+13662 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode8-0-0'
+13664 INFO: Analyzing hidden import 'pip._vendor.rich._unicode_data.unicode9-0-0'
+13667 INFO: Analyzing hidden import 'pip._vendor.rich.bar'
+13670 INFO: Analyzing hidden import 'pip._vendor.rich.diagnose'
+13671 INFO: Analyzing hidden import 'pip._vendor.rich.layout'
+13684 INFO: Analyzing hidden import 'pip._vendor.rich.prompt'
+13691 INFO: Processing module hooks (post-graph stage)...
+13977 WARNING: Hidden import "tzdata" not found!
+14030 INFO: Performing binary vs. data reclassification (76 entries)
+14053 INFO: Looking for ctypes DLLs
+14093 INFO: Analyzing run-time hooks ...
+14097 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+14099 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+14102 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+14104 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'D:\\111\\open-listening-reciter\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+14119 INFO: Creating base_library.zip...
+14153 INFO: Looking for dynamic libraries
+15139 INFO: Extra DLL search directories (AddDllDirectory): []
+15148 INFO: Extra DLL search directories (PATH): []
+15506 INFO: Warnings written to D:\111\open-listening-reciter\build\IELTSRecite\warn-IELTSRecite.txt
+15598 INFO: Graph cross-reference written to D:\111\open-listening-reciter\build\IELTSRecite\xref-IELTSRecite.html
+15634 INFO: checking PYZ
+15645 INFO: Building because D:\111\open-listening-reciter\backend\main.py changed
+15645 INFO: Building PYZ (ZlibArchive) D:\111\open-listening-reciter\build\IELTSRecite\PYZ-00.pyz
+16336 INFO: Building PYZ (ZlibArchive) D:\111\open-listening-reciter\build\IELTSRecite\PYZ-00.pyz completed successfully.
+16353 INFO: checking PKG
+16354 INFO: Building because D:\111\open-listening-reciter\build\IELTSRecite\PYZ-00.pyz changed
+16354 INFO: Building PKG (CArchive) IELTSRecite.pkg
+16376 INFO: Building PKG (CArchive) IELTSRecite.pkg completed successfully.
+16377 INFO: Bootloader D:\111\open-listening-reciter\.venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+16377 INFO: checking EXE
+16378 INFO: Rebuilding EXE-00.toc because pkg is more recent
+16379 INFO: Building EXE from EXE-00.toc
+16379 INFO: Copying bootloader EXE to D:\111\open-listening-reciter\build\IELTSRecite\IELTSRecite.exe
+16383 INFO: Copying icon to EXE
+16387 INFO: Copying 0 resources to EXE
+16387 INFO: Embedding manifest in EXE
+16389 INFO: Appending PKG archive to EXE
+16395 INFO: Fixing EXE headers
+16445 INFO: Building EXE from EXE-00.toc completed successfully.
+16447 INFO: checking COLLECT
+16448 INFO: Removing dir D:\111\open-listening-reciter\dist\IELTSRecite
+16611 INFO: Building COLLECT COLLECT-00.toc
+16805 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+16807 INFO: Build complete! The results are available in: D:\111\open-listening-reciter\dist

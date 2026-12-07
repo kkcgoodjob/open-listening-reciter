@@ -256,12 +256,12 @@ if IS_WIN:  # pragma: no cover - 只在 Windows 上跑
                 threading.Thread(target=stop, kwargs={"reason": "热键退出"}, daemon=True).start()
                 return user32.CallNextHookEx(None, code, wparam, lparam)
             if _state.level >= 3:
-                win_key = vk in (0x5B, 0x5C)
-                alt_tab = vk == 0x09 and alt
-                alt_f4 = vk == 0x73 and alt
-                ctrl_esc = vk == 0x1B and ctrl
-                win_combo = (alt and vk == 0x1B) or (win_key and down is False)
-                if win_key or alt_tab or alt_f4 or ctrl_esc or win_combo:
+                win_key = vk in (0x5B, 0x5C)          # 开始菜单 / Win 组合键的起点
+                alt_tab = vk == 0x09 and alt          # 切窗口
+                alt_f4 = vk == 0x73 and alt           # 关窗口
+                ctrl_esc = vk == 0x1B and ctrl        # Ctrl+Esc 等价于开始菜单
+                alt_esc = vk == 0x1B and alt          # Alt+Esc 循环切换
+                if win_key or alt_tab or alt_f4 or ctrl_esc or alt_esc:
                     return 1  # 吞掉
         except Exception:
             pass
