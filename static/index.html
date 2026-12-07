@@ -153,6 +153,14 @@
           </div>
         </div>
 
+        <div class="flex items-center gap-1.5 mb-2">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2"></i>
+            <input id="librarySearch" type="search" placeholder="搜标题 / 分类 / 来源" class="w-full pl-7 pr-2 py-1.5 rounded-lg border border-slate-200 text-xs focus:border-indigo-400 focus:outline-none" />
+          </div>
+          <button id="btnBatchMode" class="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">批量</button>
+        </div>
+
         <!-- Category Filter Chips -->
         <div id="categoryFilters" class="flex flex-wrap gap-1.5 mb-3">
           <button data-cat="all" class="cat-chip px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-600 text-white">全部</button>
@@ -171,6 +179,18 @@
 
         <!-- Passage List -->
         <div id="passageList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
+        <div id="batchBar" class="hidden mt-2 rounded-xl border border-indigo-200 bg-indigo-50/70 p-2 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px] text-indigo-800">
+            <span>已选 <strong id="batchCount">0</strong> 篇</span>
+            <button id="btnBatchExit" class="text-slate-500 hover:text-slate-800">退出批量</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="batchCategory" class="flex-1 px-2 py-1.5 rounded-lg border border-indigo-200 text-[11px] bg-white"></select>
+            <button id="btnBatchMove" class="px-2 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold">移到分类</button>
+            <button id="btnBatchDelete" class="px-2 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold">删除</button>
+          </div>
+          <div class="text-[10px] text-slate-500">批量移动 / 删除只作用于本地篇目；内置篇目请单篇「编辑」后另存。</div>
+        </div>
       </div>
 
       <!-- Focus Stats & Desktop Keyboard Cheat Sheet -->
@@ -771,6 +791,12 @@
         <span id="audioCacheStats" class="text-[11px] text-slate-600"></span>
         <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600"><input id="chkOrphansOnly" type="checkbox" class="rounded accent-amber-600" />只看无引用</label>
         <button id="btnPruneOrphans" class="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">清理全部无引用</button>
+        <span class="inline-flex items-center gap-1 text-[11px] text-slate-600">保留
+          <select id="selKeepDays" class="px-1.5 py-1 rounded-lg border border-slate-200 text-[11px]">
+            <option value="0">不限</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option>
+          </select>
+        </span>
+        <button id="btnPruneByAge" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-semibold">清理过期无引用</button>
       </div>
       <div class="p-5 overflow-y-auto space-y-4">
         <div id="audioMissingBlock" class="hidden rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2">
@@ -1524,6 +1550,7 @@
       stepByPassage: {},             // { pid: step } 每篇上次停在那一步
       wordReviews: {},               // { word: {stage,lastAt,nextAt} } 错词也走艾宾浩斯
       customCategories: [],   // 用户自建分类
+      audioKeepDays: 0,       // 缓存保留天数策略（0=不限），只清无引用的过期文件
       examSets: [],                  // 真题库：只有题目框架，题目由用户导入
       examAttempts: {},              // { examId: [{at,total,right,wrong:[no...]}] }
       compact: false,                // 紧凑侧栏
@@ -1589,6 +1616,7 @@
       return {
         customPassages: state.customPassages,
         customCategories: state.customCategories || [],
+        audioKeepDays: Number(state.audioKeepDays) || 0,
         feedLinks: state.feedLinks || [],
         activeId: state.activeId,
         mastered: state.mastered,
@@ -5992,7 +6020,7 @@
       return target;
     }
 
-    async function deletePassageById(pid) {
+    async function deletePassageById(pid, silent) {
       const p = getAllPassages().find(x => x.id === pid);
       if (!p) return;
       state.customPassages = state.customPassages.filter(cp => cp.id !== pid);
@@ -6009,8 +6037,7 @@
       state.activeId = rest.length ? rest[0].id : null;
       state.sentenceIdx = 0;
       await saveStateNow();
-      renderAll();
-      loadAudioInventory(true);
+      if (!silent) { renderAll(); loadAudioInventory(true); }
       showToast('已删除该篇目');
     }
 
@@ -6040,6 +6067,8 @@
       const missingBlock = document.getElementById('audioMissingBlock');
       const missingList = document.getElementById('audioMissingList');
       if (!list) return;
+      const keepSel = document.getElementById('selKeepDays');
+      if (keepSel) keepSel.value = String(Number(state.audioKeepDays) || 0);
       const files = (audioInv.files || []).filter(f => !audioCacheOnlyOrphans || f.orphan);
       if (stats) {
         stats.textContent = `${audioInv.count || 0} 个文件 · ${fmtBytes(audioInv.total_bytes)} · 无引用 ${audioInv.orphan_count || 0} 个（${fmtBytes(audioInv.orphan_bytes)}）`;
@@ -6077,13 +6106,13 @@
       }).join('');
     }
 
-    async function pruneAudio(names, orphansOnly) {
+    async function pruneAudio(names, orphansOnly, olderThanDays) {
       if (!(ENABLE_BACKEND_API && backendOnline)) { showToast('需要本地后端才能清理'); return; }
       try {
         const res = await fetch('/api/audio/prune', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ names: names || [], orphans_only: Boolean(orphansOnly) })
+          body: JSON.stringify({ names: names || [], orphans_only: Boolean(orphansOnly), older_than_days: Number(olderThanDays) || 0 })
         });
         const data = await res.json();
         const deleted = new Set(data.deleted || []);
@@ -6096,10 +6125,75 @@
         await loadAudioInventory(true);
         renderAudioCache();
         renderAll();
-        showToast(deleted.size ? `已删除 ${deleted.size} 个缓存文件，释放 ${fmtBytes(data.freed_bytes)}` : '没有可删的文件');
+        const ageTip = Number(olderThanDays) > 0 ? `（只清 ${olderThanDays} 天前的无引用文件）` : '';
+        showToast(deleted.size ? `已删除 ${deleted.size} 个缓存文件，释放 ${fmtBytes(data.freed_bytes)}${ageTip}` : `没有符合条件的文件${ageTip}`);
       } catch (err) {
         showToast('清理失败：确认本地后端在线');
       }
+    }
+
+    // ---------- 素材库搜索 / 批量管理 ----------
+    let libraryQuery = '';
+    let batchMode = false;
+    let batchSel = new Set();
+
+    function paintBatchBar() {
+      const bar = document.getElementById('batchBar');
+      const btn = document.getElementById('btnBatchMode');
+      if (bar) bar.classList.toggle('hidden', !batchMode);
+      if (btn) {
+        btn.textContent = batchMode ? '完成' : '批量';
+        btn.className = batchMode
+          ? 'px-2 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold'
+          : 'px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50';
+      }
+      const count = document.getElementById('batchCount');
+      if (count) count.textContent = String(batchSel.size);
+      const sel = document.getElementById('batchCategory');
+      if (sel) {
+        const cats = allCategories();
+        const current = sel.value;
+        sel.innerHTML = cats.map(c => `<option value="${escapeHtml(c)}"${c === current ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('');
+      }
+    }
+
+    function toggleBatchMode(force) {
+      batchMode = typeof force === 'boolean' ? force : !batchMode;
+      if (!batchMode) batchSel = new Set();
+      renderPassageList();
+    }
+
+    function toggleBatchPick(pid) {
+      if (batchSel.has(pid)) batchSel.delete(pid); else batchSel.add(pid);
+      renderPassageList();
+    }
+
+    async function batchMoveToCategory() {
+      const cat = document.getElementById('batchCategory').value;
+      if (!batchSel.size) { showToast('先勾选篇目'); return; }
+      if (!cat) { showToast('先选一个分类'); return; }
+      let moved = 0;
+      state.customPassages.forEach(p => {
+        if (batchSel.has(p.id) && p.category !== cat) { p.category = cat; moved += 1; }
+      });
+      if (!moved) { showToast('选中的篇目已经在这个分类里'); return; }
+      batchSel = new Set();
+      await saveStateNow();
+      renderAll();
+      showToast(`已把 ${moved} 篇移到「${cat}」`);
+    }
+
+    async function batchDeletePassages() {
+      if (!batchSel.size) { showToast('先勾选篇目'); return; }
+      const localIds = [...batchSel].filter(id => state.customPassages.some(p => p.id === id));
+      if (!localIds.length) { showToast('内置篇目不能批量删除'); return; }
+      if (!window.confirm(`删除 ${localIds.length} 篇？录音与成绩会一起清掉，音频文件也会被删。`)) return;
+      for (const id of localIds) { await deletePassageById(id, true); }
+      batchSel = new Set();
+      batchMode = false;
+      await saveStateNow();
+      renderAll();
+      showToast(`已删除 ${localIds.length} 篇`);
     }
 
     function renderPassageList() {
@@ -6108,13 +6202,18 @@
       const byCat = state.activeCategory === 'all'
         ? all
         : all.filter(p => p.category === state.activeCategory || (state.activeCategory === '官方实时音频' && p.category === '自定义'));
-      const filtered = showArchived ? byCat : byCat.filter(p => !isArchived(p.id));
+      const q = (libraryQuery || '').trim().toLowerCase();
+      const byQuery = q
+        ? byCat.filter(p => [p.title, p.subtitle, p.source, p.category].filter(Boolean).some(t => String(t).toLowerCase().includes(q)))
+        : byCat;
+      const filtered = showArchived ? byQuery : byQuery.filter(p => !isArchived(p.id));
       document.getElementById('libraryCount').textContent = `${filtered.length} 篇`;
       renderArchiveState();
       const html = filtered.length === 0
         ? `<div class="text-xs text-slate-400 text-center py-6">该分类暂无篇目，可点击顶部“官方音频源”或“导入”添加</div>`
         : filtered.map(p => {
             const isActive = p.id === state.activeId;
+            const picked = batchSel.has(p.id);
             const masteredArr = state.mastered[p.id] || [];
             const pct = p.sentences.length ? Math.round((masteredArr.length / p.sentences.length) * 100) : 0;
             const hasAudio = Boolean(sessionAudioUrls[p.id] || p.audioUrl);
@@ -6132,9 +6231,10 @@
               </div>`;
             }
             return `
-              <button data-pid="${p.id}" class="passage-item w-full text-left p-3 rounded-xl border transition ${isActive ? 'border-indigo-500 bg-indigo-50/70 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+              <button data-pid="${p.id}" class="passage-item w-full text-left p-3 rounded-xl border transition ${isActive ? 'border-indigo-500 bg-indigo-50/70 shadow-sm' : picked ? 'border-indigo-400 bg-indigo-50/40' : 'border-slate-200 bg-white hover:bg-slate-50'}">
                 <div class="flex items-center justify-between gap-2 mb-1">
                   <div class="flex items-center gap-1.5">
+                    ${batchMode ? `<span class="text-[11px] ${picked ? 'text-indigo-600' : 'text-slate-300'}">${picked ? '☑' : '☐'}</span>` : ''}
                     <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(p.category)}</span>
                     ${hasAudio ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">原声</span>' : ''}
                     ${isAudioMissing(p) ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">缺音频</span>' : ''}
@@ -6147,8 +6247,12 @@
               </button>
             `;
           }).join('');
-      document.getElementById('passageList').innerHTML = html;
-      document.getElementById('mobilePassageList').innerHTML = html;
+      const emptyHint = q
+        ? `<div class="text-xs text-slate-400 text-center py-6">没有匹配「${escapeHtml(q)}」的篇目</div>`
+        : html;
+      document.getElementById('passageList').innerHTML = filtered.length === 0 ? emptyHint : html;
+      document.getElementById('mobilePassageList').innerHTML = filtered.length === 0 ? emptyHint : html;
+      paintBatchBar();
       paintCategoryChips();
     }
 
@@ -7793,6 +7897,7 @@
       const handlePassagePick = e => {
         const btn = e.target.closest('.passage-item');
         if (!btn) return;
+        if (batchMode) { toggleBatchPick(btn.dataset.pid); return; }
         stopSpeech();
         stopSyncChallenge();
         state.activeId = btn.dataset.pid;
@@ -8750,6 +8855,23 @@
         renderAudioCache();
       });
       document.getElementById('btnPruneOrphans').addEventListener('click', () => pruneAudio([], true));
+      document.getElementById('selKeepDays').addEventListener('change', e => {
+        state.audioKeepDays = Number(e.target.value) || 0;
+        saveState();
+      });
+      document.getElementById('btnPruneByAge').addEventListener('click', () => {
+        const days = Number(document.getElementById('selKeepDays').value) || 0;
+        if (!days) { showToast('先把「保留」选成 7 / 30 / 90 天'); return; }
+        pruneAudio([], true, days);
+      });
+      document.getElementById('librarySearch').addEventListener('input', e => {
+        libraryQuery = e.target.value;
+        renderPassageList();
+      });
+      document.getElementById('btnBatchMode').addEventListener('click', () => toggleBatchMode());
+      document.getElementById('btnBatchExit').addEventListener('click', () => toggleBatchMode(false));
+      document.getElementById('btnBatchMove').addEventListener('click', batchMoveToCategory);
+      document.getElementById('btnBatchDelete').addEventListener('click', batchDeletePassages);
       document.getElementById('btnPruneSelected').addEventListener('click', () => {
         const names = Array.from(document.querySelectorAll('#audioCacheList [data-audio-name]:checked')).map(el => el.dataset.audioName);
         if (!names.length) { showToast('先勾选要删的缓存'); return; }

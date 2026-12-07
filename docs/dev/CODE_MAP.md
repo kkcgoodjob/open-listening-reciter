@@ -31,6 +31,8 @@
 | 音频库存 / 清理 | `backend/main.py` | `audio_inventory` / `audio_prune` / `audio_refetch`、`_audio_ref_map` / `_passages_from_state` | 在用 |
 | 素材库编辑与分类 | `static/index.html` | `openPassageEdit` / `refreshEditAudioStatus` / `ensureEditableCopy` / `deletePassageById`；`paintCategoryChips` / `createCategory` / `deleteCategory` | 在用 |
 | 音频缓存 UI | `static/index.html` | `loadAudioInventory` / `isAudioMissing` / `renderAudioCache` / `pruneAudio`、`saveStateNow` | 在用 |
+| 素材库搜索 / 批量 | `static/index.html` | `libraryQuery`、`toggleBatchMode` / `toggleBatchPick` / `batchMoveToCategory` / `batchDeletePassages`、`paintBatchBar` | 在用 |
+| 缓存保留策略 | `backend/main.py`、`static/index.html` | `AudioPruneRequest.older_than_days`、`pruneAudio(names, orphans, days)`、`selKeepDays` | 在用 |
 | 生词本三色 | `static/index.html` | `loadVocab` / `renderVocab` / `vocabStateOf` / `refreshVocabBadge`（徽标 `#vocabBadge`，评分走 `POST /api/vocab/review`） | 在用 |
 | 脱稿率 | `static/report.js` | `buildReport` 的 `stats.hintFree` / `hintFreeRate`、`toMarkdown` 的「提示」列 | 在用 |
 

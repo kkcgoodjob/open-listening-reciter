@@ -1462,3 +1462,70 @@ test('缓存管理：列出文件、清理无引用后把篇目的 audioUrl 一�
     page.close();
   }
 });
+
+test('素材库搜索：按标题过滤，清空恢复', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("const S = [{ en: 'Hello world.', cn: '你好。' }]; state.customPassages = [{ id: 'p_a', title: 'BBC 六分钟英语', category: '自定义', sentences: S }, { id: 'p_b', title: 'TED 演讲：拖延症', category: '自定义', sentences: S }]; state.activeId = 'p_a'; saveState(); renderAll(); 1");
+    const before = page.eval("document.querySelectorAll('#passageList .passage-item').length");
+    assert.equal(before, 2);
+    page.eval("const el = document.getElementById('librarySearch'); el.value = 'ted'; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    assert.equal(page.eval("document.querySelectorAll('#passageList .passage-item').length"), 1);
+    assert.ok(page.text('#passageList').includes('拖延症'));
+    page.eval("const el = document.getElementById('librarySearch'); el.value = ''; el.dispatchEvent(new window.Event('input', { bubbles: true })); 1");
+    assert.equal(page.eval("document.querySelectorAll('#passageList .passage-item').length"), 2);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('批量模式：勾选两篇移到分类，再批量删除', async () => {
+  const page = await mountPage();
+  try {
+    page.eval("const S = [{ en: 'Hello world.', cn: '你好。' }]; state.customPassages = [{ id: 'p_a', title: 'A 篇', category: '自定义', sentences: S }, { id: 'p_b', title: 'B 篇', category: '自定义', sentences: S }, { id: 'p_c', title: 'C 篇', category: '自定义', sentences: S }]; state.activeId = 'p_a'; saveState(); renderAll(); 1");
+    page.click('#btnBatchMode');
+    assert.equal(page.isHidden('#batchBar'), false);
+    page.eval("document.querySelector('#passageList .passage-item[data-pid=\"p_a\"]').click(); document.querySelector('#passageList .passage-item[data-pid=\"p_b\"]').click(); 1");
+    assert.equal(page.text('#batchCount'), '2');
+    page.eval("const s = document.getElementById('batchCategory'); s.value = '科技心理科普'; 1");
+    page.click('#btnBatchMove');
+    await page.settle(6);
+    assert.equal(page.eval("state.customPassages.filter(p => p.category === '科技心理科普').length"), 2);
+    assert.equal(page.eval("state.customPassages.find(p => p.id === 'p_c').category"), '自定义');
+    // 批量删除
+    page.eval("window.confirm = () => true; 1");
+    // 移动后仍停在批量模式，直接勾第三篇
+    page.eval("document.querySelector('#passageList .passage-item[data-pid=\"p_c\"]').click(); 1");
+    page.click('#btnBatchDelete');
+    await page.settle(8);
+    assert.equal(page.eval("state.customPassages.some(p => p.id === 'p_c')"), false);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('缓存保留策略：选 30 天后清理只发 older_than_days=30', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/audio/inventory': () => ({ ok: true, status: 200, json: async () => ({ dir: '/tmp', total_bytes: 0, count: 0, orphan_count: 0, orphan_bytes: 0, files: [], missing: [] }) }),
+      '/api/audio/prune': () => ({ ok: true, status: 200, json: async () => ({ ok: true, deleted: [], freed_bytes: 0, count: 0 }) })
+    }
+  });
+  try {
+    page.click('#btnOpenAudioCache');
+    await page.settle(6);
+    page.eval("const s = document.getElementById('selKeepDays'); s.value = '30'; s.dispatchEvent(new window.Event('change', { bubbles: true })); 1");
+    assert.equal(page.eval('state.audioKeepDays'), 30);
+    page.click('#btnPruneByAge');
+    await page.settle(8);
+    const call = page.calls.filter(c => c.pathname === '/api/audio/prune').pop();
+    const body = JSON.parse(call.init.body);
+    assert.equal(body.older_than_days, 30);
+    assert.equal(body.orphans_only, true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

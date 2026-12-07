@@ -37,6 +37,8 @@
 | 28 | 自建分类（新建 / 删除 / 篇目回退到自定义） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
 | 29 | 音频缺失检测与补全（清单接口、上传替换、按原始直链重下） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
 | 30 | 音频缓存管理（孤儿识别、勾选删除、一键清理、缺文件去修复） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
+| 31 | 素材库搜索与批量管理（勾选 / 批量移动分类 / 批量删除） | ✅ 已完成 | `static/index.html`、`tests/ui.test.js` |
+| 32 | 音频缓存保留策略（保留天数 + 只清过期无引用） | ✅ 已完成 | `backend/main.py`、`static/index.html`、`tests/test_audio_inventory.py`、`tests/ui.test.js` |
 
 ## 一·补：被否掉的方向
 
@@ -51,6 +53,15 @@
 - **录音清理策略**：自动保存长期开启会占磁盘，可加"仅保留最近 N 条"。
 
 ## 二、变更记录
+
+### 2026-12-07 · #31–#32 搜索 / 批量 / 缓存保留
+
+- **改了什么**：素材库加搜索框与批量模式（勾选、批量移动分类、批量删除）；缓存清理支持「保留最近 N 天」，只清无引用且超期的文件。
+- **动了哪些文件**：`static/index.html`（`librarySearch`、`batchBar`、`toggleBatchMode`/`toggleBatchPick`/`batchMoveToCategory`/`batchDeletePassages`、`selKeepDays`）、`backend/main.py`（`AudioPruneRequest.older_than_days`）、`tests/ui.test.js`（+3）、`tests/test_audio_inventory.py`（+1）。
+- **怎么验收**：pytest 30 条、node 173 条全绿；真机：批量勾两篇 → 移到「科技心理科普」两篇都变；搜索 `ted` 只剩 TED 一篇，清空恢复 3 篇。
+- **踩过的坑**：`older_than_days` 与 `orphans_only` 同时为真时，如果还走原来那段「所有孤儿」分支，刚下载的新文件也会被删；改成带天数时不走全量孤儿分支。
+- **还剩什么**：批量归档没做；搜索不支持按句子正文搜。
+
 
 ### 2026-12-07 · #27–#30 素材库编辑 / 分类 / 音频缺失 / 缓存清理
 

@@ -238,7 +238,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.5.0")
+app = FastAPI(title="Open Listening Reciter", version="3.6.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -2755,6 +2755,7 @@ async def delete_audio(filename: str):
 class AudioPruneRequest(BaseModel):
     names: List[str] = []
     orphans_only: bool = False
+    older_than_days: int = 0  # >0 时只删「无引用且 mtime 早于 N 天前」的文件
 
 
 def _passages_from_state() -> List[Dict[str, Any]]:
@@ -2854,7 +2855,17 @@ async def audio_prune(req: AudioPruneRequest):
     """删除缓存文件。只删文件，不动素材库；前端删完要把对应篇目的 audioUrl 清掉。"""
     refs = _audio_ref_map()
     targets: List[str] = []
-    if req.orphans_only:
+    if req.older_than_days and req.older_than_days > 0:
+        cutoff = time.time() - req.older_than_days * 86400
+        for path in AUDIO_DIR.glob("*"):
+            if not path.is_file() or path.name.endswith(".part") or path.name in refs:
+                continue
+            try:
+                if path.stat().st_mtime < cutoff:
+                    targets.append(path.name)
+            except OSError:
+                continue
+    if req.orphans_only and not req.older_than_days:
         for path in AUDIO_DIR.glob("*"):
             if path.is_file() and not path.name.endswith(".part") and path.name not in refs:
                 targets.append(path.name)
