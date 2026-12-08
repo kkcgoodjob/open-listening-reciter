@@ -42,11 +42,15 @@ try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
     import pdf_notes as pdf_layer
     import phoneme_engine as phoneme_engine_layer
     import resources as resources_layer
+    import feed_catalog
+    import downloader as downloader_layer
     import speaking as speaking_layer
 except ImportError:  # pragma: no cover
     from backend import ai as ai_layer
     from backend import composer as composer_layer
     from backend import resources as resources_layer
+    from backend import feed_catalog
+    from backend import downloader as downloader_layer
     from backend import speaking as speaking_layer
     from backend import mailer as mail_layer
     from backend import pdf_notes as pdf_layer
@@ -255,7 +259,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.31.1")
+app = FastAPI(title="Open Listening Reciter", version="3.32.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -300,227 +304,9 @@ except Exception:  # pragma: no cover
     focus_guard = _FocusGuardStub()
 
 
-OFFICIAL_SOURCES = [
-    # ---------- 电影美剧 ----------
-    {
-        "id": "rewatchables",
-        "name": "The Rewatchables",
-        "category": "电影美剧",
-        "description": "The Ringer 出品 · 每期重看一部电影，聊导演手法与名场面",
-        "rss_url": "https://feeds.megaphone.fm/the-rewatchables",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 96,
-    },
-    {
-        "id": "big_picture",
-        "name": "The Big Picture",
-        "category": "电影美剧",
-        "description": "影评人圆桌 · 颁奖季、类型片与产业深度讨论",
-        "rss_url": "https://feeds.megaphone.fm/the-big-picture",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 154,
-    },
-    {
-        "id": "pchh",
-        "name": "Pop Culture Happy Hour",
-        "category": "电影美剧",
-        "description": "NPR 流行文化圆桌 · 语速适中、观点密集，适合精听",
-        "rss_url": "https://feeds.npr.org/510282/podcast.xml",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 23,
-    },
-    {
-        "id": "hdtgm",
-        "name": "How Did This Get Made?",
-        "category": "电影美剧",
-        "description": "吐槽烂片 · 口语与俚语密度高，练真实语感",
-        "rss_url": "https://feeds.simplecast.com/Ao0C24M8",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 44,
-    },
-    {
-        "id": "cinema_therapy",
-        "name": "Cinema Therapy",
-        "category": "电影美剧",
-        "description": "心理咨询师 + 导演拆解电影里的心理议题",
-        "rss_url": "https://feeds.simplecast.com/l2i9YnTd",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 56,
-    },
-    # ---------- 名人访谈 / TED ----------
-    {
-        "id": "how_i_built_this",
-        "name": "How I Built This",
-        "category": "名人访谈 / TED",
-        "description": "创始人访谈 · 叙事结构极清晰，学讲故事的首选",
-        "rss_url": "https://feeds.megaphone.fm/VMP2035168248",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 57,
-    },
-    {
-        "id": "fresh_air",
-        "name": "Fresh Air (NPR)",
-        "category": "名人访谈 / TED",
-        "description": "NPR 老牌访谈 · 提问设计值得直接模仿",
-        "rss_url": "https://feeds.npr.org/381444908/podcast.xml",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 48,
-    },
-    {
-        "id": "ted_radio_hour",
-        "name": "TED Radio Hour",
-        "category": "名人访谈 / TED",
-        "description": "TED 演讲主题串联 · 练观点与论述（TED 官方 Daily 源在国内不可达，用这版替代）",
-        "rss_url": "https://feeds.npr.org/510298/podcast.xml",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 48,
-    },
-    {
-        "id": "no_stupid_questions",
-        "name": "No Stupid Questions",
-        "category": "名人访谈 / TED",
-        "description": "心理学家 Angela Duckworth 问答 · 句子短、逻辑清楚",
-        "rss_url": "https://feeds.simplecast.com/dfh_verV",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 40,
-    },
-    {
-        "id": "my_unsung_hero",
-        "name": "My Unsung Hero",
-        "category": "名人访谈 / TED",
-        "description": "Hidden Brain 团队短篇 · 每集 5–10 分钟，通勤精听刚好",
-        "rss_url": "https://feeds.simplecast.com/_EGvSe3D",
-        "accent": "en-US",
-        "level": "初级",
-        "avg_mb": 12,
-    },
-    # ---------- 科技心理科普 ----------
-    {
-        "id": "hidden_brain",
-        "name": "Hidden Brain",
-        "category": "科技心理科普",
-        "description": "心理学与人类行为深度叙事 · 故事感强、听感上瘾",
-        "rss_url": "https://feeds.simplecast.com/kwWc0lhf",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 45,
-    },
-    {
-        "id": "freakonomics",
-        "name": "Freakonomics Radio",
-        "category": "科技心理科普",
-        "description": "经济学思维看日常 · 雅思写作论证素材库",
-        "rss_url": "https://feeds.simplecast.com/Y8lFbOT4",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 56,
-    },
-    {
-        "id": "science_vs",
-        "name": "Science Vs",
-        "category": "科技心理科普",
-        "description": "用证据拆解流行说法 · 高频出现研究、数据类表达",
-        "rss_url": "https://feeds.megaphone.fm/sciencevs",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 41,
-    },
-    {
-        "id": "radiolab",
-        "name": "Radiolab",
-        "category": "科技心理科普",
-        "description": "声音设计教科书级 · 练长句与修辞",
-        "rss_url": "https://feeds.simplecast.com/EmVW7VGp",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 55,
-    },
-    {
-        "id": "ologies",
-        "name": "Ologies",
-        "category": "科技心理科普",
-        "description": "每期聊一门学科 · 学术词汇多，适合冲 7+",
-        "rss_url": "https://feeds.simplecast.com/FO6kxYGj",
-        "accent": "en-US",
-        "level": "高阶",
-        "avg_mb": 85,
-    },
-    # ---------- 有趣的雅思口语 ----------
-    {
-        "id": "ielts_energy",
-        "name": "IELTS Energy English 7+",
-        "category": "有趣的雅思口语",
-        "description": "三位前雅思考官 · 直接讲评分标准与高分表达，最对口",
-        "rss_url": "https://feeds.megaphone.fm/ALLE4310393056",
-        "accent": "en-US",
-        "level": "雅思 6.5–7+",
-        "avg_mb": 35,
-    },
-    {
-        "id": "all_ears_english",
-        "name": "All Ears English",
-        "category": "有趣的雅思口语",
-        "description": "两个美国老师聊地道说法 · 每集一个连接词/短语",
-        "rss_url": "https://feeds.megaphone.fm/allearsenglish",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 35,
-    },
-    {
-        "id": "espresso_english",
-        "name": "Espresso English",
-        "category": "有趣的雅思口语",
-        "description": "2 分钟一个知识点 · 最短最轻，碎片时间专用",
-        "rss_url": "https://rss.libsyn.com/shows/56803/destinations/212704.xml",
-        "accent": "en-US",
-        "level": "初级",
-        "avg_mb": 2,
-    },
-    {
-        "id": "influency",
-        "name": "The InFluency Podcast",
-        "category": "有趣的雅思口语",
-        "description": "发音与流利度专项 · 连读、重音、语调拆得很细",
-        "rss_url": "https://rss.libsyn.com/shows/529522/destinations/4554797.xml",
-        "accent": "en-US",
-        "level": "中级",
-        "avg_mb": 13,
-    },
-    # ---------- 需要代理才连得上（保留在列表里，方便有代理时使用） ----------
-    {
-        "id": "bbc_6min",
-        "name": "BBC 6 Minute English",
-        "category": "官方实时音频",
-        "description": "6 分钟地道英音对话 + 官方网页文稿（国内直连超时，需代理）",
-        "rss_url": "https://podcasts.files.bbci.co.uk/p02pc9tn.rss",
-        "accent": "en-GB",
-        "level": "雅思 6.0–6.5",
-        "avg_mb": 6,
-        "requires_proxy": True,
-    },
-    {
-        "id": "ted_daily",
-        "name": "TED Talks Daily",
-        "category": "官方实时音频",
-        "description": "每日 TED 演讲（acast 托管，国内直连超时，需代理）",
-        "rss_url": "https://feeds.acast.com/public/shows/67587e77c705e441797aff96",
-        "accent": "en-US",
-        "level": "进阶",
-        "avg_mb": 30,
-        "requires_proxy": True,
-    },
-]
+OFFICIAL_SOURCES = feed_catalog.SOURCES
 
-CATEGORY_ORDER = ["电影美剧", "名人访谈 / TED", "科技心理科普", "有趣的雅思口语", "官方实时音频"]
+CATEGORY_ORDER = feed_catalog.CATEGORY_ORDER
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; IELTSReciteStudio/2.1; +http://127.0.0.1:8000)"
@@ -1084,26 +870,25 @@ def _guess_ext(url: str) -> str:
 
 
 async def download_audio(url: str, dest: Path) -> None:
-    """Stream a remote audio file to disk with a hard size cap."""
-    written = 0
+    """下载远端音频（8 连接分段并发，不支持分段的源自动退回单连接）。"""
+    proxy_url = _resolve_proxy()["url"]
+    host = (urlparse(url).hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "0.0.0.0", "::1"):
+        proxy_url = ""  # 本机地址别走代理，否则常见的 403
     try:
-        async with _http_client(timeout=120.0, follow_redirects=True) as client:
-            async with client.stream("GET", url) as resp:
-                resp.raise_for_status()
-                with open(dest, "wb") as f:
-                    async for chunk in resp.aiter_bytes(chunk_size=65536):
-                        written += len(chunk)
-                        if written > MAX_DOWNLOAD_BYTES:
-                            raise HTTPException(
-                                status_code=413,
-                                detail=f"音频超过 {MAX_DOWNLOAD_BYTES // (1024 * 1024)}MB 上限，已中止下载",
-                            )
-                        f.write(chunk)
-    except HTTPException:
-        dest.unlink(missing_ok=True)
-        raise
+        await asyncio.to_thread(
+            downloader_layer.download,
+            url,
+            dest,
+            proxy=proxy_url,
+            max_bytes=MAX_DOWNLOAD_BYTES,
+        )
     except Exception as exc:
         dest.unlink(missing_ok=True)
+        tmp = dest.with_name(dest.name + ".part")
+        tmp.unlink(missing_ok=True)
+        if "上限" in str(exc):
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
         raise HTTPException(
             status_code=502, detail=f"下载官方音频失败：{type(exc).__name__}: {exc}"
         ) from exc
@@ -1234,14 +1019,7 @@ async def health_check():
 
 @app.get("/api/sources")
 async def get_sources():
-    counts = {}
-    for s in OFFICIAL_SOURCES:
-        counts[s["category"]] = counts.get(s["category"], 0) + 1
-    categories = [
-        {"name": c, "count": counts.get(c, 0), "requires_proxy": c == "官方实时音频"}
-        for c in CATEGORY_ORDER
-    ]
-    return {"sources": OFFICIAL_SOURCES, "categories": categories}
+    return {"sources": OFFICIAL_SOURCES, "categories": feed_catalog.categories()}
 
 
 class SettingsPayload(BaseModel):
@@ -2731,6 +2509,7 @@ def _public_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "id", "title", "status", "phase", "progress", "bytes", "total",
         "message", "audio_url", "episode_url", "category", "filename",
         "passage_id", "use_whisper", "created_at", "finished_at", "paused",
+        "speed_bps",
     )
     out = {k: job.get(k) for k in keys}
     out["paused"] = bool(job.get("pause")) and job.get("status") == "downloading"
@@ -2760,42 +2539,17 @@ def _merge_passage_into_state(passage: Dict[str, Any]) -> None:
 
 
 def _download_with_progress(job: Dict[str, Any], url: str, dest: Path) -> None:
-    """支持 Range 续传、暂停、取消的流式下载。下载段占总进度 0–68%。"""
-    tmp = dest.with_name(dest.name + ".part")
-    existing = tmp.stat().st_size if tmp.exists() else 0
-    headers = {"Range": f"bytes={existing}-"} if existing else {}
+    """支持 Range 续传、暂停、取消的下载。下载段占总进度 0–68%。"""
     proxy_url = _resolve_proxy()["url"]
     host = (urlparse(url).hostname or "").lower()
     if host in ("127.0.0.1", "localhost", "0.0.0.0", "::1"):
         proxy_url = ""  # 本机地址别走代理，否则常见的 403
-    written = existing
-    with httpx.Client(timeout=120.0, follow_redirects=True, proxy=proxy_url or None) as client:
-        with client.stream("GET", url, headers=headers) as resp:
-            resp.raise_for_status()
-            if existing and resp.status_code == 200:
-                # 服务端不认 Range，只能从头写
-                existing = 0
-                written = 0
-                headers = {}
-            total = int(resp.headers.get("content-length") or 0) + existing
-            job.update(total=total, bytes=written)
-            mode = "ab" if existing else "wb"
-            with open(tmp, mode) as f:
-                for chunk in resp.iter_bytes(65536):
-                    while job.get("pause") and not job.get("cancel"):
-                        time.sleep(0.2)
-                    if job.get("cancel"):
-                        raise _CacheCancelled()
-                    f.write(chunk)
-                    written += len(chunk)
-                    if written > MAX_DOWNLOAD_BYTES:
-                        raise RuntimeError(
-                            f"音频超过 {MAX_DOWNLOAD_BYTES // (1024 * 1024)}MB 上限，已中止下载"
-                        )
-                    job["bytes"] = written
-                    if total:
-                        job["progress"] = round(min(0.68, 0.68 * written / total), 3)
-    tmp.replace(dest)
+    try:
+        downloader_layer.Downloader(proxy=proxy_url, max_bytes=MAX_DOWNLOAD_BYTES).download(
+            url, dest, job=job
+        )
+    except downloader_layer.DownloadCancelled as exc:
+        raise _CacheCancelled() from exc
 
 
 def _tick_progress(job: Dict[str, Any], start: float, cap: float, stop: threading.Event,

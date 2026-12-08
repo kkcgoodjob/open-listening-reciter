@@ -1126,3 +1126,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：新增 `pick_port.py`（`port_in_use` / `is_our_app` / `choose`，与 `desktop_launcher.pick_port` 同规则）；`start.bat` 用 `for /f` 取 `port state`，`running` 就只开浏览器，否则用该端口起 uvicorn，并把端口传给 `wait_ready.py`；`wait_ready.py` 支持 argv 端口且校验 `mode == local_fullstack`；`start.sh` 同步（bash 读两个字段）。
 
 **验收**：占住 8000 后跑 `start.bat`，服务起在 8001，`/api/health` 返回 `mode=local_fullstack version=3.31.0`（当时代码版本）；`pytest tests -q` 95 passed（+3：`tests/test_pick_port.py`，其中“被占要顺延”用例最初用 `listen(1)`，HTTP 探测把 backlog 占满导致 `connect_ex` 误判为空闲，改成 `listen(64)`）。
+
+### 2026-12-08 · #88 源目录扩到 42 条 / 12 领域；下载改多连接并发
+
+**需求**：内置 RSS 源只有 21 条、5 个领域，按题材找素材容易撞车；缓存下载走单连接，NPR 这类 CDN 只有 0.1 MB/s 出头，一期 20 多分钟要等三分钟以上。
+
+**做法**：源目录从 `backend/main.py` 抽到 `backend/feed_catalog.py`（`SOURCES` + `CATEGORY_ORDER` + `categories()`），`main.py` 只留 `OFFICIAL_SOURCES = feed_catalog.SOURCES` 别名，`/api/sources` 直接用 `feed_catalog.categories()`。新增 7 个领域共 21 条源，原有五类补了 5 条（Rewatchables、The Big Picture、How I Built This、No Stupid Questions、My Unsung Hero）；每条都用 `Range: bytes=0-0` + 10s 超时实测，超时的标 `requires_proxy` 并在简介写「需代理」。新增 `backend/downloader.py`：先探总长与 206 能力（不看 `accept-ranges`），≥4MB 切 8 段，各线程 seek 写预分配的 `.part`，段级 3 次重试，遇 200 / `Content-Range` 起点不符 / 超长回吐则整体回退单连接；`download_audio()` 用 `asyncio.to_thread` 调用，`_download_with_progress()` 直接传 job，保留 0–68% 进度与暂停/取消语义；`_public_job` 多带 `speed_bps`，前端任务卡显示实时速度。
+
+**验收**：`pytest tests -q` → 106 passed（+11：`tests/test_feed_catalog.py` 5 条、`tests/test_downloader.py` 6 条，后者用本地 `ThreadingHTTPServer` 真跑 Range）。真机对比 Planet Money 同一期 21.6 MB：单连接 592.5s（0.04 MB/s）vs 8 连接 33.0s（0.65 MB/s）。

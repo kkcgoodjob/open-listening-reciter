@@ -616,3 +616,6 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 书架导入 UI | `static/index.html` | `shelfImportAudio`（字幕切句 / 占位句）`shelfImportSpeaking` `state.customTopics` `topicCueById` `topicPart1List/3List` | 已完成 v0.34.0 |
 | 口语题卡导入 UI | `static/index.html` | `importSpeakingCards` `topicImportMsg` `#btnTopicImport` `#topicImportBox` `#btnTopicParse` `#btnTopicClear` | 已完成 v0.34.0 |
 
+| 内置源目录 | `backend/feed_catalog.py` | `SOURCES`（42 条）/ `CATEGORY_ORDER`（12 类）/ `categories()` `by_id()`；`main.py` 里 `OFFICIAL_SOURCES` 只是别名 | 已完成 v0.36.0 |
+| 音频并发下载 | `backend/downloader.py` | `Downloader._probe`（Range 0-0 判 206）/ `_parallel`（8 段 seek 写 `.part`）/ `_single`（回退与续传）/ `_Meter`（进度 + `speed_bps`）；`IELTS_DL_CONNECTIONS` 1–16 | 已完成 v0.36.0 |
+| 下载调用方 | `backend/main.py` | `download_audio()`（`asyncio.to_thread`）/ `_download_with_progress()`（job 直传，`DownloadCancelled` → `_CacheCancelled`） | 已完成 v0.36.0 |

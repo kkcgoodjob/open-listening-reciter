@@ -327,7 +327,7 @@
           </div>
           <h2 class="text-base font-bold text-slate-900">素材库是空的</h2>
           <p id="emptyStateHint" class="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto leading-relaxed">
-            内置语料已清空。下面 4 个分类都是实测可直连的官方播客源，挑一期点「缓存音频并导入」，
+            内置语料已清空。下面各分类里的官方播客源都实测过，挑一期点「缓存音频并导入」，
             系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。
           </p>
           <button id="btnEmptyGoSources" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition">
@@ -2107,6 +2107,13 @@
       '电影美剧': { icon: 'clapperboard', hint: '电影/剧集解读，练叙事与影评表达' },
       '名人访谈 / TED': { icon: 'mic', hint: '访谈与演讲，练观点与论述结构' },
       '科技心理科普': { icon: 'brain', hint: '科技与心理学，雅思阅读/写作高频题材' },
+      '商业财经': { icon: 'trending-up', hint: '商业、市场与经济，雅思写作 Task 2 论据库' },
+      '科学环境': { icon: 'flask-conical', hint: '科学发现与气候变化，环境类话题全靠它' },
+      '历史人文': { icon: 'landmark', hint: '历史脉络与设计文化，练因果与时间线表达' },
+      '健康医学': { icon: 'heart-pulse', hint: '身心健康与营养，健康类高频题材' },
+      '新闻时事': { icon: 'newspaper', hint: '每日新闻简报，短篇好跟读，练新闻语体' },
+      '教育学习': { icon: 'graduation-cap', hint: '教育短课，5 分钟讲清一个概念' },
+      '体育': { icon: 'trophy', hint: '体育赛事与人物，口语 Part 2 素材' },
       '有趣的雅思口语': { icon: 'message-circle', hint: '地道口语与备考技巧，直接对口 Part 2/3' },
       '官方实时音频': { icon: 'radio', hint: 'BBC / TED 官方源，国内直连需代理' }
     };
@@ -10067,13 +10074,21 @@
       return mine[0];
     }
 
+    function fmtSpeed(bps) {
+      const v = Number(bps) || 0;
+      if (v <= 0) return '';
+      if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB/s';
+      return Math.max(1, Math.round(v / 1024)) + ' KB/s';
+    }
+
     function cacheProgressHtml(job) {
       if (!job) return '';
       const pct = Math.max(0, Math.min(100, Math.round((job.progress || 0) * 100)));
       const done = job.status === 'done';
       const color = job.status === 'error' ? 'bg-rose-500' : (done ? 'bg-emerald-500' : (job.paused ? 'bg-amber-500' : 'bg-indigo-600'));
+      const speed = (job.status === 'downloading' && !job.paused) ? fmtSpeed(job.speed_bps) : '';
       const detail = job.status === 'downloading' || job.paused
-        ? `${fmtBytes(job.bytes)} / ${job.total ? fmtBytes(job.total) : '未知大小'} · ${pct}%`
+        ? `${fmtBytes(job.bytes)} / ${job.total ? fmtBytes(job.total) : '未知大小'} · ${pct}%${speed ? ' · ' + speed : ''}`
         : (job.active ? `${job.phase || '处理中'} · ${pct}%` : (job.message || ''));
       return `<div class="space-y-1">
         <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
@@ -10614,7 +10629,7 @@
       const n = Object.keys(state.archived || {}).length;
       hint.textContent = n
         ? `还有 ${n} 篇收在归档里。点左下角「显示已归档（${n}）」，卡片上的「恢复」就能接着练，录音和分数都还在。`
-        : '内置语料已清空。下面 4 个分类都是实测可直连的官方播客源，挑一期点「缓存音频并导入」，系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。';
+        : `内置语料已清空。下面 ${SOURCE_CATEGORIES.length || 5} 个分类里的官方播客源都实测过，挑一期点「缓存音频并导入」，系统会自动下载原声并生成逐句文本库，之后就能按 4 步流程精听背诵。`;
     }
 
     function renderEmptyCategories() {

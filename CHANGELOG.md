@@ -1,3 +1,15 @@
+# 未发布（五十四）：源目录扩到 42 条 / 12 个领域；音频下载改 8 连接并发
+
+- **源目录搬家**：`OFFICIAL_SOURCES` 从 `backend/main.py` 挪进 `backend/feed_catalog.py`（`main.py` 只保留 `feed_catalog.SOURCES` 引用），以后加源不用在 3000 行的主文件里翻。
+- **从 21 条 5 类扩到 42 条 12 类**：新增商业财经（Planet Money / The Indicator / Marketplace / HBR IdeaCast）、科学环境（Short Wave / Science Friday / NASA's Curious Universe）、历史人文（Throughline / The Rest Is History / Stuff You Should Know / 99% Invisible）、健康医学（The Happiness Lab / ZOE / Life Kit）、新闻时事（NPR News Now / CNN 5 Things / The Daily）、教育学习（TED-Ed）、体育（ESPN Daily）；原有五类保留并补了新源（The Rewatchables、The Big Picture、How I Built This、No Stupid Questions 等）。
+- **每条都真发过请求**：2026-12-08 用 `Range: bytes=0-0` + 10 秒超时逐个探，直连能返 200/206 且是 XML 才放进常规分类；本机超时的（BBC 三个、TED Talks Daily、Cinema Therapy、Radiolab、The InFluency）放「官方实时音频」或原分类并标 `requires_proxy`，界面显示「需代理」，简介里也写明。
+- **下载器独立成 `backend/downloader.py`**：先发 `Range: bytes=0-0` 探总长与分段能力（不看 `accept-ranges` 头，很多 CDN 头里是空的但照样认 Range）；≥4MB 且拿到总长就切 8 段并发，各线程 seek 到自己的区间写入预分配的 `.part`，省掉最后再拼一遍的 IO；段级最多重试 3 次；服务端回 200、`Content-Range` 起点不对、或吐的字节数超过分段长度，都判为不支持并自动退回单连接。
+- **两个调用方都换掉了**：`download_audio()`（`asyncio.to_thread` 包一层）和缓存任务的 `_download_with_progress()`（直接传 job）都走同一个下载器，进度仍是 0–68%，暂停/取消语义不变；`IELTS_DL_CONNECTIONS` 可配 1–16，默认 8。
+- **任务卡显示实时速度**：job 多一个 `speed_bps`（0.6/0.4 指数平滑），下载中显示「12.3 MB / 45.6 MB · 40% · 1.2 MB/s」。
+- **实测**：同一期 Planet Money（21.6 MB）单连接 592.5 秒 = 0.04 MB/s，8 连接 33.0 秒 = 0.65 MB/s，约 18 倍；4 连接此前也能到 0.42 MB/s。
+- **测试**：后端 106 passed（新增 11：目录条数/分类/去重/字段/代理标注 5 条，下载器分段、回退、续传、上限、取消、解析 6 条，用本地 Range 服务器真跑）。
+- **版本**：3.32.0（GitHub `v0.36.0`）。
+
 # 未发布（五十三）：修源码版点 start 没反应（8000 被占）
 
 - **`start.bat` 选端口**：先探 8000，被别的程序占就用 8001–8010，并打印实际地址；8000 上是本程序时直接开浏览器，不重复起服务。
