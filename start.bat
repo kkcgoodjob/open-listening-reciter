@@ -47,17 +47,30 @@ if errorlevel 1 (
   echo [3/4] faster-whisper OK.
 )
 
-echo [4/4] Starting local server ...
-start "IELTS Recite Server" /min .venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-.venv\Scripts\python.exe wait_ready.py
+echo [4/4] Picking a free port and starting local server ...
+set PORT=8000
+set APP_STATE=new
+for /f "tokens=1,2" %%a in ('.venv\Scripts\python.exe pick_port.py 8000') do (
+  set PORT=%%a
+  set APP_STATE=%%b
+)
+if "%APP_STATE%"=="running" (
+  echo      Already running on port %PORT%, opening browser ...
+  start "" http://127.0.0.1:%PORT%
+  goto :done
+)
+echo      Port %PORT% selected ^(8000 busy by another program? then 8001..8010^).
+start "IELTS Recite Server" /min .venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port %PORT%
+.venv\Scripts\python.exe wait_ready.py %PORT%
 if errorlevel 1 (
   echo [WARN] Server not ready yet. Check the minimized "IELTS Recite Server" window for errors.
 ) else (
-  start "" http://127.0.0.1:8000
+  start "" http://127.0.0.1:%PORT%
 )
 
+:done
 echo.
-echo App:      http://127.0.0.1:8000
+echo App:      http://127.0.0.1:%PORT%
 echo Stop:     close the minimized "IELTS Recite Server" window
 echo Data:     %~dp0data  ^(progress in data\recite.db, audio in data\audio^)
 echo.

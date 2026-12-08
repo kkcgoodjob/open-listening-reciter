@@ -1118,3 +1118,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：生词本工具栏加 `#btnComposeFromVocab`「拿这些词造一篇」，`composeFromVocab()` 优先 `vocabPicked`，没勾就用当前 `vocabSource` 筛出的 `vocabItems`，按 `zipf` 升序取前 12 个，收起生词本再 `composeOpen(words)`。弹窗加 `#btnComposeTakeBoth`，`composeTakeBoth()` 把错词与生词交替入队（`composeAddKw` 自带去重与 12 上限）。`composeOpen()` 改成异步：无 seed 时先取错词本，仍空则 `await composeTakeVocab(true)`。新增 `composeMistakeWords()` / `composeVocabWords()`（内存里没有才请求 `/api/vocab`）。
 
 **验收**：`pytest tests -q` → 92 passed；`npm test` → 298 条 296 过（新增 1 条生词本开写用例，另 2 条既有 canvas 用例在 jsdom 下改动前同样红）。
+
+### 2026-12-08 · #87 修源码版 start.bat 端口冲突
+
+**问题**：源码包解压后点 `start.bat` 没反应。实测 127.0.0.1:8000 被别的进程（`python app.py --port 8000`）占着，`.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` 报 `[Errno 10048]` 后退出，`wait_ready.py` 死等 8000，浏览器自然没开。
+
+**做法**：新增 `pick_port.py`（`port_in_use` / `is_our_app` / `choose`，与 `desktop_launcher.pick_port` 同规则）；`start.bat` 用 `for /f` 取 `port state`，`running` 就只开浏览器，否则用该端口起 uvicorn，并把端口传给 `wait_ready.py`；`wait_ready.py` 支持 argv 端口且校验 `mode == local_fullstack`；`start.sh` 同步（bash 读两个字段）。
+
+**验收**：占住 8000 后跑 `start.bat`，服务起在 8001，`/api/health` 返回 `mode=local_fullstack version=3.31.0`（当时代码版本）；`pytest tests -q` 95 passed（+3：`tests/test_pick_port.py`，其中“被占要顺延”用例最初用 `listen(1)`，HTTP 探测把 backlog 占满导致 `connect_ex` 误判为空闲，改成 `listen(64)`）。

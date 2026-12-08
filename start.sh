@@ -15,15 +15,25 @@ if ! .venv/bin/python -c "import faster_whisper" >/dev/null 2>&1; then
   .venv/bin/pip install -r requirements-whisper.txt || echo "[SKIP] faster-whisper not installed; AI transcribe disabled."
 fi
 
-echo "Starting IELTS Recite Studio Pro at http://127.0.0.1:8000 ..."
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 &
+# 8000 被别的程序占着就顺延到 8001..8010，和 Windows 的 start.bat 一致
+read -r PORT STATE < <(.venv/bin/python pick_port.py 8000)
+URL="http://127.0.0.1:${PORT}"
+
+if [ "$STATE" = "running" ]; then
+  echo "Already running: ${URL}"
+  if command -v open >/dev/null 2>&1; then open "$URL" || true; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" || true; fi
+  exit 0
+fi
+
+echo "Starting IELTS Recite Studio Pro at ${URL} ..."
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port "$PORT" &
 SERVER_PID=$!
 
-if .venv/bin/python wait_ready.py; then
+if .venv/bin/python wait_ready.py "$PORT"; then
   if command -v open >/dev/null 2>&1; then
-    open http://127.0.0.1:8000 || true
+    open "$URL" || true
   elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open http://127.0.0.1:8000 || true
+    xdg-open "$URL" || true
   fi
 else
   echo "[WARN] server did not become ready, check the log above."
