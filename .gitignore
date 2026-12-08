@@ -24,6 +24,10 @@ backups/
 *.bak
 *.tmp
 
+# 词频表要随包分发：后端靠它做词频分级、生词本 band、自造文章难度判定
+!backend/data/
+!backend/data/*.json
+
 # Optional local components and caches
 libs/
 wheels/

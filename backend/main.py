@@ -34,13 +34,16 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
+    import ai as ai_layer
     from exam import parse_any as exam_parse_any, template_payload as exam_template_payload
     from phoneme import sentence_report as phoneme_sentence_report, word_info as phoneme_word_info
+    import composer as composer_layer
     import mailer as mail_layer
     import pdf_notes as pdf_layer
     import phoneme_engine as phoneme_engine_layer
 except ImportError:  # pragma: no cover
     from backend import ai as ai_layer
+    from backend import composer as composer_layer
     from backend import mailer as mail_layer
     from backend import pdf_notes as pdf_layer
     from backend import phoneme_engine as phoneme_engine_layer
@@ -248,7 +251,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.27.1")
+app = FastAPI(title="Open Listening Reciter", version="3.28.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -3504,3 +3507,38 @@ async def writing_review(req: EssayReviewPayload):
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+# ---------------------------------------------------------------------------
+# 自造文章：错词本 / 生词本当关键词，拼一篇能直接练的短文
+# ---------------------------------------------------------------------------
+
+
+class ComposePayload(BaseModel):
+    keywords: List[str] = []
+    style: str = "story"
+    level: str = "B1"
+    sentences: int = 8
+    engine: str = "auto"   # auto / template / ai
+    theme: str = ""
+
+
+@app.get("/api/compose/options")
+async def compose_options():
+    return composer_layer.options(bool(ai_layer.status().get("configured")))
+
+
+@app.post("/api/compose/article")
+async def compose_article(req: ComposePayload):
+    try:
+        return await run_in_threadpool(
+            composer_layer.compose,
+            req.keywords,
+            req.style,
+            req.level,
+            req.sentences,
+            req.engine,
+            req.theme,
+            ai_layer,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

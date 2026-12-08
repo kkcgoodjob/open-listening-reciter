@@ -2966,3 +2966,83 @@ test('PDF 笔记与设置扩展：按钮在、区块在、状态能画出来', a
     page.close();
   }
 });
+
+test('自造文章：错词能带进弹窗，生成后出等级徽标与高亮，存下来能直接开练', async () => {
+  const page = await mountPage({
+    state: makeState({ mistakes: { resilience: { count: 2, spell: 'resilience' } } }),
+    routes: {
+      '/api/compose/article': () => jsonResponse({
+        ok: true,
+        engine: 'template',
+        engine_note: '拼句模板：句式固定',
+        fallback: '',
+        title: 'The Week We Learned Resilience',
+        text: 'The word resilience came up again.\nBy Friday, the office felt quieter.',
+        lines: [
+          { en: 'The word resilience came up again.', cn: '' },
+          { en: 'By Friday, the office felt quieter.', cn: '' }
+        ],
+        level: { band: 'A2', syntax_band: 'A2', lexis_band: 'B1', target: 'B1', match: false },
+        stats: { sentences: 2, words: 12, avg_sentence_words: 6, rare_share: 0.08, keyword_coverage: '1/1' },
+        keywords: { used: ['resilience'], missing: [], bands: { resilience: '生僻' } },
+        advice: ['句式维度 A2 低于 B1：平均每句 6.0 词，加从属句或连接词才上得去']
+      })
+    }
+  });
+  try {
+    page.click('#btnComposeFromMistakes');
+    await page.settle();
+    assert.equal(page.isHidden('#composeModal'), false, '点「拿这些词造一篇」要打开弹窗');
+    assert.match(page.text('#composeChips'), /resilience/, '错词本里的词应该自动带进来');
+
+    page.click('#btnComposeGenerate');
+    await page.settle();
+    assert.equal(page.isHidden('#composeResult'), false, '生成完要显示结果区');
+    assert.match(page.text('#composeTitle'), /Resilience/);
+    assert.match(page.text('#composeLevelBadge'), /A2/, '徽标要写实测等级');
+    assert.match(page.text('#composeLevelBadge'), /B1/, '徽标要写目标等级');
+    assert.ok(page.$$('#composeBody span').length >= 1, '关键词要在正文里高亮');
+    assert.match(page.text('#composeAdvice'), /句式维度/, '等级对不上要直说差在哪');
+    assert.match(page.text('#composeEngineBadge'), /拼句模板/, '模板模式不能冒充 AI');
+
+    page.click('#btnComposeSave');
+    await page.settle();
+    const saved = page.state.customPassages.find((p) => /^compose_/.test(p.id));
+    assert.ok(saved, '存为素材后要出现在 customPassages 里');
+    assert.equal(page.state.activeId, saved.id, '存完应该直接切到这一篇');
+    assert.equal(saved.sentences.length, 2, '句子要按行拆开，精读才逐句显示');
+    assert.equal(saved.audioUrl, '', '自造文章没音频，存的时候别瞎编 URL');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('自造文章：关键词去重、上限 12 个，回车也能加入', async () => {
+  const page = await mountPage();
+  try {
+    page.click('#btnComposeFromMistakes');
+    await page.settle();
+    const input = page.$('#composeKwInput');
+    input.value = 'Resilience';
+    input.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await page.settle();
+    assert.match(page.text('#composeChips'), /resilience/);
+    assert.equal(page.text('#composeKwCount').trim(), '1 / 12');
+
+    input.value = 'resilience';
+    page.click('#btnComposeAddKw');
+    await page.settle();
+    assert.equal(page.text('#composeKwCount').trim(), '1 / 12', '重复的词不该再进一次');
+
+    for (const w of ['apple', 'bread', 'candle', 'drift', 'eager', 'flame', 'grain', 'hollow', 'ivory', 'jelly', 'knot', 'lodge', 'mellow', 'narrow', 'oak']) {
+      input.value = w;
+      page.click('#btnComposeAddKw');
+      await page.settle();
+    }
+    assert.equal(page.text('#composeKwCount').trim(), '12 / 12', '关键词最多 12 个');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

@@ -858,7 +858,10 @@
           <div id="mistakesList" class="space-y-2.5"></div>
           <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-slate-400">「加入词汇工作台」会写进本地生词本，参与复习计划</span>
-            <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+            <div class="flex items-center gap-2">
+              <button id="btnComposeFromMistakes" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">拿这些词造一篇</button>
+              <button id="btnClearMistakes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition">清空错词本</button>
+            </div>
           </div>
         </div>
         <div id="mistakeSentencesPane" class="space-y-3 hidden">
@@ -873,8 +876,101 @@
     </div>
   </div>
 
+  <!-- 自造文章 Modal -->
+  <div id="composeModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="pen-line" class="w-4 h-4 text-indigo-600"></i>
+            自造文章（拿错词当关键词）
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">把你写错、听漏的词串成一篇短文；生成后会重新量一遍难度，给「目标等级 / 实测等级」</p>
+        </div>
+        <button id="btnCloseCompose" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-700">关键词 <span id="composeKwCount" class="text-slate-400 font-normal">0 / 12</span></span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnComposeTakeMistakes" class="px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 text-[11px] font-semibold hover:bg-rose-50">取错词本</button>
+              <button id="btnComposeTakeVocab" class="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-50">取生词本</button>
+            </div>
+          </div>
+          <div id="composeChips" class="flex flex-wrap gap-1.5 min-h-[30px]"></div>
+          <div class="flex items-center gap-2">
+            <input id="composeKwInput" placeholder="自己敲一个词，回车加入" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+            <button id="btnComposeAddKw" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100">加入</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">文体</span>
+            <select id="composeStyle" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+              <option value="story">小故事</option>
+              <option value="essay">短文</option>
+              <option value="dialogue">对话</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">目标等级</span>
+            <select id="composeLevel" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+              <option value="A2">A2</option>
+              <option value="B1" selected>B1</option>
+              <option value="B2">B2</option>
+              <option value="C1">C1</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">句数</span>
+            <input id="composeSentences" type="number" min="4" max="14" value="8" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">引擎</span>
+            <select id="composeEngine" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+              <option value="auto">自动（有 AI 就用 AI）</option>
+              <option value="template">拼句模板（离线）</option>
+              <option value="ai">只用 AI</option>
+            </select>
+          </label>
+        </div>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-600">场景提示（可空）</span>
+          <input id="composeTheme" placeholder="比如：搬家那天、一次线上会议、和房东的对话" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+        </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="composeHint" class="text-[11px] text-slate-400">配了 AI 会写得像人话；没配就用拼句模板，只保证词都用上，不当范文</span>
+          <button id="btnComposeGenerate" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition">生成一篇</button>
+        </div>
+
+        <div id="composeResult" class="hidden rounded-xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 id="composeTitle" class="text-sm font-bold text-slate-900">—</h4>
+            <div class="flex items-center gap-1.5">
+              <span id="composeLevelBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">—</span>
+              <span id="composeEngineBadge" class="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">—</span>
+            </div>
+          </div>
+          <div id="composeStats" class="flex flex-wrap gap-2 text-[11px] text-slate-500"></div>
+          <div id="composeBody" class="text-sm leading-7 text-slate-800 whitespace-pre-wrap"></div>
+          <div id="composeAdvice" class="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 hidden"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span id="composeCoverage" class="text-[11px] text-slate-400"></span>
+            <div class="flex items-center gap-2">
+              <button id="btnComposeCopy" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50">复制全文</button>
+              <button id="btnComposeSave" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">存为素材并开练</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 编辑篇目 Modal -->
   <div id="passageEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+
     <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <h3 class="text-base font-bold text-slate-900">编辑篇目</h3>
@@ -12632,6 +12728,220 @@ In conclusion, I believe a balance is needed. Universities should let students c
         } catch (e) { showToast('读取失败'); }
       });
 
+    // ---------------- 自造文章：拿错词 / 生词拼一篇能练的短文 ----------------
+    const composeKw = [];
+    let composeData = null;
+
+    function composeAddKw(raw, silent) {
+      const w = String(raw || '').trim().toLowerCase().replace(/[^a-z' -]/g, '').trim();
+      if (!w || w.length < 2) return false;
+      if (composeKw.length >= 12) { if (!silent) showToast('最多 12 个关键词，先用这 12 个'); return false; }
+      if (composeKw.some(x => x.toLowerCase() === w)) return false;
+      composeKw.push(w);
+      if (!silent) renderComposeChips();
+      return true;
+    }
+
+    function renderComposeChips() {
+      const box = document.getElementById('composeChips');
+      if (!box) return;
+      box.innerHTML = '';
+      if (!composeKw.length) {
+        const empty = document.createElement('span');
+        empty.className = 'text-[11px] text-slate-400';
+        empty.textContent = '还没有关键词：点「取错词本」或自己敲一个';
+        box.appendChild(empty);
+      }
+      composeKw.forEach((w, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-700';
+        const label = document.createElement('span');
+        label.textContent = w;
+        const x = document.createElement('button');
+        x.className = 'text-slate-400 hover:text-rose-600';
+        x.textContent = '×';
+        x.addEventListener('click', () => { composeKw.splice(i, 1); renderComposeChips(); });
+        chip.appendChild(label); chip.appendChild(x);
+        box.appendChild(chip);
+      });
+      document.getElementById('composeKwCount').textContent = composeKw.length + ' / 12';
+    }
+
+    function composeTakeMistakes(silent) {
+      const words = Object.keys(state.mistakes || {});
+      let added = 0;
+      words.forEach(w => { if (composeAddKw((state.mistakes[w] || {}).spell || w, true)) added++; });
+      renderComposeChips();
+      if (!silent) showToast(added ? '从错词本取了 ' + added + ' 个词' : '错词本还是空的，先去听写几句');
+    }
+
+    async function composeTakeVocab() {
+      try {
+        const res = await fetch('/api/vocab');
+        const data = await res.json();
+        const items = (data.items || []).slice().sort((a, b) => (a.zipf ?? 3) - (b.zipf ?? 3));
+        let added = 0;
+        items.forEach(it => { if (composeAddKw(it.word, true)) added++; });
+        renderComposeChips();
+        showToast(added ? '从生词本取了 ' + added + ' 个（按生僻度优先）' : '生词本还是空的，先攒几个词');
+      } catch (e) { showToast('生词本没读到，后端可能没起'); }
+    }
+
+    function composeOpen(seed) {
+      document.getElementById('composeModal').classList.remove('hidden');
+      composeKw.length = 0;
+      composeData = null;
+      document.getElementById('composeResult').classList.add('hidden');
+      (seed || []).forEach(w => composeAddKw(w, true));
+      if (!composeKw.length) composeTakeMistakes(true);
+      renderComposeChips();
+      document.getElementById('composeTheme').value = '';
+      document.getElementById('composeKwInput').focus();
+    }
+
+    function composeHighlight(text) {
+      const box = document.getElementById('composeBody');
+      box.innerHTML = '';
+      const kws = (composeData && composeData.keywords ? composeData.keywords.used : composeKw).slice();
+      if (!kws.length) { box.textContent = text; return; }
+      const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp('(' + kws.map(esc).join('|') + ')([a-z]{0,3})', 'gi');
+      let last = 0, m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > last) box.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const span = document.createElement('span');
+        span.className = 'px-0.5 rounded bg-indigo-50 text-indigo-800 font-semibold';
+        span.textContent = m[0];
+        box.appendChild(span);
+        last = m.index + m[0].length;
+      }
+      if (last < text.length) box.appendChild(document.createTextNode(text.slice(last)));
+    }
+
+    function renderComposeResult(data) {
+      document.getElementById('composeResult').classList.remove('hidden');
+      document.getElementById('composeTitle').textContent = data.title || '（无题）';
+      const lv = data.level || {};
+      const badge = document.getElementById('composeLevelBadge');
+      badge.textContent = '实测 ' + (lv.band || '?') + ' / 目标 ' + (lv.target || '?');
+      badge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold ' +
+        (lv.match ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700');
+      const eng = document.getElementById('composeEngineBadge');
+      eng.textContent = data.engine === 'ai' ? 'AI 生成' : '拼句模板';
+      eng.className = 'px-2 py-0.5 rounded-full text-[11px] ' +
+        (data.engine === 'ai' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500');
+      const st = data.stats || {};
+      const parts = [
+        (st.sentences || 0) + ' 句',
+        (st.words || 0) + ' 词',
+        '平均句长 ' + (st.avg_sentence_words || 0),
+        '生僻占比 ' + Math.round((st.rare_share || 0) * 100) + '%',
+        '句式 ' + (lv.syntax_band || '?') + ' / 词汇 ' + (lv.lexis_band || '?')
+      ];
+      const stats = document.getElementById('composeStats');
+      stats.innerHTML = '';
+      parts.forEach(p => {
+        const s = document.createElement('span');
+        s.className = 'px-2 py-0.5 rounded bg-slate-50 border border-slate-100';
+        s.textContent = p;
+        stats.appendChild(s);
+      });
+      composeHighlight(data.text || '');
+      const adv = document.getElementById('composeAdvice');
+      const notes = (data.advice || []).concat(data.fallback ? [data.fallback] : []);
+      if (notes.length) {
+        adv.classList.remove('hidden');
+        adv.textContent = notes.join('；');
+      } else { adv.classList.add('hidden'); }
+      const kw = data.keywords || {};
+      const cov = document.getElementById('composeCoverage');
+      cov.textContent = '关键词用上 ' + (kw.used || []).length + '/' + ((kw.used || []).length + (kw.missing || []).length) +
+        ((kw.missing || []).length ? '，没塞进去：' + kw.missing.join('、') : '') +
+        '　' + (data.engine_note || '');
+    }
+
+    async function generateCompose() {
+      if (!composeKw.length) { showToast('先加几个关键词'); return; }
+      const btn = document.getElementById('btnComposeGenerate');
+      btn.disabled = true;
+      btn.textContent = '生成中…';
+      try {
+        const res = await fetch('/api/compose/article', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            keywords: composeKw,
+            style: document.getElementById('composeStyle').value,
+            level: document.getElementById('composeLevel').value,
+            sentences: Number(document.getElementById('composeSentences').value) || 8,
+            engine: document.getElementById('composeEngine').value,
+            theme: document.getElementById('composeTheme').value.trim()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || '生成失败');
+        composeData = data;
+        renderComposeResult(data);
+      } catch (e) {
+        showToast(e.message || '生成失败');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '生成一篇';
+      }
+    }
+
+    function saveComposePassage() {
+      if (!composeData) { showToast('先点「生成一篇」'); return; }
+      const id = 'compose_' + Date.now();
+      const sentences = (composeData.lines || []).map(l => ({ en: l.en, cn: l.cn || '' }));
+      const level = (composeData.level || {}).band || '';
+      state.customPassages.unshift({
+        id,
+        title: composeData.title || '自造文章',
+        subtitle: '自造文章 · ' + level + ' · ' + sentences.length + ' 句（无音频，练精读/复述）',
+        category: '自造文章',
+        difficulty: '自造',
+        audioUrl: '',
+        sentences,
+        expressions: []
+      });
+      state.activeId = id;
+      state.sentenceIdx = 0;
+      state.activeStep = 1;
+      saveState();
+      renderAll();
+      document.getElementById('composeModal').classList.add('hidden');
+      showToast('已存为篇目，直接从精读第一步练；没有音频，听写和逐句播要先挂一段音频');
+    }
+
+    async function copyComposeText() {
+      if (!composeData) return;
+      try {
+        await navigator.clipboard.writeText(composeData.text || '');
+        showToast('已复制全文');
+      } catch (e) { showToast('浏览器不让复制，手动选一下吧'); }
+    }
+
+    function bindCompose() {
+      document.getElementById('btnCloseCompose').addEventListener('click', () => document.getElementById('composeModal').classList.add('hidden'));
+      document.getElementById('btnComposeFromMistakes').addEventListener('click', () => composeOpen());
+      document.getElementById('btnComposeTakeMistakes').addEventListener('click', () => composeTakeMistakes(false));
+      document.getElementById('btnComposeTakeVocab').addEventListener('click', composeTakeVocab);
+      document.getElementById('btnComposeAddKw').addEventListener('click', () => {
+        const input = document.getElementById('composeKwInput');
+        if (composeAddKw(input.value)) { input.value = ''; renderComposeChips(); }
+      });
+      document.getElementById('composeKwInput').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const input = e.target;
+        if (composeAddKw(input.value)) { input.value = ''; renderComposeChips(); }
+      });
+      document.getElementById('btnComposeGenerate').addEventListener('click', generateCompose);
+      document.getElementById('btnComposeSave').addEventListener('click', saveComposePassage);
+      document.getElementById('btnComposeCopy').addEventListener('click', copyComposeText);
+    }
+
     applyAppearance();
     renderHotkeyHints();
     bindEvents();
@@ -12645,6 +12955,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
     bindHints();
     bindTopics();
     bindWeekly();
+    bindCompose();
     bindAsrCompare();
     bindDualWave();
     paintAutoGapButton();

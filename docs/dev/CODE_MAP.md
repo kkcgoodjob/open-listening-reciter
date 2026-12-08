@@ -600,3 +600,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 错词点选收放 | `static/index.html` | `toggleMistakeWord` `syncDiffMarks` `data-mw` `data-in` | 已完成 v0.25.0 |
 | 批改区悬停查词 | `static/index.html` | `initDictationWordTools`（mouseover/mouseout）`data-hw` `showSelPop({pinned:false})` | 已完成 v0.26.0 |
 | 点词听原声 | `static/index.html` | `wordTimeWindow` `playWordWindow` `data-sp="play"/"sentence"` `#abStatusText` | 已完成 v0.27.0 |
+| 自造文章（后端） | `backend/composer.py` | `compose` `compose_template` `compose_ai` `grade` `pos_guess` `zipf` `band` `options` | 已完成 v0.32.0 |
+| 自造文章端点 | `backend/main.py` | `GET /api/compose/options` `POST /api/compose/article`（`ComposePayload`） | 已完成 v0.32.0 |
+| 自造文章 UI | `static/index.html` | `composeOpen` `composeAddKw` `composeTakeMistakes` `composeTakeVocab` `generateCompose` `renderComposeResult` `composeHighlight` `saveComposePassage` `bindCompose` `#composeModal` `#btnComposeFromMistakes` | 已完成 v0.32.0 |
+| 英文词频表 | `backend/data/freq_en.json` | `_freq_table` / `_zipf`（`backend/main.py`）、`composer.zipf` 共读一份 | 已完成 v0.32.0 |

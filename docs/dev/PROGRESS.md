@@ -1087,3 +1087,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 
 **验收**：干净克隆 `D:\111\olr-ci`（Windows，Python 3.13，只装 requirements）`pytest -q` → 63 passed / 1 skipped；改前同环境 3 failed / 60 passed。
 
+
+### 2026-12-08 · #83 自造文章（错词当关键词）+ 补词频表
+
+**需求**：错词本攒了词但"认识"≠"会用"，想把错词/生词当关键词编成短文，并且给文章分等级；同时发现一个底层缺口——包里根本没有英文词频表。
+
+**做法**：新增 `backend/composer.py`。生成侧两条路：`compose_template()` 用固定句式 + 关键词填空（词性只在高置信后缀上押注，猜不出就归到 mention 句式，避免写出「Nobody could explain postpone」这种病句）；`compose_ai()` 走用户自己配的 OpenAI 兼容接口，要求每个关键词必须出现并返回逐句中文。判定侧 `grade()` 分两个维度：句式（平均句长）→ A2/B1/B2/C1，词汇（生僻词占比 ≤6%/14%/30%）→ A2/B1/B2/C1，综合取低的一档，并对不上目标时直接写差在哪。词频表由 FrequencyWords `en_50k.txt` 生成 2.5 万词，以 "the"=6.75 标定，与 `_freq_band` 同尺；表外词按「生僻」算。顺带修 `main.py` 在直接运行入口下没导入 `ai` 模块的潜伏 bug。
+
+**验收**：`pytest tests -q` → 77 passed（composer 13 条）；`node --test tests/ui.test.js` → 自造文章 2 条全绿（弹窗取词 / 生成后徽标与高亮 / 存为素材切篇 / 去重与 12 个上限）。页面级仍有两个 canvas 用例在 jsdom 下红，改动前同样红，与本次无关。
