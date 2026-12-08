@@ -41,9 +41,11 @@ try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
     import mailer as mail_layer
     import pdf_notes as pdf_layer
     import phoneme_engine as phoneme_engine_layer
+    import resources as resources_layer
 except ImportError:  # pragma: no cover
     from backend import ai as ai_layer
     from backend import composer as composer_layer
+    from backend import resources as resources_layer
     from backend import mailer as mail_layer
     from backend import pdf_notes as pdf_layer
     from backend import phoneme_engine as phoneme_engine_layer
@@ -251,7 +253,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.28.0")
+app = FastAPI(title="Open Listening Reciter", version="3.29.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -3363,6 +3365,33 @@ async def exam_parse(req: ExamParseRequest):
     if not result["sets"]:
         return {"ok": False, **result, "detail": result["errors"][0] if result["errors"] else "没有解析出题目"}
     return {"ok": True, **result}
+
+
+@app.get("/api/exam/resources")
+async def exam_resources():
+    """真题库的「引用 + 本地书架」：官方入口清单，以及本机四个素材目录的现状。"""
+    return resources_layer.payload(DATA_DIR)
+
+
+@app.post("/api/exam/resources/open")
+async def exam_resources_open():
+    """建好四个目录并在资源管理器里打开（只在本机跑，不会上传任何文件）。"""
+    root = resources_layer.ensure_dirs(DATA_DIR)
+    opened = False
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(str(root))  # noqa: S606 - 本地应用，打开自己的数据目录
+            opened = True
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(root)])  # noqa: S603,S607
+            opened = True
+        else:
+            subprocess.Popen(["xdg-open", str(root)])  # noqa: S603,S607
+            opened = True
+    except Exception:  # noqa: BLE001 - 没有桌面环境就只返回路径，别让按钮报错
+        opened = False
+    return {"ok": True, "root": str(root), "opened": opened, **resources_layer.payload(DATA_DIR)}
+
 
 
 # ---------------------------------------------------------------------------

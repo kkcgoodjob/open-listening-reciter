@@ -3046,3 +3046,52 @@ test('自造文章：关键词去重、上限 12 个，回车也能加入', asyn
     page.close();
   }
 });
+
+test('真题库：外部资源面板给引用清单和四个本地文件夹，空目录要说空', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/exam/resources': () => jsonResponse({
+        categories: [{
+          id: 'official',
+          name: '官方免费练习（在线阅读 + 样题）',
+          license: '官方站点，免费',
+          items: [{ title: 'IELTS 官方样题：听说读写全套', url: 'https://ielts.org/x', note: '可在线做', kind: 'online+pdf' }]
+        }],
+        local: {
+          root: 'D:/data/exam',
+          exists: true,
+          folders: [
+            { key: 'pdf', name: '真题 PDF', path: 'D:/data/exam/pdf', hint: '放 PDF', count: 1,
+              files: [{ name: 'cambridge-12-test1.pdf', kb: 2048, kind: 'doc' }] },
+            { key: 'audio', name: '真题音频', path: 'D:/data/exam/audio', hint: '放音频', count: 0, files: [] },
+            { key: 'essays', name: '写作范文', path: 'D:/data/exam/essays', hint: '放范文', count: 0, files: [] },
+            { key: 'speaking', name: '口语题卡', path: 'D:/data/exam/speaking', hint: '放题卡', count: 0, files: [] }
+          ],
+          how_to: ['把文件放进去就行']
+        },
+        note: '不提供盗版扫描件'
+      })
+    }
+  });
+  try {
+    page.click('#btnExamBank');
+    await page.settle();
+    assert.equal(page.isHidden('#examModal'), false, '真题库要能打开');
+
+    page.click('#btnExamResources');
+    await page.settle();
+    assert.equal(page.isHidden('#examResBox'), false, '点按钮要展开资源面板');
+    assert.match(page.text('#examResFolders'), /真题 PDF/, '四个格子都要列出来');
+    assert.match(page.text('#examResFolders'), /cambridge-12-test1\.pdf/, '已放进去的文件要显示');
+    assert.match(page.text('#examResFolders'), /空/, '空目录要明说空，不能假装有内容');
+    assert.match(page.text('#examResCategories'), /官方样题/, '引用清单要渲染出来');
+    assert.match(page.text('#examResRoot'), /D:\/data\/exam/, '要告诉用户文件夹在哪');
+
+    page.click('#btnExamResources');
+    await page.settle();
+    assert.equal(page.isHidden('#examResBox'), true, '再点一次要收起来');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

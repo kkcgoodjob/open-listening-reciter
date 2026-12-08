@@ -604,3 +604,7 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 自造文章端点 | `backend/main.py` | `GET /api/compose/options` `POST /api/compose/article`（`ComposePayload`） | 已完成 v0.32.0 |
 | 自造文章 UI | `static/index.html` | `composeOpen` `composeAddKw` `composeTakeMistakes` `composeTakeVocab` `generateCompose` `renderComposeResult` `composeHighlight` `saveComposePassage` `bindCompose` `#composeModal` `#btnComposeFromMistakes` | 已完成 v0.32.0 |
 | 英文词频表 | `backend/data/freq_en.json` | `_freq_table` / `_zipf`（`backend/main.py`）、`composer.zipf` 共读一份 | 已完成 v0.32.0 |
+| 真题引用 + 本地书架（后端） | `backend/resources.py` | `CATEGORIES` `LOCAL_FOLDERS` `local_root` `ensure_dirs` `payload` | 已完成 v0.33.0 |
+| 真题引用端点 | `backend/main.py` | `GET /api/exam/resources` `POST /api/exam/resources/open` | 已完成 v0.33.0 |
+| 真题引用 UI | `static/index.html` | `loadExamResources` `renderExamResources` `#examResBox` `#btnExamResources` `#btnExamOpenDir` | 已完成 v0.33.0 |
+| 自造文章每词两次 | `backend/composer.py` | `compose_template`（`reps=2`）/ `_examples` / `compose_ai(examples, extra_hint)` / `grade` 的 `occurrences` `weak` | 已完成 v0.33.0 |

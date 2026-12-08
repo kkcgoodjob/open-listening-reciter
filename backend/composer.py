@@ -207,6 +207,12 @@ def grade(text: str, keywords: Optional[List[str]] = None, target: str = "B1") -
         advice.append(f"两个维度不齐：句式 {syntax_band} / 词汇 {lexis_band}，综合按更低的 {measured} 算")
 
     missing = [k for k in keywords if kw_hits.get(k.strip().lower(), 0) == 0]
+    # 只出现一次的词，第二天基本想不起来：SRS-Stories（arXiv 2512.18362）要求每个新词出现 2–3 次
+    weak = [k for k in keywords if 0 < kw_hits.get(k.strip().lower(), 0) < 2]
+    occurrences = {k: kw_hits.get(k.strip().lower(), 0) for k in keywords}
+    solid = len([k for k in keywords if occurrences.get(k, 0) >= 2])
+    if weak:
+        advice.append(f"只出现 1 次的词：{'、'.join(weak)}——同篇里再提一次，比新加一个词有用")
     return {
         "band": measured,
         "syntax_band": syntax_band,
@@ -221,9 +227,12 @@ def grade(text: str, keywords: Optional[List[str]] = None, target: str = "B1") -
             "rare_share": round(rare_share, 3),
             "avg_zipf": round(avg_zipf, 2),
             "keyword_coverage": f"{len(keywords) - len(missing)}/{len(keywords)}" if keywords else "0/0",
+            "repeat_ok": f"{solid}/{len(keywords)}" if keywords else "0/0",
         },
         "keyword_bands": {k: band(k) for k in keywords},
+        "occurrences": occurrences,
         "missing": missing,
+        "weak": weak,
         "advice": advice,
     }
 
@@ -373,21 +382,26 @@ _EXTRA = [
 
 
 def compose_template(keywords: List[str], style: str, sentences: int) -> Dict[str, Any]:
+    """拼句模板：每个词固定出现 2 次（不同句式），句数不够时自动加长，不为凑句数删词。"""
     style = style if style in STYLES else "story"
     frames = _FRAMES[style]
     kws = [k.strip() for k in keywords if k.strip()]
-    wanted = max(len(kws) + 2, min(max(int(sentences or 8), 4), 14))
+    reps = 2
+    wanted = max(len(kws) * reps + 2, min(max(int(sentences or 8), 4), 14))
+    wanted = min(wanted, 26)
 
     lines: List[str] = [frames["fill"][0]]
     counters = {"noun": 0, "verb": 0, "adj": 0, "mention": 0}
     for kw in kws:
         pos = pos_guess(kw)
         pool = frames[pos]
-        frame = pool[counters[pos] % len(pool)]
-        counters[pos] += 1
-        lines.append(frame.format(k=kw))
+        for _ in range(reps):
+            # 同一个词换一条句式再出现一次：连着重复同一句会被当成凑字数
+            frame = pool[counters[pos] % len(pool)]
+            counters[pos] += 1
+            lines.append(frame.format(k=kw))
 
-    # 垫场句只从没过用过的里面挑，用完了就上「中性过渡句」，绝不重复同一句
+    # 垫场句只从没用过的里面挑，用完了就上是非中性的过渡句，绝不重复同一句
     fill_i = 1
     used_fill = {0}
     while len(lines) < wanted - 1:
@@ -428,10 +442,41 @@ def compose_template(keywords: List[str], style: str, sentences: int) -> Dict[st
 _SYSTEM = (
     "你是英语分级读物编辑。只输出 JSON，不要 markdown："
     '{"title": string, "lines": [{"en": string, "cn": string}]}。'
-    "硬约束：1) 每个给定关键词必须在正文里至少出现一次，允许时态/单复数变化，不许换成同义词；"
-    "2) 每句不超过给定词数上限；3) en 字段只写英文，cn 字段写自然中文翻译；"
-    "4) 句子之间要有逻辑衔接，不要一句一个话题；5) 不要解释，不要加标题之外的空话。"
+    "硬约束：1) 每个给定关键词必须在正文里至少出现 2 次，允许时态/单复数变化，不许换成同义词；"
+    "2) 同一句里只放一个关键词，别把两个生词塞一句；3) 每句不超过给定词数上限；"
+    "4) en 字段只写英文，cn 字段写自然中文翻译；5) 句子之间要有逻辑衔接，不要一句一个话题；"
+    "6) 不要解释，不要加标题之外的空话。"
 )
+
+_EXAMPLE_SYSTEM = (
+    "你是英语例句作者。只输出 JSON，不要 markdown："
+    '{"examples": [{"word": string, "en": string, "cn": string}]}。'
+    "每个词写一句短例句：场景具体、能看出这个词怎么用，en 只写英文，cn 写中文翻译。"
+)
+
+
+def _examples(kws: List[str], level: str, ai_layer: Any) -> Dict[str, Dict[str, str]]:
+    """先给每个词造一句例句，再拿例句当上下文成文。
+
+    这一步是 SRS-Stories 里效果最好的那套（先例句后成文），
+    直接让模型「用这些词写故事」容易写出词性错误——词放在句子里就骗不了人了。
+    """
+    user = f"词表：{', '.join(kws)}\n目标等级：{level}（{LEVEL_HINT.get(level, '')}）"
+    content = ai_layer.chat(
+        [{"role": "system", "content": _EXAMPLE_SYSTEM}, {"role": "user", "content": user}],
+        temperature=0.5,
+        timeout=40,
+    )
+    data = _extract_json(content)
+    out: Dict[str, Dict[str, str]] = {}
+    for item in (data.get("examples") or []):
+        if not isinstance(item, dict):
+            continue
+        w = str(item.get("word", "")).strip().lower()
+        en = str(item.get("en", "")).strip()
+        if w and en:
+            out[w] = {"en": en, "cn": str(item.get("cn", "")).strip()}
+    return out
 
 
 def _extract_json(text: str) -> Dict[str, Any]:
@@ -447,19 +492,35 @@ def _extract_json(text: str) -> Dict[str, Any]:
     raise ValueError("模型没有按 JSON 返回")
 
 
-def compose_ai(keywords: List[str], style: str, level: str, sentences: int, theme: str, ai_layer: Any) -> Dict[str, Any]:
+def compose_ai(
+    keywords: List[str],
+    style: str,
+    level: str,
+    sentences: int,
+    theme: str,
+    ai_layer: Any,
+    examples: Optional[Dict[str, Dict[str, str]]] = None,
+    extra_hint: str = "",
+) -> Dict[str, Any]:
     st = ai_layer.status()
     if not st.get("configured"):
         raise RuntimeError("未配置 AI 模型")
     kws = [k.strip() for k in keywords if k.strip()]
     limit = MAX_SENT_WORDS.get(level, 14)
     style_name = {"story": "一个连贯的小故事", "essay": "一篇短小的说明性短文", "dialogue": "一段两人对话（行首用 A: / B:）"}.get(style, "一个连贯的小故事")
+    ex_lines = ""
+    if examples:
+        picked = [f"{w} → {examples[w]['en']}" for w in (k.lower() for k in kws) if w in examples]
+        if picked:
+            ex_lines = "先用这些例句定住词义和搭配（可改写，但不要换词）：\n" + "\n".join(picked) + "\n"
     user = (
-        f"关键词（必须全用上）：{', '.join(kws)}\n"
+        f"关键词（必须全用上，每词至少出现 2 次）：{', '.join(kws)}\n"
+        f"{ex_lines}"
         f"文体：{style_name}\n"
         f"目标等级：{level}（{LEVEL_HINT.get(level, '')}）\n"
-        f"篇幅：{sentences} 句左右，每句不超过 {limit} 词\n"
+        f"篇幅：{sentences} 句左右（每词出现两次，篇幅不够就写长一点），每句不超过 {limit} 词\n"
         f"主题提示：{theme.strip() or '不限，自己找一个具体场景'}\n"
+        f"{extra_hint}"
         "给每句配中文翻译。"
     )
     content = ai_layer.chat(
@@ -508,27 +569,54 @@ def compose(
     engine_used = "template"
     fallback = ""
     payload: Optional[Dict[str, Any]] = None
+    note = ""
     if engine in ("auto", "ai") and ai_layer is not None:
         try:
-            payload = compose_ai(kws, style, level, sentences, theme, ai_layer)
+            examples: Dict[str, Dict[str, str]] = {}
+            try:  # 例句这步是加分项，失败就跳过，不要因为前置步骤把整次生成卡死
+                examples = _examples(kws, level, ai_layer)
+            except Exception:  # noqa: BLE001
+                examples = {}
+            payload = compose_ai(kws, style, level, sentences, theme, ai_layer, examples=examples)
             engine_used = "ai"
+            note = (
+                f"AI 生成：先给 {len(examples)} 个词定了例句，再成文"
+                if examples
+                else "AI 生成（例句预生成没跑成，直接成文）"
+            )
+            # 模型经常把后半个词漏掉：只出现 1 次就自动再写一稿，最多重试 1 次
+            first = grade(_text_of(payload["lines"]), kws, level)
+            if first["weak"] or first["missing"]:
+                flags = first["weak"] + first["missing"]
+                retry = compose_ai(
+                    kws,
+                    style,
+                    level,
+                    max(sentences, len(kws) * 2 + 2),
+                    theme,
+                    ai_layer,
+                    examples=examples,
+                    extra_hint=f"上一稿这些词没写够两次：{'、'.join(flags)}。这一稿每个词必须出现两次，缺一次都不行。",
+                )
+                payload = retry
+                note += "；有词只出现一次，已自动重写一稿"
         except Exception as exc:  # noqa: BLE001 - 失败就退回模板，别让生成按钮变砖
             fallback = f"AI 没写成（{exc}），已退回拼句模板"
             if engine == "ai":
                 raise ValueError(fallback) from exc
     if payload is None:
         payload = compose_template(kws, style, sentences)
+        note = "拼句模板：每词固定出现 2 次，句式固定，只保证词用上，不当范文"
 
     lines = payload["lines"]
     text = _text_of(lines)
     report = grade(text, kws, level)
+    if not note:
+        note = "AI 生成，人工没改过，当练习材料用"
     return {
         "ok": True,
         "engine": engine_used,
-        "engine_note": (
-            "AI 生成，人工没改过，当练习材料用" if engine_used == "ai"
-            else "拼句模板：句式固定，只保证词都用上，不当范文"
-        ),
+        "engine_note": note,
         "fallback": fallback,
         "title": payload["title"],
         "text": text,
@@ -537,7 +625,9 @@ def compose(
         "keywords": {
             "used": [k for k in kws if k.lower() not in [m.lower() for m in report["missing"]]],
             "missing": report["missing"],
+            "weak": report["weak"],
             "bands": report["keyword_bands"],
+            "occurrences": report["occurrences"],
         },
         "stats": report["metrics"],
         "advice": report["advice"],

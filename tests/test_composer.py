@@ -112,3 +112,32 @@ def test_compose_api_clamps_sentence_count():
     })
     assert r.status_code == 200
     assert r.json()["stats"]["sentences"] <= 14
+
+def test_template_gives_every_keyword_two_exposures():
+    r = composer.compose(["resilience", "postpone", "fragile"], "story", "B1", 6, "template")
+    occ = r["keywords"]["occurrences"]
+    for k in ("resilience", "postpone", "fragile"):
+        assert occ[k] >= 2, f"{k} 只出现 {occ[k]} 次：要做到每词两次"
+    assert r["keywords"]["weak"] == []
+    assert r["stats"]["repeat_ok"] == "3/3"
+
+
+def test_template_extends_sentences_instead_of_dropping_words():
+    r = composer.compose(["resilience", "postpone", "fragile", "ambiguous"], "essay", "B1", 4, "template")
+    assert r["stats"]["sentences"] >= 4 * 2 + 1, "句数不够时应自动加长，而不是少用一个词"
+
+
+def test_grade_flags_words_that_appear_only_once():
+    r = composer.grade("She talked about resilience for a while.", ["resilience", "fragile"], "B1")
+    assert r["weak"] == ["resilience"]
+    assert r["missing"] == ["fragile"]
+    assert r["occurrences"]["resilience"] == 1
+    assert any("只出现 1 次" in a for a in r["advice"])
+
+
+def test_compose_api_reports_occurrences_per_keyword():
+    r = client.post("/api/compose/article", json={
+        "keywords": ["resilience", "postpone"], "style": "story", "sentences": 8, "engine": "template"
+    })
+    assert r.status_code == 200
+    assert set(r.json()["keywords"]["occurrences"]) == {"resilience", "postpone"}

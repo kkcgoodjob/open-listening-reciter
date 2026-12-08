@@ -1088,6 +1088,14 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **验收**：干净克隆 `D:\111\olr-ci`（Windows，Python 3.13，只装 requirements）`pytest -q` → 63 passed / 1 skipped；改前同环境 3 failed / 60 passed。
 
 
+### 2026-12-08 · #84 真题库「引用 + 本地书架」；自造文章每词出现两次
+
+**需求**：真题库不能只有"自己粘 JSON"这一条硬路，要能在线看官方样题、也要能把自己手里的 PDF / 音频放进来；范文、口语题同样要有落点。自造文章要换成调研里效果最好的一套做法。
+
+**做法**：新增 `backend/resources.py`（引用清单 `CATEGORIES` + 本地四个目录 `LOCAL_FOLDERS` + `payload()` 扫描清单）。`GET /api/exam/resources` 返回清单与现状，`POST /api/exam/resources/open` 建目录并用资源管理器打开（Windows `os.startfile`，mac/linux 走 open/xdg-open）。不链盗版镜像：`zeeklog/ietls` 这类 1 GB 扫描件仓库一律不写，理由写进 `docs/RESOURCES.md`。`composer.py` 改为每词两次：模板侧 `reps=2`、篇幅按 `2n+2` 自动加长（≤26 句）；AI 侧先用 `_examples()` 给每个词造例句，再拿例句成文，`compose()` 里对 `weak`（只出现 1 次）自动重写一稿；`grade()` 增加 `occurrences` / `weak` / `repeat_ok`。
+
+**验收**：`pytest tests -q` → 84 passed（composer 17 条 / resources 3 条）；`npm test` → 295 条 293 过，新增的「外部资源面板」1 条绿，另 2 条字幕画布用例在 jsdom 下改动前同样红。
+
 ### 2026-12-08 · #83 自造文章（错词当关键词）+ 补词频表
 
 **需求**：错词本攒了词但"认识"≠"会用"，想把错词/生词当关键词编成短文，并且给文章分等级；同时发现一个底层缺口——包里根本没有英文词频表。
