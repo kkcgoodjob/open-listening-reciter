@@ -1,10 +1,11 @@
 # 一键发版（在 Windows 主机上跑）：拉代码 → PyInstaller → 打包两个 zip → 建/补 GitHub Release
 # 用法：pwsh -NoProfile -File scripts\release_windows.ps1 -Tag v0.8.0 -Stamp 20261206i -Name "v0.8.0 — 提示脚手架 / 自动留白 / 多 take / 生词本"
+# 仓库目录默认取脚本所在目录的上一级，换机器/换盘符不用改脚本。
 param(
   [Parameter(Mandatory = $true)][string]$Tag,
   [Parameter(Mandatory = $true)][string]$Stamp,
   [Parameter(Mandatory = $true)][string]$Name,
-  [string]$RepoDir = 'D:\111\open-listening-reciter',
+  [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
   [string]$OutDir = 'D:\111\视频剪辑',
   [string]$NotesFile = ''
 )
