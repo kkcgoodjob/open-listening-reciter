@@ -1088,6 +1088,13 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **验收**：干净克隆 `D:\111\olr-ci`（Windows，Python 3.13，只装 requirements）`pytest -q` → 63 passed / 1 skipped；改前同环境 3 failed / 60 passed。
 
 
+### 2026-12-08 · #85 书架音频一键成篇目；口语题卡可导入
+
+**需求**：上一版的本地书架只能列文件，用户真正要的是"点一下就变成能精听的篇目"；口语题库也得能装自己的当季题卡，而不是只给外部链接。
+
+**做法**：`backend/resources.py` 加 `resolve_file` / `read_text` / `import_audio`：只允许书架四个目录内的单个文件名（`Path(name).name` 挡掉 `../`），音频复制（不是移动）进 `AUDIO_DIR` 并返回 `/audio/<name>`，同时找同名 `.srt/.vtt/.txt` 一并回给前端。新增 `backend/speaking.py`：按 `Part 1/2/3`、`# 分类`、`Describe` + `-` 要点做宽容解析，JSON 也吃；auto 模式下坏 JSON 退回文本解析。前端 `renderExamResources` 给音频行加「导入成篇目」，给 `speaking/` 文本行加「导入口语题卡」；`shelfImportAudio` 用字幕切句、无字幕则放一句占位并在副标题标"待转写"，避免零句把界面打崩；`state.customTopics` 与内置话题库合并渲染，导入项标「导入」、可一键清空。
+
+**验收**：`pytest tests -q` → 92 passed（speaking 5 条、resources 3 条新增）；`npm test` → 297 条 295 过（新增题卡导入、音频成篇目 2 条，另 2 条既有 canvas 用例红）。
 ### 2026-12-08 · #84 真题库「引用 + 本地书架」；自造文章每词出现两次
 
 **需求**：真题库不能只有"自己粘 JSON"这一条硬路，要能在线看官方样题、也要能把自己手里的 PDF / 音频放进来；范文、口语题同样要有落点。自造文章要换成调研里效果最好的一套做法。

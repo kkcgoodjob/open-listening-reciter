@@ -608,3 +608,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 真题引用端点 | `backend/main.py` | `GET /api/exam/resources` `POST /api/exam/resources/open` | 已完成 v0.33.0 |
 | 真题引用 UI | `static/index.html` | `loadExamResources` `renderExamResources` `#examResBox` `#btnExamResources` `#btnExamOpenDir` | 已完成 v0.33.0 |
 | 自造文章每词两次 | `backend/composer.py` | `compose_template`（`reps=2`）/ `_examples` / `compose_ai(examples, extra_hint)` / `grade` 的 `occurrences` `weak` | 已完成 v0.33.0 |
+| 口语题卡解析（后端） | `backend/speaking.py` | `parse_text` `parse_json_text` `parse_any`（Part 1/2/3、`#` 分类、Describe + 要点） | 已完成 v0.34.0 |
+| 口语题卡端点 | `backend/main.py` | `POST /api/speaking/parse`（`SpeakingParseRequest`） | 已完成 v0.34.0 |
+| 书架文件读取/导音频 | `backend/resources.py` | `resolve_file` `read_text` `import_audio`（复制 + 找同名字幕）；`POST /api/exam/resources/read` `POST /api/exam/resources/import-audio`（`ShelfFileRequest`） | 已完成 v0.34.0 |
+| 书架导入 UI | `static/index.html` | `shelfImportAudio`（字幕切句 / 占位句）`shelfImportSpeaking` `state.customTopics` `topicCueById` `topicPart1List/3List` | 已完成 v0.34.0 |
+| 口语题卡导入 UI | `static/index.html` | `importSpeakingCards` `topicImportMsg` `#btnTopicImport` `#topicImportBox` `#btnTopicParse` `#btnTopicClear` | 已完成 v0.34.0 |

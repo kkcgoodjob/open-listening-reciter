@@ -42,10 +42,12 @@ try:  # 作为包导入（pytest）与直接跑 main.py 两种入口都要能用
     import pdf_notes as pdf_layer
     import phoneme_engine as phoneme_engine_layer
     import resources as resources_layer
+    import speaking as speaking_layer
 except ImportError:  # pragma: no cover
     from backend import ai as ai_layer
     from backend import composer as composer_layer
     from backend import resources as resources_layer
+    from backend import speaking as speaking_layer
     from backend import mailer as mail_layer
     from backend import pdf_notes as pdf_layer
     from backend import phoneme_engine as phoneme_engine_layer
@@ -253,7 +255,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.29.0")
+app = FastAPI(title="Open Listening Reciter", version="3.30.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -1132,6 +1134,17 @@ class TranscribeRequest(BaseModel):
 class ExamParseRequest(BaseModel):
     text: str = ""
     format: str = "auto"   # auto | json | csv
+
+
+class ShelfFileRequest(BaseModel):
+    folder: str = "audio"   # audio | speaking | essays | pdf
+    name: str = ""
+    title: str = ""
+
+
+class SpeakingParseRequest(BaseModel):
+    text: str = ""
+    format: str = "auto"    # auto | json | text
 
 
 class PhonemeSentenceRequest(BaseModel):
@@ -3391,6 +3404,41 @@ async def exam_resources_open():
     except Exception:  # noqa: BLE001 - 没有桌面环境就只返回路径，别让按钮报错
         opened = False
     return {"ok": True, "root": str(root), "opened": opened, **resources_layer.payload(DATA_DIR)}
+
+
+@app.post("/api/exam/resources/read")
+async def exam_resources_read(req: ShelfFileRequest):
+    """读本地书架里的纯文本（题卡 / 字幕 / 范文）。二进制不偷偷解析。"""
+    try:
+        return await run_in_threadpool(resources_layer.read_text, DATA_DIR, req.folder, req.name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/exam/resources/import-audio")
+async def exam_resources_import_audio(req: ShelfFileRequest):
+    """把书架里的音频复制进应用音频目录，前端据此建一篇可精听的新篇目。"""
+    try:
+        return await run_in_threadpool(resources_layer.import_audio, DATA_DIR, AUDIO_DIR, req.name, req.title)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/speaking/parse")
+async def speaking_parse(req: SpeakingParseRequest):
+    if not (req.text or "").strip():
+        raise HTTPException(status_code=400, detail="内容是空的：把题卡粘进来，或从本地书架读一个 txt")
+    if len(req.text) > 500_000:
+        raise HTTPException(status_code=413, detail="题卡太大（上限 500KB）")
+    try:
+        result = await run_in_threadpool(speaking_layer.parse_any, req.text, req.format)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result}
 
 
 

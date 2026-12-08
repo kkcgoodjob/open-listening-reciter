@@ -13,8 +13,11 @@
 
 from __future__ import annotations
 
+import re
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List
+from uuid import uuid4
 
 # 本机书架里固定四个格子：真题原文、真题音频、写作范文、口语题卡
 LOCAL_FOLDERS = [
@@ -107,6 +110,64 @@ CATEGORIES: List[Dict[str, Any]] = [
 
 def local_root(data_dir: Path) -> Path:
     return Path(data_dir) / "exam"
+
+
+def resolve_file(data_dir: Path, folder: str, name: str) -> Path:
+    """把「书架里的某个文件名」解析成真实路径，只允许书架四个目录里的文件。"""
+    keys = {k for k, _, _ in LOCAL_FOLDERS}
+    if folder not in keys:
+        raise ValueError("文件夹不认识：只能是 pdf / audio / essays / speaking")
+    safe = Path(str(name or "")).name  # 去掉 ../ 之类，只认单个文件名
+    if not safe:
+        raise ValueError("没给文件名")
+    path = local_root(data_dir) / folder / safe
+    if not path.is_file():
+        raise FileNotFoundError(f"书架里没有这个文件：{safe}")
+    return path
+
+
+def read_text(data_dir: Path, folder: str, name: str, limit: int = 300_000) -> Dict[str, Any]:
+    """读书架里的纯文本（题卡 / 字幕 / 范文）。二进制文件直说读不了，不做偷偷解析。"""
+    path = resolve_file(data_dir, folder, name)
+    if path.suffix.lower() not in {".txt", ".md", ".csv", ".srt", ".vtt", ".json"}:
+        raise ValueError(f"{path.suffix or '这种'} 文件不是纯文本：只支持 txt / md / csv / srt / vtt / json")
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    clipped = len(raw) > limit
+    return {"ok": True, "name": path.name, "text": raw[:limit], "truncated": clipped}
+
+
+def import_audio(data_dir: Path, audio_dir: Path, name: str, title: str = "") -> Dict[str, Any]:
+    """把书架里的音频复制进应用的音频目录，返回可播放的 /audio/ URL。
+
+    复制而不是移动：书架是用户自己的目录，程序删缓存时不能把原文件带走。
+    """
+    src = resolve_file(data_dir, "audio", name)
+    if src.suffix.lower() not in _AUDIO_EXT:
+        raise ValueError(f"{src.suffix or '这种'} 不是音频：音频只支持 mp3 / m4a / wav / flac / ogg / aac")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", src.stem)[:32] or "audio"
+    filename = f"shelf_{stem}_{uuid4().hex[:8]}{src.suffix.lower()}"
+    dest = Path(audio_dir) / filename
+    Path(audio_dir).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    subtitle: Dict[str, str] | None = None
+    for ext in (".srt", ".vtt", ".txt"):
+        sib = src.with_suffix(ext)
+        if sib.is_file():
+            try:
+                text = sib.read_text(encoding="utf-8", errors="replace")[:300_000]
+            except OSError:
+                text = ""
+            if text.strip():
+                subtitle = {"name": sib.name, "text": text}
+                break
+    return {
+        "ok": True,
+        "audioUrl": f"/audio/{filename}",
+        "filename": filename,
+        "kb": max(1, round(dest.stat().st_size / 1024)),
+        "title": (title or src.stem).strip()[:80],
+        "subtitle": subtitle,
+    }
 
 
 def ensure_dirs(data_dir: Path) -> Path:

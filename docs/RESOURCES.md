@@ -25,7 +25,17 @@
 | `data/exam/speaking/` | 当季口语题卡（一行一题） | `part2-2026-q1.txt` |
 
 应用只做三件事：建目录、列出文件名和大小、在资源管理器里打开。
-**不上传、不解析、不再分发**。你的文件放进去还是你的文件，卸载程序也不会被带走（数据目录独立于程序目录）。
+**不上传、不解析 PDF、不再分发**。你的文件放进去还是你的文件，卸载程序也不会被带走（数据目录独立于程序目录）。
+
+### 放进去之后怎么用
+
+| 文件 | 面板上的按钮 | 会发生什么 |
+| --- | --- | --- |
+| `audio/` 里的 mp3 / m4a / wav | 「导入成篇目」 | 复制一份进应用音频目录，新建一篇可精听篇目。旁边有同名 `.srt` / `.vtt` / `.txt` 就顺带切成逐句并写时间轴；没有就用一句占位，之后点「原生音频转文本」生成逐句（需本地转写模型） |
+| `speaking/` 里的 txt / md / csv / json | 「导入口语题卡」 | 读成纯文本 → 自动解析成 Part 1 / 2 / 3，并入口语话题库，标「导入」 |
+| `essays/`、`pdf/` 里的文件 | 无 | 只列清单。PDF 不做 OCR，范文目前也不自动进写作批改 |
+
+导入的音频会复制一份到应用的 `data/audio/`，书架原件不动；删缓存不会动书架。
 
 ---
 
@@ -90,3 +100,33 @@
 - CSV / TSV：列 `set,no,type,stem,options,answer,accept,pid,idx,explanation`
 
 应用内「真题库 → 导入题库」可以粘贴文本或选文件；点「看模板」能下到带注释的空模板。
+
+---
+
+## 五、口语题卡怎么写
+
+纯文本，三行规则：
+
+```
+Part 1
+# Food
+What food do you eat most often?
+Do you cook at home?
+
+Part 2
+Describe a place you like to spend time in
+- where it is
+- how often you go there
+- what you do there
+- and explain why you like it
+
+Part 3
+# Cities
+Why do people move to big cities?
+```
+
+- `Part 1 / Part 2 / Part 3` 单独一行切段；没写就当 Part 1。
+- `# 分类名` 开一个新的分类；不写就归到「导入题卡」。
+- Part 2 里每见到 `Describe ...` 开一张 cue card，后面的 `-` 行是它的要点；`You should say:` 这类提示行会被忽略。
+
+JSON 也可以：`{"part1":[{"cat":"Food","qs":[...]}],"part2":[{"title":"Describe ...","bullets":[...]}],"part3":[...]}`。

@@ -3095,3 +3095,87 @@ test('真题库：外部资源面板给引用清单和四个本地文件夹，�
     page.close();
   }
 });
+
+test('口语话题库：粘一段题卡能解析出 Part 1/2/3，并标成「导入」', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/speaking/parse': () => jsonResponse({
+        ok: true,
+        part1: [{ cat: 'Food', qs: ['What food do you eat most often?', 'Do you cook at home?'] }],
+        part2: [{ id: 'imp_place', title: 'Describe a place you like', bullets: ['where it is', 'why you like it'] }],
+        part3: [{ cat: 'Cities', qs: ['Why do people move to big cities?'] }],
+        errors: [],
+        counts: { part1: 2, part2: 1, part3: 1 }
+      })
+    }
+  });
+  try {
+    page.click('#btnOpenTopics');
+    await page.settle();
+    assert.equal(page.isHidden('#topicsModal'), false, '话题库要能打开');
+
+    page.click('#btnTopicImport');
+    await page.settle();
+    assert.equal(page.isHidden('#topicImportBox'), false, '导入面板要展开');
+
+    page.eval("document.getElementById('topicImportText').value = 'Part 1\\n# Food\\nWhat food do you eat most often?';");
+    page.click('#btnTopicParse');
+    await page.settle();
+
+    assert.equal(page.state.customTopics.part1.length, 1, '解析结果要并入 state.customTopics');
+    assert.equal(page.state.customTopics.part2[0].imported, true, '导入的题要打标记，和内置区分开');
+    assert.match(page.text('#topicBody'), /Food/, 'Part 1 里要能看到导入的分类');
+    assert.match(page.text('#topicBody'), /导入/, '导入的题要有「导入」标签');
+    assert.match(page.text('#topicStats'), /P1 2 问/, '统计要把自己导入的题算进去');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('本地书架：音频一键变成可精听篇目，没字幕就明说待转写', async () => {
+  const page = await mountPage({
+    routes: {
+      '/api/exam/resources': () => jsonResponse({
+        categories: [],
+        local: {
+          root: 'D:/data/exam',
+          exists: true,
+          folders: [{
+            key: 'audio', name: '真题音频', path: 'D:/data/exam/audio', hint: '放音频', count: 1,
+            files: [{ name: 'c12-test1.mp3', kb: 9000, kind: 'audio' }]
+          }],
+          how_to: []
+        },
+        note: ''
+      }),
+      '/api/exam/resources/import-audio': () => jsonResponse({
+        ok: true,
+        audioUrl: '/audio/shelf_c12-test1_ab12.mp3',
+        filename: 'shelf_c12-test1_ab12.mp3',
+        kb: 9000,
+        title: 'c12-test1',
+        subtitle: null
+      })
+    }
+  });
+  try {
+    page.click('#btnExamBank');
+    await page.settle();
+    page.click('#btnExamResources');
+    await page.settle();
+    const btn = page.$('[data-shelf-audio]');
+    assert.ok(btn, '音频行要有「导入成篇目」按钮');
+    btn.click();
+    await page.settle(6);
+
+    const p = page.state.customPassages.find((x) => /shelf_/.test(x.audioUrl || ''));
+    assert.ok(p, '要新建一篇带 audioUrl 的篇目');
+    assert.equal(p.sentences.length, 1, '没有字幕时放一句占位，别让界面空着崩');
+    assert.match(p.subtitle, /待转写/, '要在篇目副标题里说清还没文本');
+    assert.equal(page.state.activeId, p.id, '导入完直接切到这一篇');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
