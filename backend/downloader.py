@@ -122,13 +122,15 @@ class Downloader:
         if parsed.scheme not in ("http", "https"):
             raise ValueError(f"不支持的地址：{url}")
 
-        total, ranged = self._probe(url)
+        total, ranged, final_url = self._probe(url)
+        # 探测时已经跟完跳转链，后面直接用最终地址，省掉每个分段的 2–3 次 302
+        target = final_url or url
         if not ranged or not total or total < MIN_PARALLEL_BYTES or self.connections <= 1:
-            return self._single(url, dest, tmp, job, resume=False, total_hint=total)
+            return self._single(target, dest, tmp, job, resume=False, total_hint=total)
 
         self._ensure_cap(total)
         try:
-            return self._parallel(url, dest, tmp, job, total)
+            return self._parallel(target, dest, tmp, job, total)
         except RangeUnsupported:
             tmp.unlink(missing_ok=True)
             return self._single(url, dest, tmp, job, resume=False, total_hint=total)
@@ -144,20 +146,21 @@ class Downloader:
                 return httpx.Client(proxies=self.proxy, **kwargs)
         return httpx.Client(**kwargs)
 
-    def _probe(self, url: str) -> tuple[int, bool]:
-        """真发一个 Range: bytes=0-0，返回 (总字节, 是否支持分段)。"""
+    def _probe(self, url: str) -> tuple[int, bool, str]:
+        """真发一个 Range: bytes=0-0，返回 (总字节, 是否支持分段, 跟完跳转后的地址)。"""
         try:
             with self._client() as client:
                 resp = client.get(url, headers={"Range": "bytes=0-0"})
+                final = str(resp.url)
                 total = parse_total_size(resp.headers.get("content-range") or "")
                 if resp.status_code == 206 and total:
-                    return total, True
+                    return total, True, final
                 if resp.status_code == 200:
                     cl = int(resp.headers.get("content-length") or 0)
-                    return cl, False
-                return 0, False
+                    return cl, False, final
+                return 0, False, final
         except Exception:
-            return 0, False
+            return 0, False, ""
 
     def _ensure_cap(self, total: int) -> None:
         if self.max_bytes and total > self.max_bytes:

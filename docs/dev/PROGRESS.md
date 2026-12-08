@@ -1142,3 +1142,12 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：拉取中心 chip 上方加 `#rssGroupModeToggle`（`data-rss-mode=domain|level`）与 `#rssGroupHint`；`rssGroupMode` 从 `localStorage['olr.rssGroupMode']` 初始化，切换时写回。`renderOfficialSources` 改为先算 `rssGroups()`：领域模式按 `SOURCE_CATEGORIES` 顺序，难度模式按 `LEVEL_ORDER`（初级/中级/进阶/高阶/雅思 6.0–6.5/雅思 6.5–7+），未知标签落到 `extra` 末尾。chip、分组标题、筛选统一走 `rssGroupKey(src)`（`category` 或 `level`）；难度模式下卡片隐藏重复的难度徽标、改标所属领域；从空态分类卡入口强制回领域模式，避免带着不存在的筛选。
 
 **验收**：`node --test tests/ui.test.js` → 125 条全过（+1：默认领域、切难度后初→中→进顺序、chip 筛选、重开记住）；`pytest tests -q` → 106 passed / 1 skipped（+1：所有源 level 必须落在前端认识的 6 档）；`npm test` 299 条全过。
+
+
+### 2026-12-08 · #90 下载复用探测后的最终地址
+
+**问题**：NPR 的音频地址要经过 `tracking.swap.fm` → `prfx.byspotify.com` → `play.podtrac.com` 两三层 302 才到真实 CDN；探测一次、每个分段再各跟一遍，握手成本在小文件上占比很高。
+
+**做法**：`Downloader._probe` 多返一个 `str(resp.url)`，`download()` 把它作为 `target` 传给 `_parallel` / `_single`。分段与回退逻辑不变。
+
+**验收**：云主机 NPR News Now 4.65 MB：1 连接 55.7s（0.08 MB/s）→ 15.1s（0.31 MB/s）；8 连接 26.1s → 14.8s。Planet Money 22 MB：1 连接 0.24 MB/s、8 连接 0.54 MB/s（约 2.2 倍，云主机自身出口限速比家用宽带的单连接限速轻）。`pytest` 106 passed / 1 skipped，`npm test` 299 全过。
