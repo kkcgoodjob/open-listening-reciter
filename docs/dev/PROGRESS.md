@@ -1134,3 +1134,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：源目录从 `backend/main.py` 抽到 `backend/feed_catalog.py`（`SOURCES` + `CATEGORY_ORDER` + `categories()`），`main.py` 只留 `OFFICIAL_SOURCES = feed_catalog.SOURCES` 别名，`/api/sources` 直接用 `feed_catalog.categories()`。新增 7 个领域共 21 条源，原有五类补了 5 条（Rewatchables、The Big Picture、How I Built This、No Stupid Questions、My Unsung Hero）；每条都用 `Range: bytes=0-0` + 10s 超时实测，超时的标 `requires_proxy` 并在简介写「需代理」。新增 `backend/downloader.py`：先探总长与 206 能力（不看 `accept-ranges`），≥4MB 切 8 段，各线程 seek 写预分配的 `.part`，段级 3 次重试，遇 200 / `Content-Range` 起点不符 / 超长回吐则整体回退单连接；`download_audio()` 用 `asyncio.to_thread` 调用，`_download_with_progress()` 直接传 job，保留 0–68% 进度与暂停/取消语义；`_public_job` 多带 `speed_bps`，前端任务卡显示实时速度。
 
 **验收**：`pytest tests -q` → 106 passed（+11：`tests/test_feed_catalog.py` 5 条、`tests/test_downloader.py` 6 条，后者用本地 `ThreadingHTTPServer` 真跑 Range）。真机对比 Planet Money 同一期 21.6 MB：单连接 592.5s（0.04 MB/s）vs 8 连接 33.0s（0.65 MB/s）。
+
+### 2026-12-08 · #89 源目录支持「按领域 / 按难度」切换
+
+**需求**：源目录只能按领域看；希望多一种按难度分类的视角，并且两种能切换。
+
+**做法**：拉取中心 chip 上方加 `#rssGroupModeToggle`（`data-rss-mode=domain|level`）与 `#rssGroupHint`；`rssGroupMode` 从 `localStorage['olr.rssGroupMode']` 初始化，切换时写回。`renderOfficialSources` 改为先算 `rssGroups()`：领域模式按 `SOURCE_CATEGORIES` 顺序，难度模式按 `LEVEL_ORDER`（初级/中级/进阶/高阶/雅思 6.0–6.5/雅思 6.5–7+），未知标签落到 `extra` 末尾。chip、分组标题、筛选统一走 `rssGroupKey(src)`（`category` 或 `level`）；难度模式下卡片隐藏重复的难度徽标、改标所属领域；从空态分类卡入口强制回领域模式，避免带着不存在的筛选。
+
+**验收**：`node --test tests/ui.test.js` → 125 条全过（+1：默认领域、切难度后初→中→进顺序、chip 筛选、重开记住）；`pytest tests -q` → 106 passed / 1 skipped（+1：所有源 level 必须落在前端认识的 6 档）；`npm test` 299 条全过。

@@ -1602,6 +1602,13 @@
           <strong>当前为在线预览模式：</strong>在线预览无法直接连接本地抓取后端。下载并运行配套的本地全栈包（<code>start.sh</code> / <code>start.bat</code>）后，即可一键实时拉取下方官方 RSS 音频并自动缓存到本地。
         </div>
 
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="rssGroupModeToggle" class="inline-flex p-0.5 rounded-full bg-slate-100" role="group" aria-label="源目录分组方式">
+            <button data-rss-mode="domain" class="px-3 py-1 rounded-full text-[11px] font-semibold transition">按领域</button>
+            <button data-rss-mode="level" class="px-3 py-1 rounded-full text-[11px] font-semibold transition">按难度</button>
+          </div>
+          <span id="rssGroupHint" class="text-[11px] text-slate-400"></span>
+        </div>
         <div id="rssCategoryChips" class="flex flex-wrap gap-1.5"></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="officialSourcesGrid"></div>
 
@@ -2117,6 +2124,27 @@
       '有趣的雅思口语': { icon: 'message-circle', hint: '地道口语与备考技巧，直接对口 Part 2/3' },
       '官方实时音频': { icon: 'radio', hint: 'BBC / TED 官方源，国内直连需代理' }
     };
+
+    // 源目录的另一种分组方式：按节目自带的难度标签分档（同一批源，换个角度看）
+    const LEVEL_META = {
+      '初级': { icon: 'sprout', hint: '句子短、语速慢，先练到不卡壳' },
+      '中级': { icon: 'book-open', hint: '正常语速、句子适中，适合当主力素材' },
+      '进阶': { icon: 'trending-up', hint: '观点密集、长句多，冲 7 分用' },
+      '高阶': { icon: 'mountain', hint: '学术词汇与复杂论证，7.5+ 用' },
+      '雅思 6.0–6.5': { icon: 'target', hint: '备考向，考点与表达直接对应' },
+      '雅思 6.5–7+': { icon: 'target', hint: '备考向，高分表达与评分标准' }
+    };
+    const LEVEL_ORDER = ['初级', '中级', '进阶', '高阶', '雅思 6.0–6.5', '雅思 6.5–7+'];
+
+    // 分组方式存在本地：上次按难度看，这次打开还是按难度
+    const RSS_GROUP_MODE_KEY = 'olr.rssGroupMode';
+    let rssGroupMode = (() => {
+      try {
+        return localStorage.getItem(RSS_GROUP_MODE_KEY) === 'level' ? 'level' : 'domain';
+      } catch (err) {
+        return 'domain';
+      }
+    })();
 
     // 内置语料已清空：素材全部来自下方分类源（导入后落进 customPassages）
     const BUILTIN_PASSAGES = [];
@@ -9935,13 +9963,58 @@
 
     let rssActiveCategory = 'all';
 
+    function rssGroupKey(src) {
+      if (rssGroupMode === 'level') return src.level || '未标难度';
+      return src.category || '未分类';
+    }
+
+    function rssGroupMeta(name) {
+      if (rssGroupMode === 'level') return LEVEL_META[name] || { icon: 'bar-chart-3', hint: '' };
+      return CATEGORY_META[name] || { icon: 'folder', hint: '' };
+    }
+
+    // 按当前分组方式算分组和顺序：领域跟随后端分类顺序，难度按 LEVEL_ORDER 从易到难
+    function rssGroups() {
+      const counts = {};
+      SOURCE_CATALOG.forEach(s => {
+        const k = rssGroupKey(s);
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      const known = (rssGroupMode === 'level'
+        ? LEVEL_ORDER
+        : (SOURCE_CATEGORIES || []).map(c => c.name)
+      ).filter(name => counts[name]);
+      const extra = Object.keys(counts).filter(k => !known.includes(k));
+      return known.concat(extra).map(name => Object.assign({ name, count: counts[name] }, rssGroupMeta(name)));
+    }
+
+    function renderRssGroupToggle(groups) {
+      const box = document.getElementById('rssGroupModeToggle');
+      if (!box) return;
+      box.querySelectorAll('[data-rss-mode]').forEach(btn => {
+        const on = btn.dataset.rssMode === rssGroupMode;
+        btn.className = `px-3 py-1 rounded-full text-[11px] font-semibold transition ${on ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`;
+      });
+      const hint = document.getElementById('rssGroupHint');
+      if (hint) {
+        hint.textContent = rssGroupMode === 'level'
+          ? `按难度分 ${groups.length} 档，从易到难排`
+          : `按领域分 ${groups.length} 个类`;
+      }
+    }
+
     function renderOfficialSources() {
       const chipBox = document.getElementById('rssCategoryChips');
+      const groupsAll = rssGroups();
+      renderRssGroupToggle(groupsAll);
+      if (rssActiveCategory !== 'all' && !groupsAll.some(g => g.name === rssActiveCategory)) {
+        rssActiveCategory = 'all';
+      }
       const chips = [{ name: 'all', label: '全部', count: SOURCE_CATALOG.length }].concat(
-        (SOURCE_CATEGORIES || []).map(c => ({
-          name: c.name,
-          label: c.name === '官方实时音频' ? '需代理' : c.name,
-          count: c.count
+        groupsAll.map(g => ({
+          name: g.name,
+          label: rssGroupMode === 'domain' && g.name === '官方实时音频' ? '需代理' : g.name,
+          count: g.count
         }))
       );
       chipBox.innerHTML = chips.map(c => {
@@ -9952,31 +10025,29 @@
         return `<button data-rss-cat="${escapeHtml(c.name)}" class="px-2.5 py-1 rounded-full text-xs font-medium ${cls}">${escapeHtml(c.label)}${c.count ? ' ' + c.count : ''}</button>`;
       }).join('');
 
-      const list = SOURCE_CATALOG.filter(s => rssActiveCategory === 'all' || s.category === rssActiveCategory);
+      const list = SOURCE_CATALOG.filter(s => rssActiveCategory === 'all' || rssGroupKey(s) === rssActiveCategory);
       const grid = document.getElementById('officialSourcesGrid');
       if (!list.length) {
         grid.innerHTML = `<div class="col-span-1 sm:col-span-2 text-center py-6 text-xs text-slate-400">这个分类下暂时没有可用源</div>`;
         return;
       }
-      const groups = {};
-      list.forEach(s => {
-        groups[s.category] = groups[s.category] || [];
-        groups[s.category].push(s);
-      });
-      grid.innerHTML = Object.keys(groups).map(cat => `
-        <div class="col-span-1 sm:col-span-2 text-[11px] font-bold text-slate-500 mt-1 flex items-center gap-1.5">
-          <i data-lucide="${(CATEGORY_META[cat] || {}).icon || 'circle'}" class="w-3.5 h-3.5"></i>${escapeHtml(cat)}
+      const groups = groupsAll.filter(g => list.some(s => rssGroupKey(s) === g.name));
+      grid.innerHTML = groups.map(g => `
+        <div class="col-span-1 sm:col-span-2 text-[11px] font-bold text-slate-500 mt-1 flex flex-wrap items-center gap-1.5">
+          <i data-lucide="${g.icon || 'circle'}" class="w-3.5 h-3.5"></i>${escapeHtml(g.name)}
+          ${g.hint ? `<span class="font-normal text-slate-400">· ${escapeHtml(g.hint)}</span>` : ''}
+          <span class="ml-auto font-normal text-slate-400">${g.count} 个源</span>
         </div>
-        ${groups[cat].map(src => `
+        ${list.filter(s => rssGroupKey(s) === g.name).map(src => `
           <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-2">
             <div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-sm font-bold text-slate-900">${escapeHtml(src.name)}</span>
-                ${src.level ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${escapeHtml(src.level)}</span>` : ''}
+                ${src.level && rssGroupMode !== 'level' ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${escapeHtml(src.level)}</span>` : ''}
                 ${src.requires_proxy ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">需代理</span>' : ''}
               </div>
               <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(src.description)}</div>
-              <div class="text-[11px] text-slate-400 mt-1">${src.avg_mb ? '单集约 ' + src.avg_mb + 'MB · ' : ''}${escapeHtml(src.accent || '')}</div>
+              <div class="text-[11px] text-slate-400 mt-1">${src.avg_mb ? '单集约 ' + src.avg_mb + 'MB · ' : ''}${escapeHtml(src.accent || '')}${src.level && rssGroupMode === 'level' ? ' · ' + escapeHtml(src.category || '') : ''}</div>
             </div>
             <button data-rss-url="${escapeHtml(src.rss_url)}" data-rss-name="${escapeHtml(src.name)}" class="btn-pick-rss self-start px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
               拉取最新节目
@@ -12759,9 +12830,22 @@ In conclusion, I believe a balance is needed. Universities should let students c
         rssActiveCategory = chip.dataset.rssCat;
         renderOfficialSources();
       });
+      document.getElementById('rssGroupModeToggle').addEventListener('click', e => {
+        const btn = e.target.closest('[data-rss-mode]');
+        if (!btn || btn.dataset.rssMode === rssGroupMode) return;
+        rssGroupMode = btn.dataset.rssMode === 'level' ? 'level' : 'domain';
+        try {
+          localStorage.setItem(RSS_GROUP_MODE_KEY, rssGroupMode);
+        } catch (err) {
+          /* 本地存储不可用时只是不记住，不影响这次切换 */
+        }
+        rssActiveCategory = 'all';
+        renderOfficialSources();
+      });
       document.getElementById('emptyCategoryGrid').addEventListener('click', e => {
         const card = e.target.closest('[data-empty-cat]');
         if (!card) return;
+        rssGroupMode = 'domain';
         rssActiveCategory = card.dataset.emptyCat;
         openRssModal();
       });

@@ -40,3 +40,13 @@ def test_categories_helper_counts_match() -> None:
     assert [c["name"] for c in cats] == feed_catalog.CATEGORY_ORDER
     total = sum(c["count"] for c in cats)
     assert total == len(feed_catalog.SOURCES)
+
+
+# 前端「按难度」分档用的顺序常量（static/index.html 的 LEVEL_ORDER）
+KNOWN_LEVELS = {"初级", "中级", "进阶", "高阶", "雅思 6.0–6.5", "雅思 6.5–7+"}
+
+
+def test_levels_match_frontend_buckets() -> None:
+    """每个源都得有难度标签，且落在前端认识的那几档里，否则会掉进"未标难度"。"""
+    for s in feed_catalog.SOURCES:
+        assert s.get("level") in KNOWN_LEVELS, s["id"]

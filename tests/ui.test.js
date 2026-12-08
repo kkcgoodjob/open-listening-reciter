@@ -385,6 +385,57 @@ test('点暂停会打 /api/cache/pause；关掉弹窗任务仍在后台（徽标
   }
 });
 
+test('源目录能按领域 / 按难度切换，筛选和分组一起变', async () => {
+  const sources = [
+    { id: 's1', name: 'Film Weekly', category: '电影美剧', level: '中级', rss_url: 'https://example.com/1.rss', avg_mb: 20, accent: 'en-US' },
+    { id: 's2', name: 'Money Talk', category: '商业财经', level: '进阶', rss_url: 'https://example.com/2.rss', avg_mb: 30, accent: 'en-US' },
+    { id: 's3', name: 'Easy News', category: '新闻时事', level: '初级', rss_url: 'https://example.com/3.rss', avg_mb: 8, accent: 'en-US', requires_proxy: true }
+  ];
+  const categories = [
+    { name: '电影美剧', count: 1 }, { name: '商业财经', count: 1 }, { name: '新闻时事', count: 1 }
+  ];
+  const page = await mountPage({
+    routes: { '/api/sources': () => jsonResponse({ sources, categories }) }
+  });
+  try {
+    page.click('#btnOpenRss');
+    await page.settle();
+
+    // 默认按领域：chip 是分类名，分组标题也是分类名
+    assert.match(page.text('#rssCategoryChips'), /电影美剧 1/);
+    assert.match(page.text('#rssCategoryChips'), /商业财经 1/);
+    assert.match(page.text('#officialSourcesGrid'), /电影美剧/);
+    assert.equal(page.$('#rssGroupModeToggle [data-rss-mode="domain"]').className.includes('bg-white'), true, '默认应高亮按领域');
+
+    // 切到按难度：分组从易到难，chip 变成难度档
+    page.click('#rssGroupModeToggle [data-rss-mode="level"]');
+    await page.settle();
+    const grid = page.text('#officialSourcesGrid');
+    assert.match(page.$('#rssGroupModeToggle [data-rss-mode="level"]').className, /bg-white/, '切完应按难度高亮');
+    assert.ok(grid.indexOf('初级') < grid.indexOf('中级'), '初级要排在中级前面');
+    assert.ok(grid.indexOf('中级') < grid.indexOf('进阶'), '中级要排在进阶前面');
+    assert.match(page.text('#rssCategoryChips'), /初级 1/);
+    assert.equal(page.$$('#officialSourcesGrid .btn-pick-rss').length, 3, '还没筛就应该是全部 3 个源');
+    assert.match(page.text('#rssGroupHint'), /3 档/);
+
+    // 点某个难度 chip：只剩那一档
+    page.click('#rssCategoryChips [data-rss-cat="进阶"]');
+    await page.settle();
+    assert.equal(page.$$('#officialSourcesGrid .btn-pick-rss').length, 1);
+    assert.match(page.text('#officialSourcesGrid'), /Money Talk/);
+
+    // 重新打开窗口：还记得按难度
+    page.click('#btnCloseRss');
+    await page.settle();
+    page.click('#btnOpenRss');
+    await page.settle();
+    assert.equal(page.$$('#rssCategoryChips [data-rss-cat="初级"]').length, 1, '重开应仍是难度模式的 chip');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
 test('Whisper 安装进度可视化：进度条宽度跟着后端进度走', async () => {
   const page = await mountPage({
     routes: {
