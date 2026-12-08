@@ -611,5 +611,6 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 口语题卡解析（后端） | `backend/speaking.py` | `parse_text` `parse_json_text` `parse_any`（Part 1/2/3、`#` 分类、Describe + 要点） | 已完成 v0.34.0 |
 | 口语题卡端点 | `backend/main.py` | `POST /api/speaking/parse`（`SpeakingParseRequest`） | 已完成 v0.34.0 |
 | 书架文件读取/导音频 | `backend/resources.py` | `resolve_file` `read_text` `import_audio`（复制 + 找同名字幕）；`POST /api/exam/resources/read` `POST /api/exam/resources/import-audio`（`ShelfFileRequest`） | 已完成 v0.34.0 |
+| 自造文章接生词本 | `static/index.html` | `composeFromVocab`（`#btnComposeFromVocab`，优先 `vocabPicked`，否则按 `vocabSource` 筛选取 `zipf` 最低的 12 个）/ `composeTakeBoth`（`#btnComposeTakeBoth`）/ `composeMistakeWords` `composeVocabWords` / `composeOpen` 无 seed 时错词→生词回退 | 已完成 v0.35.0 |
 | 书架导入 UI | `static/index.html` | `shelfImportAudio`（字幕切句 / 占位句）`shelfImportSpeaking` `state.customTopics` `topicCueById` `topicPart1List/3List` | 已完成 v0.34.0 |
 | 口语题卡导入 UI | `static/index.html` | `importSpeakingCards` `topicImportMsg` `#btnTopicImport` `#topicImportBox` `#btnTopicParse` `#btnTopicClear` | 已完成 v0.34.0 |

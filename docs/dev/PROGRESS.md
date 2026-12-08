@@ -1110,3 +1110,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：新增 `backend/composer.py`。生成侧两条路：`compose_template()` 用固定句式 + 关键词填空（词性只在高置信后缀上押注，猜不出就归到 mention 句式，避免写出「Nobody could explain postpone」这种病句）；`compose_ai()` 走用户自己配的 OpenAI 兼容接口，要求每个关键词必须出现并返回逐句中文。判定侧 `grade()` 分两个维度：句式（平均句长）→ A2/B1/B2/C1，词汇（生僻词占比 ≤6%/14%/30%）→ A2/B1/B2/C1，综合取低的一档，并对不上目标时直接写差在哪。词频表由 FrequencyWords `en_50k.txt` 生成 2.5 万词，以 "the"=6.75 标定，与 `_freq_band` 同尺；表外词按「生僻」算。顺带修 `main.py` 在直接运行入口下没导入 `ai` 模块的潜伏 bug。
 
 **验收**：`pytest tests -q` → 77 passed（composer 13 条）；`node --test tests/ui.test.js` → 自造文章 2 条全绿（弹窗取词 / 生成后徽标与高亮 / 存为素材切篇 / 去重与 12 个上限）。页面级仍有两个 canvas 用例在 jsdom 下红，改动前同样红，与本次无关。
+
+### 2026-12-08 · #86 自造文章接进生词本（错词 + 生词可合并）
+
+**需求**：自造文章的入口只挂在错题本上，生词本里攒的词用不上；要能两边都取，还能合并。
+
+**做法**：生词本工具栏加 `#btnComposeFromVocab`「拿这些词造一篇」，`composeFromVocab()` 优先 `vocabPicked`，没勾就用当前 `vocabSource` 筛出的 `vocabItems`，按 `zipf` 升序取前 12 个，收起生词本再 `composeOpen(words)`。弹窗加 `#btnComposeTakeBoth`，`composeTakeBoth()` 把错词与生词交替入队（`composeAddKw` 自带去重与 12 上限）。`composeOpen()` 改成异步：无 seed 时先取错词本，仍空则 `await composeTakeVocab(true)`。新增 `composeMistakeWords()` / `composeVocabWords()`（内存里没有才请求 `/api/vocab`）。
+
+**验收**：`pytest tests -q` → 92 passed；`npm test` → 298 条 296 过（新增 1 条生词本开写用例，另 2 条既有 canvas 用例在 jsdom 下改动前同样红）。

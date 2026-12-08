@@ -901,9 +901,9 @@
         <div>
           <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
             <i data-lucide="pen-line" class="w-4 h-4 text-indigo-600"></i>
-            自造文章（拿错词当关键词）
+            自造文章（错词本 / 生词本当关键词）
           </h3>
-          <p class="text-xs text-slate-500 mt-0.5">把你写错、听漏的词串成一篇短文；生成后会重新量一遍难度，给「目标等级 / 实测等级」</p>
+          <p class="text-xs text-slate-500 mt-0.5">从错题本或生词本取词，串成一篇短文；生成后会重新量一遍难度，给「目标等级 / 实测等级」</p>
         </div>
         <button id="btnCloseCompose" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
@@ -914,6 +914,7 @@
             <div class="flex items-center gap-1.5">
               <button id="btnComposeTakeMistakes" class="px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 text-[11px] font-semibold hover:bg-rose-50">取错词本</button>
               <button id="btnComposeTakeVocab" class="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-50">取生词本</button>
+              <button id="btnComposeTakeBoth" class="px-2 py-1 rounded-lg bg-white border border-violet-200 text-violet-700 text-[11px] font-semibold hover:bg-violet-50">两边合并</button>
             </div>
           </div>
           <div id="composeChips" class="flex flex-wrap gap-1.5 min-h-[30px]"></div>
@@ -1207,6 +1208,7 @@
         <span id="vocabMsg" class="text-[11px] text-slate-400"></span>
         <span class="flex-1"></span>
         <button id="btnVocabPickAll" class="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50">全选</button>
+        <button id="btnComposeFromVocab" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold" title="用选中的词造一篇；没选就用当前筛选出的词">拿这些词造一篇</button>
         <button data-vocab-grade="2" class="vocab-grade px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold disabled:opacity-40">认识</button>
         <button data-vocab-grade="1" class="vocab-grade px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-semibold disabled:opacity-40">模糊</button>
         <button data-vocab-grade="0" class="vocab-grade px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold disabled:opacity-40">不认识</button>
@@ -13105,7 +13107,7 @@ In conclusion, I believe a balance is needed. Universities should let students c
       if (!composeKw.length) {
         const empty = document.createElement('span');
         empty.className = 'text-[11px] text-slate-400';
-        empty.textContent = '还没有关键词：点「取错词本」或自己敲一个';
+        empty.textContent = '还没有关键词：点「取错词本」「取生词本」或「两边合并」，也可以自己敲一个';
         box.appendChild(empty);
       }
       composeKw.forEach((w, i) => {
@@ -13123,34 +13125,79 @@ In conclusion, I believe a balance is needed. Universities should let students c
       document.getElementById('composeKwCount').textContent = composeKw.length + ' / 12';
     }
 
+    function composeMistakeWords() {
+      return Object.keys(state.mistakes || {}).map(w => (state.mistakes[w] || {}).spell || w);
+    }
+
+    /** 生词本里的词：优先用已经加载到内存的那份，没加载过才去请求；按生僻度（zipf 低）排 */
+    async function composeVocabWords() {
+      let items = (vocabItems || []).slice();
+      if (!items.length) {
+        try {
+          const res = await fetch('/api/vocab');
+          const data = await res.json();
+          items = (data.items || []).slice();
+        } catch (e) { return null; }
+      }
+      return items.sort((a, b) => (a.zipf ?? 3) - (b.zipf ?? 3)).map(it => it.word).filter(Boolean);
+    }
+
     function composeTakeMistakes(silent) {
-      const words = Object.keys(state.mistakes || {});
       let added = 0;
-      words.forEach(w => { if (composeAddKw((state.mistakes[w] || {}).spell || w, true)) added++; });
+      composeMistakeWords().forEach(w => { if (composeAddKw(w, true)) added++; });
       renderComposeChips();
       if (!silent) showToast(added ? '从错词本取了 ' + added + ' 个词' : '错词本还是空的，先去听写几句');
+      return added;
     }
 
-    async function composeTakeVocab() {
-      try {
-        const res = await fetch('/api/vocab');
-        const data = await res.json();
-        const items = (data.items || []).slice().sort((a, b) => (a.zipf ?? 3) - (b.zipf ?? 3));
-        let added = 0;
-        items.forEach(it => { if (composeAddKw(it.word, true)) added++; });
-        renderComposeChips();
-        showToast(added ? '从生词本取了 ' + added + ' 个（按生僻度优先）' : '生词本还是空的，先攒几个词');
-      } catch (e) { showToast('生词本没读到，后端可能没起'); }
+    async function composeTakeVocab(silent, only) {
+      const words = Array.isArray(only) && only.length ? only.slice() : await composeVocabWords();
+      if (words === null) { if (!silent) showToast('生词本没读到，后端可能没起'); return 0; }
+      let added = 0;
+      words.forEach(w => { if (composeAddKw(w, true)) added++; });
+      renderComposeChips();
+      if (!silent) showToast(added ? '从生词本取了 ' + added + ' 个（按生僻度优先）' : '生词本还是空的，先攒几个词');
+      return added;
     }
 
-    function composeOpen(seed) {
+    /** 两边合并：交替往队列里放，避免一边把 12 个名额全占了 */
+    async function composeTakeBoth() {
+      const m = composeMistakeWords();
+      const v = (await composeVocabWords()) || [];
+      let added = 0;
+      const n = Math.max(m.length, v.length);
+      for (let i = 0; i < n; i++) {
+        if (m[i] && composeAddKw(m[i], true)) added++;
+        if (v[i] && composeAddKw(v[i], true)) added++;
+        if (composeKw.length >= 12) break;
+      }
+      renderComposeChips();
+      showToast(added ? '两边各取了一些，共 ' + composeKw.length + ' 个词' : '错词本和生词本都还是空的');
+    }
+
+    /** 生词本面板里的「拿这些词造一篇」：有勾选就用勾选，没勾就用当前筛选出来的词 */
+    async function composeFromVocab() {
+      const shown = (vocabItems || []).filter(i => vocabSource === 'all' || (i.source_pid || '') === vocabSource);
+      let words = [...vocabPicked].filter(w => shown.some(i => i.word === w));
+      if (!words.length) {
+        words = shown.slice().sort((a, b) => (a.zipf ?? 3) - (b.zipf ?? 3)).map(i => i.word);
+      }
+      document.getElementById('vocabModal').classList.add('hidden');
+      await composeOpen(words.slice(0, 12));
+      if (words.length > 12) showToast('生词本词多，先取生僻度最高的 12 个');
+    }
+
+    async function composeOpen(seed) {
       document.getElementById('composeModal').classList.remove('hidden');
       composeKw.length = 0;
       composeData = null;
       document.getElementById('composeResult').classList.add('hidden');
       (seed || []).forEach(w => composeAddKw(w, true));
-      if (!composeKw.length) composeTakeMistakes(true);
       renderComposeChips();
+      if (!composeKw.length) {
+        composeTakeMistakes(true);
+        if (!composeKw.length) await composeTakeVocab(true);
+      }
       document.getElementById('composeTheme').value = '';
       document.getElementById('composeKwInput').focus();
     }
@@ -13300,7 +13347,9 @@ In conclusion, I believe a balance is needed. Universities should let students c
       document.getElementById('btnCloseCompose').addEventListener('click', () => document.getElementById('composeModal').classList.add('hidden'));
       document.getElementById('btnComposeFromMistakes').addEventListener('click', () => composeOpen());
       document.getElementById('btnComposeTakeMistakes').addEventListener('click', () => composeTakeMistakes(false));
-      document.getElementById('btnComposeTakeVocab').addEventListener('click', composeTakeVocab);
+      document.getElementById('btnComposeTakeVocab').addEventListener('click', () => composeTakeVocab(false));
+      document.getElementById('btnComposeTakeBoth').addEventListener('click', composeTakeBoth);
+      document.getElementById('btnComposeFromVocab').addEventListener('click', composeFromVocab);
       document.getElementById('btnComposeAddKw').addEventListener('click', () => {
         const input = document.getElementById('composeKwInput');
         if (composeAddKw(input.value)) { input.value = ''; renderComposeChips(); }

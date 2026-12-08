@@ -18,7 +18,7 @@ def test_health_reports_local_app_version() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["mode"] == "local_fullstack"
-    assert payload["version"] == "3.30.0"
+    assert payload["version"] == "3.31.0"
 
 
 def test_home_serves_the_application_shell() -> None:
@@ -247,3 +247,4 @@ def test_energy_valley_cuts_between_sentences():
     assert 2.35 <= out[0]["end"] <= 2.60
     # 句首要能听到起声，不能带半秒空白
     assert 2.50 <= out[1]["start"] <= 2.62
+

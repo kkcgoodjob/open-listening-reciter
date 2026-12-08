@@ -3047,6 +3047,45 @@ test('自造文章：关键词去重、上限 12 个，回车也能加入', asyn
   }
 });
 
+test('自造文章：生词本也能造一篇，勾选的词优先，还能两边合并', async () => {
+  const items = [
+    { word: 'reluctant', phonetic: '', meaning: '不情愿的', last_grade: 0, due_now: true, zipf: 3.2 },
+    { word: 'funding', phonetic: '', meaning: '资金', last_grade: 1, due_now: false, zipf: 4.8 }
+  ];
+  const page = await mountPage({
+    state: makeState({ mistakes: { resilience: { count: 2, spell: 'resilience' } } }),
+    routes: {
+      '/api/vocab': () => jsonResponse({ total: 2, due: 1, items })
+    }
+  });
+  try {
+    page.click('#btnOpenVocab');
+    await page.settle(6);
+    assert.equal(page.isHidden('#vocabModal'), false);
+
+    // 勾一个词，再从生词本开造 — 只该带勾中的那个
+    page.eval("document.querySelector('#vocabList [data-vocab-pick=\"reluctant\"]').click()");
+    page.click('#btnComposeFromVocab');
+    await page.settle(6);
+    assert.equal(page.isHidden('#composeModal'), false, '生词本里也要能开自造文章');
+    assert.equal(page.isHidden('#vocabModal'), true, '开弹窗时生词本要收起，别叠在上面');
+    assert.match(page.text('#composeChips'), /reluctant/, '勾选的词要带进去');
+    assert.ok(!page.text('#composeChips').includes('funding'), '没勾的词不该混进来');
+    assert.equal(page.text('#composeKwCount').trim(), '1 / 12');
+
+    // 两边合并：错词本的词要进来，生词本剩下的词也补上（已有的词不重复）
+    page.click('#btnComposeTakeBoth');
+    await page.settle(6);
+    assert.match(page.text('#composeChips'), /resilience/, '错词本的词要合并进来');
+    assert.match(page.text('#composeChips'), /reluctant/);
+    assert.match(page.text('#composeChips'), /funding/, '生词本里没勾的词也该被合并取到');
+    assert.equal(page.text('#composeKwCount').trim(), '3 / 12');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
 test('真题库：外部资源面板给引用清单和四个本地文件夹，空目录要说空', async () => {
   const page = await mountPage({
     routes: {
