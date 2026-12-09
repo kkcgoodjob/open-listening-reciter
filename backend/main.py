@@ -793,6 +793,10 @@ def transcribe_audio_to_sentences(
     """
     _ensure_whisper_deps()
     model = get_whisper_model(model_size)
+    if progress:
+        progress(0.02)  # 模型加载完：先给个小刻度，免得界面一直停在 0%
+    if should_cancel and should_cancel():
+        raise TranscriptionCancelled()
     segments, info = model.transcribe(
         str(audio_path),
         beam_size=3,
