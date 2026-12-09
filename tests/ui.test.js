@@ -3311,3 +3311,135 @@ test('本地书架：音频一键变成可精听篇目，没字幕就明说待�
     page.close();
   }
 });
+
+test('下载只抓网页稿：不再有"导入即转写"勾选框，只留说明', async () => {
+  const page = await mountPage();
+  try {
+    assert.equal(page.$('#chkUseWhisper'), null, '不该再有自动转写的勾选框');
+    assert.equal(page.isHidden('#whisperOptionRow'), false, '说明文字要常显');
+    assert.match(page.text('#whisperOptionRow'), /网页稿/);
+    assert.match(page.text('#whisperOptionRow'), /原生音频转文本/);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('原生音频转文本：任务式进度条 + 停止按钮 + 完成后替换句子', async () => {
+  let cancelCalls = 0;
+  const page = await mountPage({
+    routes: {
+      '/api/transcribe/start': () => ({ ok: true, status: 200, json: async () => ({ job: { id: 'tr_1', status: 'running', progress: 0 } }) }),
+      '/api/transcribe/jobs': () => ({ ok: true, status: 200, json: async () => ({ jobs: [{ id: 'tr_1', status: 'done', progress: 1, count: 2, model_size: 'base.en', sentences: [{ en: 'First long sentence here.', cn: '第一句。' }, { en: 'Second long sentence here.', cn: '第二句。' }] }] }) }),
+      '/api/transcribe/cancel': () => {
+        cancelCalls += 1;
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+    }
+  });
+  try {
+    page.eval(`(() => {
+      const S = [{ en: 'Old sentence one.', cn: '旧一。' }, { en: 'Old sentence two.', cn: '旧二。' }];
+      state.customPassages = [{ id: 'p_t', title: 'NPR News', category: '官方实时音频', audioUrl: '/audio/fake.mp3', sentences: S }];
+      state.activeId = 'p_t'; saveState(); renderAll(); 1;
+    })()`);
+
+    // 进度条本身：可显示百分比
+    page.eval("setTranscribeRunning(true); setTranscribeProgress(0.42, '转写中 42%')");
+    assert.equal(page.isHidden('#transcribeProgressRow'), false);
+    assert.equal(page.$('#transcribeProgressBar').style.width, '42%');
+    assert.match(page.text('#transcribeProgressText'), /42%/);
+    assert.equal(page.$('#btnCancelTranscribe') !== null, true, '要有 ×/停止 按钮');
+
+    // 点停止：发 cancel 请求并收起进度条
+    page.eval("transcribeJobId = 'tr_1'; 1");
+    page.click('#btnCancelTranscribe');
+    await page.settle(8);
+    assert.equal(cancelCalls, 1);
+    assert.equal(page.isHidden('#transcribeProgressRow'), true);
+
+    // 点开始：调用任务接口，完成后替换整篇句子并清掉旧时间戳
+    page.eval("backendOnline = true; 1");
+    page.click('#btnTranscribeAudio');
+    await page.settle(8);
+    assert.ok(page.calls.some(c => c.pathname === '/api/transcribe/start'), '要走任务式接口');
+    await page.settle(8);
+    const p = page.eval("state.customPassages.find(x => x.id === 'p_t')");
+    assert.equal(p.sentences.length, 2);
+    assert.match(p.sentences[0].en, /First long sentence/);
+    assert.match(p.subtitle, /自动转写文本库/);
+    assert.equal(page.$('#btnTranscribeAudio').disabled, false);
+    assert.equal(page.isHidden('#transcribeProgressRow'), true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
+test('听多少写多少：查看原文跟着播放位置，暂停后自动变成自选听写', async () => {
+  const page = await mountPage();
+  try {
+    page.eval(`(() => {
+      const S = [
+        { en: 'First sentence has five words.', cn: '第一句。', start: 0, end: 4 },
+        { en: 'Second sentence also has five words.', cn: '第二句。', start: 4, end: 8 },
+        { en: 'Third sentence waits for the end.', cn: '第三句。', start: 8, end: 12 }
+      ];
+      state.customPassages = [{ id: 'p_lw', title: 'NPR', category: '官方实时音频', audioUrl: '/audio/fake.mp3', sentences: S }];
+      state.activeId = 'p_lw'; state.activeStep = 1; state.sentenceIdx = 0;
+      state.heardMaxSec = 0; state.dictationRange = null; state.listenWriteMode = false;
+      saveState(); renderAll(); 1;
+    })()`);
+
+    // 开关：默认关，点了变开
+    assert.match(page.text('#btnListenWriteMode'), /关/);
+    page.click('#btnListenWriteMode');
+    await page.settle();
+    assert.equal(page.eval('state.listenWriteMode'), true);
+    assert.match(page.text('#btnListenWriteMode'), /开/);
+
+    // 播到第 2 句一半：查看原文只显示到 2.5 句
+    page.eval("noteHeardPosition(6); 1");
+    page.click('#btnRevealSentence');
+    await page.settle();
+    const shown = page.text('#dictationDiffOutput');
+    assert.match(shown, /First sentence has five words\./i);
+    assert.match(shown, /Second sentence also/i);
+    assert.match(shown, /听到这里/i);
+    assert.doesNotMatch(shown, /Third sentence waits/i, '没听到的句子不能提前露出来');
+
+    // 暂停：听到范围变成自选听写 第 1–2 句
+    page.$('#nativeAudioPlayer').currentTime = 6;
+    page.eval("commitHeardRange(); 1");
+    const range = page.eval('JSON.stringify(state.dictationRange)');
+    assert.deepEqual(JSON.parse(range), { from: 0, to: 1 });
+    assert.match(page.text('#sentenceCounter'), /自选 1–2/);
+    assert.match(page.text('#dictationRangeHint'), /已听到第 2 句/i);
+
+    // 手动改范围：第 2–3 句，箭头夹在范围内
+    page.eval("document.getElementById('dictationFrom').value = '2'; document.getElementById('dictationTo').value = '3'; 1");
+    page.click('#btnApplyDictationRange');
+    await page.settle();
+    assert.deepEqual(JSON.parse(page.eval('JSON.stringify(state.dictationRange)')), { from: 1, to: 2 });
+    assert.equal(page.eval('state.sentenceIdx'), 1);
+    assert.equal(page.$('#btnPrevSentence').disabled, true, '范围起点左边不能再退');
+    page.click('#btnNextSentence');
+    await page.settle();
+    assert.equal(page.eval('state.sentenceIdx'), 2);
+    assert.equal(page.$('#btnNextSentence').disabled, true, '范围终点右边不能再进');
+
+    // 播放下一句也停在范围末尾
+    page.eval("playNextSentence(); 1");
+    assert.equal(page.eval('state.sentenceIdx'), 2);
+    assert.match(page.text('#toast'), /自选听写范围的最后一句/);
+
+    // 清掉范围回到整篇
+    page.click('#btnClearDictationRange');
+    await page.settle();
+    assert.equal(page.eval('state.dictationRange'), null);
+    assert.equal(page.$('#btnPrevSentence').disabled, false, '取消范围后可以退回前面的句子');
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});

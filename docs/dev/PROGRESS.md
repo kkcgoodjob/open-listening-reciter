@@ -1159,3 +1159,15 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：顶部加 `#btnPlayNextSentence`（`playNextSentence()`：`cancelAutoGap` → `stopSpeech` → `state.sentenceIdx++` → `renderActiveStep()`（`renderStep1` 会按新 key 载入草稿）→ `playSentenceAt`）；`#btnNextSentence` 的处理器在 `state.activeStep === 1` 时补一次 `playSentenceAt`；`renderSentenceNav` 里按 `sentenceIdx >= total - 1` 置灰两个按钮。第 2/3/4 步的箭头仍静默，避免打断精读/默写。
 
 **验收**：`node --test tests/ui.test.js` → 126 条全过（+1：切句/草稿回填/自动播/末句禁用）；`pytest` 106 passed / 1 skipped；`npm test` 300 全过。
+
+### 2026-12-09 · #92 下载不再自动转写 + 转文本任务化 + 听多少写多少
+
+**需求**：下载时没装 Whisper 直接跳过，不默认转文本；文本只从当时网页文稿找，找不到不管；转文本必须手动点，且要有进度和随时可停的 ×；另外加「听多少写多少」：播放时查看原文跟着播放点走，暂停后听到范围变成自选听写。
+
+**做法（A）**：`_transcribe_for_job` 换成 `_initial_text_for_job`，只抓 `episode_url` 网页稿，抓不到返回空；`_run_cache_job` 把 `status="transcribing"` 改成 `status="scraping"`，无稿时写占位句 `Transcript not ready yet.` 并在副标题区分「文本待转写 / 网页文稿」。`/api/episodes/import` 去掉 summary 兜底、`use_whisper` 只在 `_whisper_importable()` 为真时才试，否则跳过。新增 `POST /api/transcribe/start` / `GET /api/transcribe/jobs` / `POST /api/transcribe/cancel` 与 `_TRANSCRIBE_JOBS`，线程里把 `progress` 写进 job、`should_cancel` 读 `job["cancel"]`；`transcribe_audio_to_sentences` 已带 `progress` / `should_cancel`，取消抛 `TranscriptionCancelled`。前端删 `#chkUseWhisper`，`#whisperOptionRow` 改成固定说明；`transcribeCurrentNativeAudio` 改为启动 job + 1s 轮询 + `#transcribeProgressRow`（进度条 + `#btnCancelTranscribe`），完成后走 `applyTranscribedSentences`（清时间戳、mastered、难句、`sentenceIdx=0`）。
+
+**做法（B）**：`state` 新增 `listenWriteMode` / `heardMaxSec` / `dictationRange`；`noteHeardPosition` 在 `timeupdate` 里只增不减地记最远秒数；`heardBoundary` 取「最后一句 `start <= 秒数`」+ 句内比例，`renderListenWriteReveal` 只渲染到这句（半句按词数比例截断并标「听到这里」）；`pause` 时 `commitHeardRange` 把 `{from:已选起点, to:听到句}` 写进 `dictationRange`。第 1 步顶部加范围条 `#dictationFrom/#dictationTo/#btnApplyDictationRange/#btnClearDictationRange`；`renderSentenceNav` 与 `playNextSentence` 都用 `rangeStartIdx/rangeEndIdx` 夹住；切篇重置。
+
+**精度限制**：句子只有 `start/end`，没有逐词时间戳，「半句」按句内已播时长比例截词，是近似。要做到词级精确，需要在转写时把 word timestamps 一起存进 `sentences`。
+
+**验收**：`pytest tests -q` → 115 passed / 1 skipped（+9：`test_transcribe_jobs.py`）；`node --test tests/ui.test.js` → 129 全过（+3）；`npm test` → 303 全过。

@@ -259,7 +259,7 @@ def _ensure_libs_on_path() -> Path:
 
 _ensure_libs_on_path()
 
-app = FastAPI(title="Open Listening Reciter", version="3.34.0")
+app = FastAPI(title="Open Listening Reciter", version="3.35.0")
 
 # Only the local page itself may talk to this API. A wildcard here lets any
 # website you happen to visit use this local server for SSRF or read your notes.
@@ -776,20 +776,36 @@ def sentences_from_words(
     return out
 
 
-def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en") -> List[Dict[str, Any]]:
-    """Blocking CPU work -- always call it through run_in_threadpool."""
+class TranscriptionCancelled(Exception):
+    """用户中途点了停止。"""
+
+
+def transcribe_audio_to_sentences(
+    audio_path: Path,
+    model_size: str = "base.en",
+    progress=None,
+    should_cancel=None,
+) -> List[Dict[str, Any]]:
+    """Blocking CPU work -- always call it through run_in_threadpool.
+
+    progress(pct) 会按已转写到的音频位置回调 0–1；should_cancel() 为真时抛
+    TranscriptionCancelled，让「原生音频转文本」可以随时停。
+    """
     _ensure_whisper_deps()
     model = get_whisper_model(model_size)
-    segments, _info = model.transcribe(
+    segments, info = model.transcribe(
         str(audio_path),
         beam_size=3,
         vad_filter=True,
         condition_on_previous_text=False,
         word_timestamps=True,
     )
+    duration = float(getattr(info, "duration", 0) or 0)
     words: List[Any] = []
     raw_items: List[Dict[str, Any]] = []
     for seg in segments:
+        if should_cancel and should_cancel():
+            raise TranscriptionCancelled()
         words.extend(getattr(seg, "words", []) or [])
         text = re.sub(r"\s+", " ", seg.text or "").strip()
         if text:
@@ -801,9 +817,15 @@ def transcribe_audio_to_sentences(audio_path: Path, model_size: str = "base.en")
                     "end": round(float(seg.end), 2),
                 }
             )
+        if progress and duration:
+            progress(min(0.9, float(seg.end) / duration * 0.9))
+    if progress:
+        progress(0.92)
     # 优先用词级时间戳拼句：这条路径不存在"段级时间戳挪半个词"的问题
     # 同时把音频包络传进去，让句首/句尾落在真实收音位置上（而不是 whisper 估的位置）
     by_words = sentences_from_words(words, envelope=audio_envelope_db(audio_path))
+    if progress:
+        progress(1.0)
     if by_words:
         return by_words
     # 模型没吐词级时间戳时退回段级合并（边界会略松，但不会崩）
@@ -907,7 +929,7 @@ class ImportEpisodeRequest(BaseModel):
     episode_url: Optional[str] = None
     summary: Optional[str] = ""
     manual_transcript: Optional[str] = ""
-    use_whisper: bool = True
+    use_whisper: bool = False
     model_size: str = "base.en"
 
 
@@ -2394,6 +2416,8 @@ async def transcribe_user_recording(req: AsrRequest):
 
 @app.post("/api/audio/transcribe")
 async def transcribe_cached_audio(req: TranscribeRequest):
+    if not _whisper_importable():
+        raise HTTPException(status_code=501, detail="本机还没装 Whisper 组件，装好之后才能自动切出逐句时间轴")
     filename = os.path.basename(urlparse(req.audio_url.strip()).path)
     audio_path = AUDIO_DIR / filename
     if not audio_path.exists():
@@ -2414,6 +2438,121 @@ async def transcribe_cached_audio(req: TranscribeRequest):
     return {"sentences": sentences, "count": len(sentences), "model_size": req.model_size}
 
 
+class TranscribeStartRequest(BaseModel):
+    audio_url: str
+    model_size: str = "base.en"
+
+
+class TranscribeCancelRequest(BaseModel):
+    job_id: str
+
+
+_TRANSCRIBE_JOBS: Dict[str, Dict[str, Any]] = {}
+_TRANSCRIBE_LOCK = threading.Lock()
+_TRANSCRIBE_TTL = 3600
+
+
+def _public_transcribe_job(job: Dict[str, Any]) -> Dict[str, Any]:
+    out = {
+        k: job.get(k) for k in (
+            "id", "status", "phase", "progress", "message", "count",
+            "model_size", "created_at", "finished_at",
+        )
+    }
+    out["active"] = job.get("status") in ("queued", "running")
+    if job.get("status") == "done":
+        out["sentences"] = job.get("sentences") or []
+    return out
+
+
+def _prune_transcribe_jobs() -> None:
+    now = time.time()
+    with _TRANSCRIBE_LOCK:
+        for jid, job in list(_TRANSCRIBE_JOBS.items()):
+            if job.get("status") in ("done", "error", "cancelled") and \
+                    now - (job.get("finished_at") or now) > _TRANSCRIBE_TTL:
+                _TRANSCRIBE_JOBS.pop(jid, None)
+
+
+def _run_transcribe_job(job: Dict[str, Any], audio_path: Path) -> None:
+    def report(pct: float) -> None:
+        job["progress"] = round(max(0.0, min(1.0, float(pct))), 3)
+
+    try:
+        job.update(status="running", phase="转写中", message="正在解码音频并逐句转写…")
+        sentences = transcribe_audio_to_sentences(
+            audio_path,
+            job.get("model_size") or "base.en",
+            progress=report,
+            should_cancel=lambda: bool(job.get("cancel")),
+        )
+        if job.get("cancel"):
+            raise TranscriptionCancelled()
+        if not sentences:
+            raise RuntimeError("未识别出有效英文语音内容")
+        job.update(
+            sentences=sentences, count=len(sentences), status="done",
+            progress=1.0, phase="已完成", finished_at=time.time(),
+            message=f"已生成 {len(sentences)} 句带时间轴的文本",
+        )
+    except TranscriptionCancelled:
+        job.update(
+            status="cancelled", phase="已停止", finished_at=time.time(),
+            message="已停止转写，原有文本和进度都没动",
+        )
+    except Exception as exc:  # 缺包 / PyAV 不兼容 / 模型下载失败都从这里出
+        job.update(
+            status="error", phase="失败", finished_at=time.time(),
+            message=f"{type(exc).__name__}: {exc}",
+        )
+
+
+@app.post("/api/transcribe/start")
+async def start_transcribe_job(req: TranscribeStartRequest):
+    """把「原生音频转文本」改成后台任务：能看进度、能随时停。"""
+    if not _whisper_importable():
+        raise HTTPException(
+            status_code=501,
+            detail="本机还没装 Whisper 组件，装好之后才能自动切出逐句时间轴（设置里可一键安装）",
+        )
+    filename = os.path.basename(urlparse(req.audio_url.strip()).path)
+    audio_path = AUDIO_DIR / filename
+    if not filename or not audio_path.exists():
+        raise HTTPException(status_code=404, detail="未在本地缓存中找到该原生音频文件，请先上传或导入音频")
+    if req.model_size not in ALLOWED_MODELS:
+        raise HTTPException(status_code=400, detail=f"不支持的模型：{req.model_size}")
+
+    _prune_transcribe_jobs()
+    job_id = f"tr_{int(time.time() * 1000)}_{os.getpid()}"
+    job: Dict[str, Any] = {
+        "id": job_id, "status": "queued", "phase": "排队中", "progress": 0.0,
+        "message": "", "count": 0, "model_size": req.model_size,
+        "created_at": time.time(), "finished_at": None,
+    }
+    with _TRANSCRIBE_LOCK:
+        _TRANSCRIBE_JOBS[job_id] = job
+    threading.Thread(target=_run_transcribe_job, args=(job, audio_path), daemon=True).start()
+    return {"job": _public_transcribe_job(job)}
+
+
+@app.get("/api/transcribe/jobs")
+async def list_transcribe_jobs():
+    _prune_transcribe_jobs()
+    with _TRANSCRIBE_LOCK:
+        jobs = sorted(_TRANSCRIBE_JOBS.values(), key=lambda j: j.get("created_at", 0))
+        return {"jobs": [_public_transcribe_job(j) for j in jobs]}
+
+
+@app.post("/api/transcribe/cancel")
+async def cancel_transcribe_job(req: TranscribeCancelRequest):
+    with _TRANSCRIBE_LOCK:
+        job = _TRANSCRIBE_JOBS.get(req.job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="这个转写任务不存在或已结束")
+    job["cancel"] = True
+    return {"ok": True, "job": _public_transcribe_job(job)}
+
+
 @app.post("/api/episodes/import")
 async def import_episode(req: ImportEpisodeRequest):
     if not req.audio_url.startswith(("http://", "https://")):
@@ -2427,21 +2566,19 @@ async def import_episode(req: ImportEpisodeRequest):
         await download_audio(req.audio_url, local_audio_path)
 
     sentences: List[Dict[str, Any]] = []
-    transcript_source = "summary"
-    whisper_error = ""
+    transcript_source = ""
 
     if req.manual_transcript and req.manual_transcript.strip():
         sentences = split_into_sentences(req.manual_transcript)
         transcript_source = "manual"
-    elif req.use_whisper:
+    elif req.use_whisper and _whisper_importable():
         try:
             sentences = await run_in_threadpool(
                 transcribe_audio_to_sentences, local_audio_path, req.model_size
             )
             if sentences:
                 transcript_source = f"whisper ({req.model_size})"
-        except Exception as exc:
-            whisper_error = f"{type(exc).__name__}: {exc}"
+        except Exception:
             sentences = []
 
     if not sentences and req.episode_url:
@@ -2451,14 +2588,19 @@ async def import_episode(req: ImportEpisodeRequest):
             transcript_source = "official_webpage"
 
     if not sentences:
-        fallback_text = (req.summary or "").strip() or f"{req.title}."
-        sentences = split_into_sentences(fallback_text)
-        transcript_source = "summary"
+        # 下载阶段不自动转写，也不拿简介凑句：留占位，等用户自己点「原生音频转文本」
+        sentences = [{
+            "en": "Transcript not ready yet.",
+            "cn": "（还没有文本：点「原生音频转文本」生成逐句）",
+        }]
+        transcript_source = "none"
 
+    subtitle = "原生音频已缓存本地 · 文本待转写：点「原生音频转文本」生成逐句" if transcript_source == "none" \
+        else f"原生音频已缓存本地 · 文本库来源：{transcript_source}"
     passage = {
         "id": f"rss_{ep_hash}",
         "title": req.title,
-        "subtitle": f"原生音频已缓存本地 · 文本库来源：{transcript_source}",
+        "subtitle": subtitle,
         "category": req.category,
         "difficulty": "原生音频",
         "audioUrl": f"/audio/{local_filename}",
@@ -2466,9 +2608,7 @@ async def import_episode(req: ImportEpisodeRequest):
         "sentences": sentences,
         "expressions": [],
     }
-    if whisper_error:
-        passage["subtitle"] += f"（Whisper 未生效：{whisper_error[:120]}）"
-    return {"passage": passage, "transcript_source": transcript_source, "whisper_error": whisper_error}
+    return {"passage": passage, "transcript_source": transcript_source}
 
 
 # ---------------------------------------------------------------------------
@@ -2562,19 +2702,14 @@ def _tick_progress(job: Dict[str, Any], start: float, cap: float, stop: threadin
         job["progress"] = round(min(cap, start + (cap - start) * ratio), 3)
 
 
-def _transcribe_for_job(job: Dict[str, Any], audio_path: Path) -> tuple:
+def _initial_text_for_job(job: Dict[str, Any]) -> tuple:
+    """下载阶段只找网页稿，绝不自动跑 Whisper。
+
+    找不到网页稿就返回空列表：由前端提示"点原生音频转文本"，而不是拿节目简介凑句子。
+    """
     sentences: List[Dict[str, Any]] = []
-    source = "summary"
-    whisper_error = ""
-    if job.get("use_whisper"):
-        try:
-            sentences = transcribe_audio_to_sentences(audio_path, job.get("model_size") or "base.en")
-            if sentences:
-                source = f"whisper ({job.get('model_size') or 'base.en'})"
-        except Exception as exc:
-            whisper_error = f"{type(exc).__name__}: {exc}"
-            sentences = []
-    if not sentences and job.get("episode_url"):
+    source = ""
+    if job.get("episode_url"):
         job.update(phase="抓取网页文稿")
         try:
             scraped = asyncio.run(try_scrape_transcript(job["episode_url"]))
@@ -2583,11 +2718,7 @@ def _transcribe_for_job(job: Dict[str, Any], audio_path: Path) -> tuple:
                 source = "official_webpage"
         except Exception:
             pass
-    if not sentences:
-        fallback_text = (job.get("summary") or "").strip() or f"{job.get('title')}."
-        sentences = split_into_sentences(fallback_text)
-        source = "summary"
-    return sentences, source, whisper_error
+    return sentences, source
 
 
 def _run_cache_job(job: Dict[str, Any]) -> None:
@@ -2603,21 +2734,31 @@ def _run_cache_job(job: Dict[str, Any]) -> None:
         if job.get("cancel"):
             raise _CacheCancelled()
 
-        job.update(status="transcribing", phase="语音转文字", progress=max(0.68, job.get("progress") or 0))
+        job.update(status="scraping", phase="找网页文稿", progress=max(0.68, job.get("progress") or 0))
         stop = threading.Event()
-        ticker = threading.Thread(target=_tick_progress, args=(job, 0.7, 0.95, stop), daemon=True)
+        ticker = threading.Thread(target=_tick_progress, args=(job, 0.7, 0.9, stop), daemon=True)
         ticker.start()
         try:
-            sentences, source, whisper_error = _transcribe_for_job(job, dest)
+            sentences, source = _initial_text_for_job(job)
         finally:
             stop.set()
+
+        if not sentences:
+            # 没有网页稿就老实留空：界面放一句占位，文本等用户自己点「原生音频转文本」
+            sentences = [{
+                "en": "Transcript not ready yet.",
+                "cn": "（还没有文本：点「原生音频转文本」生成逐句）",
+            }]
+            subtitle = "原生音频已缓存本地 · 文本待转写（网页没找到文稿）：点「原生音频转文本」生成逐句"
+        else:
+            subtitle = "原生音频已缓存本地 · 文本来自网页文稿（没有逐句时间轴，可点「原生音频转文本」升级）"
 
         job.update(status="importing", phase="写入素材库", progress=0.97)
         ep_hash = hashlib.md5(job["audio_url"].encode("utf-8")).hexdigest()[:12]
         passage = {
             "id": f"rss_{ep_hash}",
             "title": job["title"],
-            "subtitle": f"原生音频已缓存本地 · 文本库来源：{source}",
+            "subtitle": subtitle,
             "category": job.get("category") or "官方实时音频",
             "difficulty": "原生音频",
             "audioUrl": f"/audio/{job['filename']}",
@@ -2626,8 +2767,6 @@ def _run_cache_job(job: Dict[str, Any]) -> None:
             "sentences": sentences,
             "expressions": [],
         }
-        if whisper_error:
-            passage["subtitle"] += f"（Whisper 未生效：{whisper_error[:120]}）"
         _merge_passage_into_state(passage)
         job.update(
             status="done",
@@ -2635,7 +2774,7 @@ def _run_cache_job(job: Dict[str, Any]) -> None:
             phase="已导入素材库",
             passage_id=passage["id"],
             finished_at=time.time(),
-            message=f"已缓存并导入（文本来源：{source}）",
+            message="已缓存并导入（文本：网页文稿）" if source else "已缓存并导入（文本待转写）",
         )
     except _CacheCancelled:
         tmp.unlink(missing_ok=True)
@@ -2654,7 +2793,7 @@ class CacheStartRequest(BaseModel):
     category: str = "官方实时音频"
     episode_url: Optional[str] = None
     summary: Optional[str] = ""
-    use_whisper: bool = True
+    use_whisper: bool = False
     model_size: str = "base.en"
 
 

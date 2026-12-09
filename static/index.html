@@ -396,6 +396,10 @@
                 <i data-lucide="skip-forward" class="w-4 h-4"></i>
                 <span>播放下一句</span>
               </button>
+              <button id="btnListenWriteMode" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs sm:text-sm font-medium transition" title="听多少写多少：播放原声时「查看原文」跟着听到的位置走，暂停后听到的部分自动变成自选听写范围">
+                <i data-lucide="ear" class="w-4 h-4"></i>
+                <span>听多少写多少：关</span>
+              </button>
               <button id="btnPlayAll" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
                 <i data-lucide="volume-2" class="w-4 h-4"></i>
                 <span>播放全文（原声）</span>
@@ -454,6 +458,15 @@
                   <span>原生音频转文本（生成默写库）</span>
                 </button>
               </div>
+            </div>
+            <div id="transcribeProgressRow" class="hidden items-center gap-2 text-[11px]">
+              <span id="transcribeProgressText" class="text-slate-500 shrink-0 w-32">准备转写…</span>
+              <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                <div id="transcribeProgressBar" class="h-full bg-violet-600 transition-all duration-300" style="width:0%"></div>
+              </div>
+              <button id="btnCancelTranscribe" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold transition" title="停掉这次转写，原有文本不动">
+                <i data-lucide="x" class="w-3 h-3"></i><span>停止</span>
+              </button>
             </div>
             <audio id="nativeAudioPlayer" controls class="w-full h-9"></audio>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -554,6 +567,18 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-slate-800">盲听听写区</h3>
           <span class="text-xs text-slate-400">按 <kbd>Ctrl</kbd>+<kbd>Space</kbd> 听句（被输入法抢走就用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>），写完按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 红笔批改</span>
+        </div>
+
+        <div id="dictationRangeBar" class="flex flex-wrap items-center gap-1.5 rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2 text-[11px] text-slate-600">
+          <span class="font-semibold text-amber-800">自选听写</span>
+          <span>第</span>
+          <input id="dictationFrom" type="number" min="1" step="1" class="w-14 px-1.5 py-1 rounded-md border border-slate-200 bg-white text-center text-[11px]">
+          <span>到第</span>
+          <input id="dictationTo" type="number" min="1" step="1" class="w-14 px-1.5 py-1 rounded-md border border-slate-200 bg-white text-center text-[11px]">
+          <span>句</span>
+          <button id="btnApplyDictationRange" class="px-2 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold transition">开始这段</button>
+          <button id="btnClearDictationRange" class="px-1.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-500" title="取消自选范围，回到整篇">×</button>
+          <span id="dictationRangeHint" class="text-slate-400 ml-auto"></span>
         </div>
 
         <textarea id="dictationInput" rows="3" placeholder="点击上方“播放当前句（原声）”或按 Ctrl+Space，逐字输入你听到的英文..." class="w-full rounded-xl border border-slate-200 p-3.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
@@ -1621,9 +1646,9 @@
           <button id="btnFetchCustomRss" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition">拉取最新节目</button>
         </div>
 
-        <div id="whisperOptionRow" class="hidden flex items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-          <input id="chkUseWhisper" type="checkbox" checked class="rounded accent-indigo-600" />
-          <label for="chkUseWhisper" class="cursor-pointer">检测到本地已安装 Whisper：导入时自动语音转文字并生成精准逐句时间戳</label>
+        <div id="whisperOptionRow" class="flex items-start gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+          <i data-lucide="info" class="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0"></i>
+          <span>下载只把原声存到本地：文本先找节目网页稿，找不到就留空。想要逐句精准时间轴，导入后点篇目上方的<strong>「原生音频转文本」</strong>，会显示进度、也能随时停。</span>
         </div>
 
         <div id="rssEpisodesContainer" class="space-y-2.5"></div>
@@ -2184,6 +2209,9 @@
       mistakes: {},           // { word: { count, spell, wrong, miss, lastAt } } 错词本：写错/漏写的词
       mistakeTab: 'word',      // 错题本当前页签：word / sent
       dictationDrafts: {},     // { "pid::idx": { text, checked, at } } 每句各自保留听写草稿
+      listenWriteMode: false,  // 听多少写多少：查看原文跟着播放位置走
+      heardMaxSec: 0,          // 这一篇原声听到过的最远秒数（只增不减，回拖不算）
+      dictationRange: null,    // 自选听写范围 { from, to }（0 基，含端点）；null=整篇
       focusLevel: 0,           // 专注档位 0/1/2/3（不落盘，以服务端为准）
       focusSince: 0,
       focusNote: '',
@@ -2403,7 +2431,6 @@
         pill.className = 'hidden 2xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700';
         pill.style.cursor = 'pointer';
         pill.title = '点击重新检查连接';
-        if (whisperAvailable) document.getElementById('whisperOptionRow').classList.remove('hidden');
         loadVocabIndex();   // 精读三色 + 已知词计数，只在后台拉一次
         try {
           const srcRes = await fetch('/api/sources');
@@ -2558,6 +2585,191 @@
         return { start: s.start ?? null, end: s.end ?? null };
       }
       return { start: null, end: null };
+    }
+
+    // ---------- 自选听写范围 / 听多少写多少 ----------
+    function activeDictationRange(p) {
+      const pass = p || getActivePassage();
+      if (!pass || !pass.sentences || !pass.sentences.length) return null;
+      const r = state.dictationRange;
+      if (!r || typeof r.from !== 'number' || typeof r.to !== 'number') return null;
+      const total = pass.sentences.length;
+      const from = Math.max(0, Math.min(Math.round(r.from), total - 1));
+      const to = Math.max(from, Math.min(Math.round(r.to), total - 1));
+      return { from, to };
+    }
+
+    function rangeStartIdx(p) {
+      const r = activeDictationRange(p);
+      return r ? r.from : 0;
+    }
+
+    function rangeEndIdx(p) {
+      const pass = p || getActivePassage();
+      if (!pass) return 0;
+      const r = activeDictationRange(pass);
+      return r ? r.to : pass.sentences.length - 1;
+    }
+
+    // 用「听到过的最远秒数」反推听到第几句、这一句听了多少
+    function heardBoundary(p) {
+      const pass = p || getActivePassage();
+      if (!pass) return { idx: -1, frac: 0, sec: 0 };
+      const sec = Math.max(0, Number(state.heardMaxSec) || 0);
+      let idx = -1, bestStart = -1, start = null, end = null;
+      pass.sentences.forEach((s, i) => {
+        const ts = getSentenceTimestamp(pass, i);
+        if (ts.start === null) return;
+        if (ts.start <= sec && ts.start >= bestStart) {
+          bestStart = ts.start;
+          idx = i;
+          start = ts.start;
+          end = ts.end;
+        }
+      });
+      if (idx < 0) return { idx: -1, frac: 0, sec };
+      let frac = 1;
+      if (typeof end === 'number' && end > start) {
+        frac = Math.max(0, Math.min(1, (sec - start) / (end - start)));
+      }
+      return { idx, frac, sec };
+    }
+
+    function sentencePartialEn(s, frac) {
+      const words = String(s.en || '').trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return '';
+      if (frac >= 1) return words.join(' ');
+      const take = Math.max(1, Math.ceil(words.length * frac));
+      return words.slice(0, take).join(' ') + ' …';
+    }
+
+    function renderListenWriteReveal() {
+      const p = getActivePassage();
+      if (!p) return;
+      const b = heardBoundary(p);
+      const box = document.getElementById('dictationResultBox');
+      const out = document.getElementById('dictationDiffOutput');
+      if (b.idx < 0) {
+        const hasTs = p.sentences.some((s, i) => getSentenceTimestamp(p, i).start !== null);
+        out.innerHTML = hasTs
+          ? `<div class="text-sm text-slate-500">还没有听到原声：点「播放当前句（原声）」或「播放全文（原声）」开始，这里只显示你已经听到的部分。</div>`
+          : `<div class="text-sm text-slate-500">这篇还没有逐句时间轴（网页稿或占位文本）：先点「原生音频转文本」生成每句时间轴，再用「听多少写多少」。</div>`;
+        document.getElementById('dictationCnHint').textContent = '';
+        box.classList.remove('hidden');
+        return;
+      }
+      const lines = [];
+      for (let i = 0; i <= b.idx; i++) {
+        const s = p.sentences[i] || {};
+        const partial = (i === b.idx && b.frac < 1);
+        const en = partial ? sentencePartialEn(s, b.frac) : (s.en || '');
+        lines.push(`<div class="mb-1.5"><span class="font-medium text-slate-900">${window.Gloss ? Gloss.wrap(en, i) : escapeHtml(en)}</span>`
+          + (partial ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">听到这里</span>' : '')
+          + (!partial && s.cn ? `<span class="block text-[11px] text-slate-400">${escapeHtml(s.cn)}</span>` : '')
+          + '</div>');
+      }
+      out.innerHTML = lines.join('');
+      document.getElementById('dictationCnHint').textContent =
+        `听多少写多少：已听到第 ${b.idx + 1} 句${b.frac < 1 ? `（约 ${Math.round(b.frac * 100)}%）` : ''}，只显示到这儿。`;
+      box.classList.remove('hidden');
+      if (window.Gloss) Gloss.ensureSentenceCn(b.idx);
+    }
+
+    function noteHeardPosition(sec) {
+      if (!state.listenWriteMode) return;
+      const t = Number(sec) || 0;
+      if (t <= (Number(state.heardMaxSec) || 0)) return;
+      state.heardMaxSec = t;
+      const revealBox = document.getElementById('dictationResultBox');
+      if (revealBox && !revealBox.classList.contains('hidden')) renderListenWriteReveal();
+      renderDictationRangeBar();
+    }
+
+    function commitHeardRange() {
+      if (!state.listenWriteMode) return;
+      const p = getActivePassage();
+      if (!p) return;
+      const player = document.getElementById('nativeAudioPlayer');
+      if (player && typeof player.currentTime === 'number') {
+        state.heardMaxSec = Math.max(Number(state.heardMaxSec) || 0, player.currentTime);
+      }
+      const b = heardBoundary(p);
+      if (b.idx < 0) return;
+      const prev = activeDictationRange(p);
+      const from = prev ? prev.from : 0;
+      state.dictationRange = { from, to: Math.max(from, b.idx) };
+      saveState();
+      renderSentenceNav();
+      renderDictationRangeBar();
+      if (!document.getElementById('dictationResultBox').classList.contains('hidden')) renderListenWriteReveal();
+    }
+
+    function toggleListenWriteMode() {
+      state.listenWriteMode = !state.listenWriteMode;
+      const p = getActivePassage();
+      const player = document.getElementById('nativeAudioPlayer');
+      if (state.listenWriteMode) {
+        const now = player && typeof player.currentTime === 'number' ? player.currentTime : 0;
+        state.heardMaxSec = Math.max(Number(state.heardMaxSec) || 0, now);
+        showToast('听多少写多少：开。播放原声时「查看原文」只显示听到的位置；一暂停，这段就变成自选听写范围');
+      } else {
+        state.dictationRange = null;
+        showToast('听多少写多少：关。查看原文恢复整句显示，自选听写范围也清掉了');
+      }
+      if (p) saveState();
+      renderAll();
+    }
+
+    function applyDictationRange() {
+      const p = getActivePassage();
+      if (!p || !p.sentences.length) return;
+      const total = p.sentences.length;
+      let from = parseInt(document.getElementById('dictationFrom').value, 10);
+      let to = parseInt(document.getElementById('dictationTo').value, 10);
+      if (!Number.isFinite(from)) from = 1;
+      if (!Number.isFinite(to)) to = total;
+      from = Math.max(1, Math.min(from, total));
+      to = Math.max(1, Math.min(to, total));
+      if (to < from) { const t = from; from = to; to = t; }
+      state.dictationRange = { from: from - 1, to: to - 1 };
+      if (state.sentenceIdx < from - 1 || state.sentenceIdx > to - 1) state.sentenceIdx = from - 1;
+      saveState();
+      renderAll();
+      showToast(`自选听写：第 ${from}–${to} 句（共 ${total} 句），箭头到这段边界就停`);
+    }
+
+    function clearDictationRange() {
+      state.dictationRange = null;
+      saveState();
+      renderAll();
+      showToast('已取消自选范围，回到整篇');
+    }
+
+    function renderDictationRangeBar() {
+      const p = getActivePassage();
+      const bar = document.getElementById('dictationRangeBar');
+      if (!bar || !p) return;
+      const total = p.sentences.length;
+      const r = activeDictationRange(p);
+      const fromInput = document.getElementById('dictationFrom');
+      const toInput = document.getElementById('dictationTo');
+      if (document.activeElement !== fromInput) fromInput.value = r ? r.from + 1 : 1;
+      if (document.activeElement !== toInput) toInput.value = r ? r.to + 1 : total;
+      fromInput.max = String(total);
+      toInput.max = String(total);
+      const b = heardBoundary(p);
+      const hint = document.getElementById('dictationRangeHint');
+      const heard = state.listenWriteMode && b.idx >= 0
+        ? `已听到第 ${b.idx + 1} 句${b.frac < 1 ? `（${Math.round(b.frac * 100)}%）` : ''}`
+        : '';
+      hint.textContent = r ? `当前只练第 ${r.from + 1}–${r.to + 1} 句${heard ? ' · ' + heard : ''}` : heard;
+      const btn = document.getElementById('btnListenWriteMode');
+      if (btn) {
+        btn.className = state.listenWriteMode
+          ? 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs sm:text-sm font-semibold transition'
+          : 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs sm:text-sm font-medium transition';
+        btn.innerHTML = `<i data-lucide="ear" class="w-4 h-4"></i><span>听多少写多少：${state.listenWriteMode ? '开' : '关'}</span>`;
+      }
     }
 
     let toastTimer = null;
@@ -3195,8 +3407,10 @@
       const p = getActivePassage();
       if (!p) return;
       cancelAutoGap();
-      if (state.sentenceIdx >= p.sentences.length - 1) {
-        showToast('已经是最后一句了');
+      const lastIdx = rangeEndIdx(p);
+      if (state.sentenceIdx >= lastIdx) {
+        const inRange = activeDictationRange(p);
+        showToast(inRange ? `到自选听写范围的最后一句了（第 ${lastIdx + 1} 句）` : '已经是最后一句了');
         return;
       }
       stopSpeech();
@@ -3287,6 +3501,105 @@
       }
     }
 
+    let transcribeJobId = null;
+    let transcribePollTimer = null;
+
+    function setTranscribeRunning(running) {
+      const row = document.getElementById('transcribeProgressRow');
+      const btn = document.getElementById('btnTranscribeAudio');
+      if (row) {
+        row.classList.toggle('hidden', !running);
+        row.classList.toggle('flex', running);
+      }
+      if (btn) btn.disabled = !!running;
+    }
+
+    function setTranscribeProgress(pct, text) {
+      const bar = document.getElementById('transcribeProgressBar');
+      const label = document.getElementById('transcribeProgressText');
+      const value = Math.max(0, Math.min(100, Math.round((pct || 0) * 100)));
+      if (bar) bar.style.width = value + '%';
+      if (label) label.textContent = text || `正在转写 ${value}%`;
+    }
+
+    function applyTranscribedSentences(pid, sentences, count, modelSize) {
+      const p = getAllPassages().find(x => x.id === pid);
+      if (!p) {
+        showToast('转写完成，但这一篇已经被删掉了');
+        return false;
+      }
+      // 句子被整体替换：下标全部失效，按 id 存的旧数据要一起清掉
+      const target = (getActivePassage() && getActivePassage().id === pid) ? ensureCustomCopy(p) : p;
+      snapshotPassage(target, '重新转写之前');
+      target.sentences = sentences;
+      target.subtitle = `原生音频 · AI 自动转写文本库（${count} 句精确时间轴，${modelSize}）`;
+      Object.keys(state.timestamps).forEach(k => {
+        if (k.startsWith(pid + '::') || k.startsWith(target.id + '::')) delete state.timestamps[k];
+      });
+      delete state.mastered[target.id];
+      state.hardSentences = state.hardSentences.filter(item => item.pid !== target.id);
+      if (getActivePassage() && getActivePassage().id === pid) state.sentenceIdx = 0;
+      saveState();
+      renderAll();
+      return true;
+    }
+
+    async function pollTranscribeJob(pid, modelSize) {
+      transcribePollTimer = null;
+      if (!transcribeJobId) return;
+      try {
+        const res = await fetch('/api/transcribe/jobs');
+        const data = await res.json().catch(() => ({}));
+        const job = (data.jobs || []).find(j => j.id === transcribeJobId);
+        if (!job) throw new Error('转写任务丢了，请重新点一次');
+        setTranscribeProgress(job.progress, job.phase === '转写中' ? `转写中 ${Math.round((job.progress || 0) * 100)}%` : (job.message || job.phase || ''));
+        if (job.status === 'done') {
+          applyTranscribedSentences(pid, job.sentences || [], job.count || 0, job.model_size || modelSize);
+          showToast(`转写完成：已生成 ${job.count || 0} 句带时间轴的默写文本库`);
+          transcribeJobId = null;
+          setTranscribeRunning(false);
+          return;
+        }
+        if (job.status === 'cancelled') {
+          showToast(job.message || '已停止转写');
+          transcribeJobId = null;
+          setTranscribeRunning(false);
+          return;
+        }
+        if (job.status === 'error') {
+          showToast(job.message || '音频转文本失败');
+          transcribeJobId = null;
+          setTranscribeRunning(false);
+          return;
+        }
+        transcribePollTimer = setTimeout(() => pollTranscribeJob(pid, modelSize), 1000);
+      } catch (err) {
+        showToast(err.message || '查询转写进度失败');
+        transcribeJobId = null;
+        setTranscribeRunning(false);
+      }
+    }
+
+    async function cancelTranscribeJob() {
+      if (!transcribeJobId) return;
+      const id = transcribeJobId;
+      transcribeJobId = null;
+      if (transcribePollTimer) clearTimeout(transcribePollTimer);
+      transcribePollTimer = null;
+      setTranscribeProgress(0, '正在停止…');
+      try {
+        await fetch('/api/transcribe/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_id: id })
+        });
+        showToast('已停止转写：原有文本一句没动');
+      } catch (err) {
+        showToast('停止指令没发出去，转写可能还在跑');
+      }
+      setTranscribeRunning(false);
+    }
+
     async function transcribeCurrentNativeAudio() {
       const p = getActivePassage();
       if (!p) return;
@@ -3298,41 +3611,27 @@
         showToast('请先通过“官方音频源”拉取或“挂载原声MP3”上传本地音频');
         return;
       }
-      const btn = document.getElementById('btnTranscribeAudio');
+      if (transcribeJobId) {
+        showToast('已经在转写了：等它跑完，或者点「停止」');
+        return;
+      }
       const modelSize = document.getElementById('whisperModelSelect').value || 'base.en';
-      btn.disabled = true;
-      btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>AI 转写断句中（首次需下载模型）...</span>`;
-      if (window.lucide) lucide.createIcons();
+      setTranscribeRunning(true);
+      setTranscribeProgress(0, '正在启动转写…');
 
       try {
-        const res = await fetch('/api/audio/transcribe', {
+        const res = await fetch('/api/transcribe/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ audio_url: p.audioUrl, model_size: modelSize })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || '转写失败');
-
-        // 句子被整体替换：下标全部失效，按 id 存的旧数据要一起清掉
-        const target = ensureCustomCopy(p);
-        snapshotPassage(target, '重新转写之前');
-        target.sentences = data.sentences;
-        target.subtitle = `原生音频 · AI 自动转写文本库（${data.count} 句精确时间轴，${data.model_size}）`;
-        Object.keys(state.timestamps).forEach(k => {
-          if (k.startsWith(p.id + '::')) delete state.timestamps[k];
-        });
-        delete state.mastered[target.id];
-        state.hardSentences = state.hardSentences.filter(item => item.pid !== target.id);
-        state.sentenceIdx = 0;
-        saveState();
-        renderAll();
-        showToast(`转写成功！已自动生成 ${data.count} 句带精确时间轴的默写文本库`);
+        if (!res.ok) throw new Error(data.detail || '转写启动失败');
+        transcribeJobId = data.job.id;
+        pollTranscribeJob(p.id, modelSize);
       } catch (err) {
+        setTranscribeRunning(false);
         showToast(err.message || '音频转文本失败');
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>原生音频转文本（生成默写库）</span>`;
-        if (window.lucide) lucide.createIcons();
       }
     }
 
@@ -8169,11 +8468,16 @@
       const showNav = state.activeStep === 1 || (state.activeStep === 3 && state.clozeScope === 'sentence');
       document.getElementById('sentenceNavBar').classList.toggle('hidden', !showNav);
 
-      document.getElementById('sentenceCounter').textContent = `第 ${state.sentenceIdx + 1} / ${total} 句`;
-      document.getElementById('btnPrevSentence').disabled = state.sentenceIdx === 0;
-      document.getElementById('btnNextSentence').disabled = state.sentenceIdx >= total - 1;
+      const dr = activeDictationRange(p);
+      const firstIdx = dr ? dr.from : 0;
+      const lastIdx = dr ? dr.to : total - 1;
+      if (state.sentenceIdx < firstIdx) state.sentenceIdx = firstIdx;
+      if (state.sentenceIdx > lastIdx) state.sentenceIdx = lastIdx;
+      document.getElementById('sentenceCounter').textContent = `第 ${state.sentenceIdx + 1} / ${total} 句` + (dr ? ` · 自选 ${dr.from + 1}–${dr.to + 1}` : '');
+      document.getElementById('btnPrevSentence').disabled = state.sentenceIdx <= firstIdx;
+      document.getElementById('btnNextSentence').disabled = state.sentenceIdx >= lastIdx;
       const playNextBtn = document.getElementById('btnPlayNextSentence');
-      if (playNextBtn) playNextBtn.disabled = state.sentenceIdx >= total - 1;
+      if (playNextBtn) playNextBtn.disabled = state.sentenceIdx >= lastIdx;
 
       const isHard = state.hardSentences.some(item => item.key === tsKey(p.id, state.sentenceIdx));
       const hBtn = document.getElementById('btnToggleHardSentence');
@@ -8587,6 +8891,7 @@
     }
 
     function renderStep1(forceClear) {
+      renderDictationRangeBar();
       const p = getActivePassage();
       if (!p) return;
       const key = tsKey(p.id, state.sentenceIdx);
@@ -10313,7 +10618,6 @@
     }
 
     async function startCacheJob(link, ep) {
-      const chk = document.getElementById('chkUseWhisper');
       try {
         const res = await fetch('/api/cache/start', {
           method: 'POST',
@@ -10323,8 +10627,7 @@
             category: link.category || '官方实时音频',
             audio_url: ep.audio_url,
             episode_url: ep.episode_url,
-            summary: ep.summary,
-            use_whisper: chk ? chk.checked : true
+            summary: ep.summary
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -11607,6 +11910,7 @@
         if (sel) showWordLookup(sel);
       });
       document.getElementById('btnTranscribeAudio').addEventListener('click', transcribeCurrentNativeAudio);
+      document.getElementById('btnCancelTranscribe').addEventListener('click', cancelTranscribeJob);
       document.getElementById('btnCloseLookup').addEventListener('click', () => {
         document.getElementById('wordLookupBar').classList.add('hidden');
       });
@@ -11633,6 +11937,8 @@
         stopSyncChallenge();
         state.activeId = btn.dataset.pid;
         state.sentenceIdx = 0;
+        state.heardMaxSec = 0;
+        state.dictationRange = null;
         const remembered = (state.stepByPassage || {})[btn.dataset.pid];
         if (remembered) state.activeStep = remembered;
         saveState();
@@ -11721,6 +12027,13 @@
       const nativePlayer = document.getElementById('nativeAudioPlayer');
       nativePlayer.addEventListener('play', () => { if (abPointB !== null) armSegmentStop(); });
       nativePlayer.addEventListener('pause', cancelSegmentStop);
+      nativePlayer.addEventListener('timeupdate', () => {
+        if (nativePlayer.paused) return;
+        noteHeardPosition(nativePlayer.currentTime);
+      });
+      nativePlayer.addEventListener('pause', () => {
+        commitHeardRange();
+      });
       nativePlayer.addEventListener('ended', cancelSegmentStop);
       document.getElementById('btnRewind3s').addEventListener('click', () => {
         nativePlayer.currentTime = Math.max(0, nativePlayer.currentTime - 3);
@@ -11781,6 +12094,9 @@
       });
       const playNextBtn = document.getElementById('btnPlayNextSentence');
       if (playNextBtn) playNextBtn.addEventListener('click', playNextSentence);
+      document.getElementById('btnListenWriteMode').addEventListener('click', toggleListenWriteMode);
+      document.getElementById('btnApplyDictationRange').addEventListener('click', applyDictationRange);
+      document.getElementById('btnClearDictationRange').addEventListener('click', clearDictationRange);
       document.getElementById('btnToggleHardSentence').addEventListener('click', () => {
         if (!getActivePassage()) return;
         toggleHardSentence(getActivePassage().id, state.sentenceIdx);
@@ -11927,6 +12243,7 @@
       document.getElementById('btnRevealSentence').addEventListener('click', () => {
         const p = getActivePassage();
         if (!p) return;
+        if (state.listenWriteMode) { renderListenWriteReveal(); return; }
         const idx = state.sentenceIdx;
         const s = p.sentences[idx];
         document.getElementById('dictationDiffOutput').innerHTML =

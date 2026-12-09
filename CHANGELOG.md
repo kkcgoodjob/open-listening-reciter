@@ -1,3 +1,13 @@
+# 未发布（五十七）：下载不再偷偷转写；转文本有进度也能停；听多少写多少
+
+- **下载阶段只做两件事**：下载音频、找节目网页稿。抓到稿就切句（无逐句时间轴），抓不到就留一句 `Transcript not ready yet.` 占位；不再回退到节目简介拼句，也不再尝试 Whisper（没装就跳过，不报错）。
+- **「原生音频转文本」改成手动任务**：`POST /api/transcribe/start` 起后台 job，`GET /api/transcribe/jobs` 查进度，`POST /api/transcribe/cancel` 随时停；`transcribe_audio_to_sentences()` 新增 `progress` / `should_cancel` 回调，取消抛 `TranscriptionCancelled`，已完成的部分不落库。
+- **前端进度条 + 停止 ×**：按钮下方一行进度条与「停止」，转写中按钮禁用；取消后立即收起并提示「原有文本一句没动」。
+- **听多少写多少**：播放条新增 `#btnListenWriteMode`；开启后 `timeupdate` 记录 `state.heardMaxSec`，「查看原文」只显示听到位置（半句按句内时长比例截词 + 「听到这里」标记），暂停时把听到范围写进 `state.dictationRange`。
+- **自选听写**：第 1 步新增范围条（第 X 句到第 Y 句 + 开始这段 + ×），`renderSentenceNav` / `playNextSentence` 都把箭头与按钮夹在范围内；切篇自动清零。
+- **测试**：后端 +9（只抓网页稿、501/404、取消、进度夹取），前端 +3（说明文案、进度条/停止/替换句子、听多少写多少全流程）。`pytest` 115 passed / 1 skipped，`npm test` 303 全过。
+- **版本**：3.35.0（GitHub `v0.39.0`）。
+
 # 未发布（五十六）：播放下一句，和听写区联动
 
 - **顶部多一个「播放下一句」**：放在「播放当前句（原声）」右边。点一下 = 切到下一句 + 听写区跟着换句（并载入这一句上次的草稿）+ 立刻播这一句的原声，不用再按播放。

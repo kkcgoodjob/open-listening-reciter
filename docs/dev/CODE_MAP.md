@@ -621,3 +621,8 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 下载调用方 | `backend/main.py` | `download_audio()`（`asyncio.to_thread`）/ `_download_with_progress()`（job 直传，`DownloadCancelled` → `_CacheCancelled`） | 已完成 v0.36.0 |
 | 源目录分组切换 | `static/index.html` | `rssGroupMode`（`localStorage['olr.rssGroupMode']`）/ `LEVEL_META` `LEVEL_ORDER` / `rssGroupKey` `rssGroupMeta` `rssGroups` / `renderRssGroupToggle` / `#rssGroupModeToggle` | 已完成 v0.37.0 |
 | 播放下一句联动 | `static/index.html` | `playNextSentence`（`#btnPlayNextSentence`）/ `#btnNextSentence` 在 `activeStep===1` 补 `playSentenceAt` / `renderSentenceNav` 末句置灰 | 已完成 v0.38.0 |
+| 下载文本策略 | `backend/main.py` | `_initial_text_for_job`（只抓网页稿）/ `_run_cache_job`（`status="scraping"`、无稿占位）/ `/api/episodes/import`（无 summary 兜底） | 已完成 v0.39.0 |
+| 转写任务 API | `backend/main.py` | `TranscriptionCancelled` / `transcribe_audio_to_sentences(progress,should_cancel)` / `_TRANSCRIBE_JOBS` `_run_transcribe_job` / `/api/transcribe/start|jobs|cancel` | 已完成 v0.39.0 |
+| 转写进度 UI | `static/index.html` | `#transcribeProgressRow` / `#btnCancelTranscribe` / `transcribeJobId` `setTranscribeRunning` `setTranscribeProgress` `pollTranscribeJob` `applyTranscribedSentences` | 已完成 v0.39.0 |
+| 听多少写多少 | `static/index.html` | `state.listenWriteMode/heardMaxSec/dictationRange` / `noteHeardPosition` `heardBoundary` `renderListenWriteReveal` `commitHeardRange` `toggleListenWriteMode` | 已完成 v0.39.0 |
+| 自选听写范围 | `static/index.html` | `activeDictationRange` `rangeStartIdx` `rangeEndIdx` `applyDictationRange` `clearDictationRange` `renderDictationRangeBar` / `#dictationRangeBar` | 已完成 v0.39.0 |
