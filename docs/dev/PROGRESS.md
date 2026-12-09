@@ -1151,3 +1151,11 @@ python3 -m pytest -q              # 5 passed（原有 smoke 测试未被破坏�
 **做法**：`Downloader._probe` 多返一个 `str(resp.url)`，`download()` 把它作为 `target` 传给 `_parallel` / `_single`。分段与回退逻辑不变。
 
 **验收**：云主机 NPR News Now 4.65 MB：1 连接 55.7s（0.08 MB/s）→ 15.1s（0.31 MB/s）；8 连接 26.1s → 14.8s。Planet Money 22 MB：1 连接 0.24 MB/s、8 连接 0.54 MB/s（约 2.2 倍，云主机自身出口限速比家用宽带的单连接限速轻）。`pytest` 106 passed / 1 skipped，`npm test` 299 全过。
+
+### 2026-12-09 · #91 播放下一句与听写区联动
+
+**需求**：播放当前句旁边要有「播放下一句」，点了切句 + 听写区同步 + 自动播；听写区的「下一句」箭头也改成切过去直接出声。
+
+**做法**：顶部加 `#btnPlayNextSentence`（`playNextSentence()`：`cancelAutoGap` → `stopSpeech` → `state.sentenceIdx++` → `renderActiveStep()`（`renderStep1` 会按新 key 载入草稿）→ `playSentenceAt`）；`#btnNextSentence` 的处理器在 `state.activeStep === 1` 时补一次 `playSentenceAt`；`renderSentenceNav` 里按 `sentenceIdx >= total - 1` 置灰两个按钮。第 2/3/4 步的箭头仍静默，避免打断精读/默写。
+
+**验收**：`node --test tests/ui.test.js` → 126 条全过（+1：切句/草稿回填/自动播/末句禁用）；`pytest` 106 passed / 1 skipped；`npm test` 300 全过。

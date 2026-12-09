@@ -2413,6 +2413,48 @@ test('听写草稿：切到下一句再切回来，刚才写的字还在，且�
   }
 });
 
+test('播放下一句：切句同时换听写区，切过去自动播；听写区的下一句箭头也照做', async () => {
+  const page = await mountPage({
+    state: makeState({
+      customPassages: [makePassage({ audioUrl: '/audio/demo.mp3' })],
+      dictationDrafts: {
+        'p-test::1': { text: 'they had underestimated', checked: false, at: Date.now() }
+      }
+    })
+  });
+  try {
+    const player = page.$('#nativeAudioPlayer');
+    let plays = 0;
+    player.play = () => {
+      plays++;
+      return Promise.resolve();
+    };
+
+    // 顶部「播放下一句」：切到第 2 句、听写区载入这一句的草稿、并自动播
+    page.click('#btnPlayNextSentence');
+    await page.settle();
+    assert.equal(page.eval('state.sentenceIdx'), 1, '要从第 1 句切到第 2 句');
+    assert.match(page.$('#dictationInput').value, /underestimated/, '听写区要跟着换句并载入草稿');
+    assert.match(page.text('#sentenceCounter'), /第 2 \/ 3 句/);
+    assert.ok(plays >= 1, '切过去要自动播放，不用再按一次播放');
+
+    // 听写区右上/下方的「下一句」箭头：切句也要自动播
+    const before = plays;
+    page.click('#btnNextSentence');
+    await page.settle();
+    assert.equal(page.eval('state.sentenceIdx'), 2);
+    assert.equal(page.$('#dictationInput').value, '', '第 3 句没有草稿，应该是空的');
+    assert.ok(plays > before, '箭头切句同样要自动播');
+
+    // 最后一句：两个「下一句」都不能再点
+    assert.equal(page.$('#btnPlayNextSentence').disabled, true);
+    assert.equal(page.$('#btnNextSentence').disabled, true);
+    assertClean(page);
+  } finally {
+    page.close();
+  }
+});
+
 test('清空菜单：只清文字保留错句记录，全清只删这句的错句、错词本一个字不动', async () => {
   const page = await mountPage();
   try {

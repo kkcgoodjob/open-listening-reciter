@@ -392,6 +392,10 @@
                 <i data-lucide="play" class="w-4 h-4"></i>
                 <span>播放当前句（原声）</span>
               </button>
+              <button id="btnPlayNextSentence" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-medium transition disabled:opacity-40" title="切到下一句并立刻播放；下方听写区跟着换句">
+                <i data-lucide="skip-forward" class="w-4 h-4"></i>
+                <span>播放下一句</span>
+              </button>
               <button id="btnPlayAll" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
                 <i data-lucide="volume-2" class="w-4 h-4"></i>
                 <span>播放全文（原声）</span>
@@ -3182,6 +3186,24 @@
     }
 
     function playCurrentSentence() { playSentenceAt(state.sentenceIdx); }
+
+    /**
+     * 播放下一句：先切句（听写区会更着换句、载入这一句的草稿），切完立刻播原声。
+     * 和下面的「下一句」箭头同一套语义，区别只是这里一定从顶部按钮触发。
+     */
+    function playNextSentence() {
+      const p = getActivePassage();
+      if (!p) return;
+      cancelAutoGap();
+      if (state.sentenceIdx >= p.sentences.length - 1) {
+        showToast('已经是最后一句了');
+        return;
+      }
+      stopSpeech();
+      state.sentenceIdx++;
+      renderActiveStep();
+      playSentenceAt(state.sentenceIdx);
+    }
 
     // 整段播放：从段首时间戳播到段尾时间戳（没打点的句子忽略）
     function playRangeAt(from, to) {
@@ -8150,6 +8172,8 @@
       document.getElementById('sentenceCounter').textContent = `第 ${state.sentenceIdx + 1} / ${total} 句`;
       document.getElementById('btnPrevSentence').disabled = state.sentenceIdx === 0;
       document.getElementById('btnNextSentence').disabled = state.sentenceIdx >= total - 1;
+      const playNextBtn = document.getElementById('btnPlayNextSentence');
+      if (playNextBtn) playNextBtn.disabled = state.sentenceIdx >= total - 1;
 
       const isHard = state.hardSentences.some(item => item.key === tsKey(p.id, state.sentenceIdx));
       const hBtn = document.getElementById('btnToggleHardSentence');
@@ -11747,8 +11771,16 @@
         const p = getActivePassage();
         if (!p) return;
         cancelAutoGap();
-        if (state.sentenceIdx < p.sentences.length - 1) { stopSpeech(); state.sentenceIdx++; renderActiveStep(); }
+        if (state.sentenceIdx < p.sentences.length - 1) {
+          stopSpeech();
+          state.sentenceIdx++;
+          renderActiveStep();
+          // 听写区里点「下一句」不该还要再按一次播放：切过去就直接放原声
+          if (state.activeStep === 1) playSentenceAt(state.sentenceIdx);
+        }
       });
+      const playNextBtn = document.getElementById('btnPlayNextSentence');
+      if (playNextBtn) playNextBtn.addEventListener('click', playNextSentence);
       document.getElementById('btnToggleHardSentence').addEventListener('click', () => {
         if (!getActivePassage()) return;
         toggleHardSentence(getActivePassage().id, state.sentenceIdx);

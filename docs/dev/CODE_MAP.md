@@ -620,3 +620,4 @@ SQLite 文件：`<DATA_DIR>/recite.db`，建表在 `backend/main.py:487 init_db`
 | 音频并发下载 | `backend/downloader.py` | `Downloader._probe`（Range 0-0 判 206）/ `_parallel`（8 段 seek 写 `.part`）/ `_single`（回退与续传）/ `_Meter`（进度 + `speed_bps`）；`IELTS_DL_CONNECTIONS` 1–16 | 已完成 v0.36.0 |
 | 下载调用方 | `backend/main.py` | `download_audio()`（`asyncio.to_thread`）/ `_download_with_progress()`（job 直传，`DownloadCancelled` → `_CacheCancelled`） | 已完成 v0.36.0 |
 | 源目录分组切换 | `static/index.html` | `rssGroupMode`（`localStorage['olr.rssGroupMode']`）/ `LEVEL_META` `LEVEL_ORDER` / `rssGroupKey` `rssGroupMeta` `rssGroups` / `renderRssGroupToggle` / `#rssGroupModeToggle` | 已完成 v0.37.0 |
+| 播放下一句联动 | `static/index.html` | `playNextSentence`（`#btnPlayNextSentence`）/ `#btnNextSentence` 在 `activeStep===1` 补 `playSentenceAt` / `renderSentenceNav` 末句置灰 | 已完成 v0.38.0 |
